@@ -37,6 +37,8 @@ type Result struct {
 	Tiering       *Tiering
 	Tier1Paths    []ControlPath
 	MemberServers []MemberServer
+	// GPPPasswords : mots de passe des préférences de GPO lus dans SYSVOL.
+	GPPPasswords []GPPPassword
 	// Unavailable : collections qui ne peuvent pas être évaluées sur ce
 	// snapshot, avec la raison (les règles qui les lisent sont non évaluées).
 	Unavailable map[string]string
@@ -67,6 +69,7 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	r.Tiering = detectTiering(snap, opt)
 	r.MemberServers = r.Tiering.applyTiers(snap, r.Users, r.Computers, r.Groups)
 	r.Accounts = Accounts(r.Users, r.Computers)
+	r.GPPPasswords = enrichGPPPasswords(snap, r.Accounts, now)
 	r.Trusts = enrichTrusts(snap.Trusts, now)
 	r.Templates, r.Authorities, r.Warnings = enrichADCS(snap.ADCS, r.Directory, now)
 	var warns []string

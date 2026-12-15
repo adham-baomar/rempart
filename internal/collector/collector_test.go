@@ -269,6 +269,39 @@ func TestRunSysvol(t *testing.T) {
 	}
 }
 
+// contentReader sert un Groups.xml avec un cpassword dans chaque GPO.
+type contentReader struct{}
+
+func (contentReader) Open(string) (fs.FS, error) {
+	return fstest.MapFS{"Machine/Preferences/Groups/Groups.xml": {Data: []byte(
+		`<Groups><User name="adm"><Properties action="U" userName="adm" cpassword="j1Uyj3Vx8TY9LtLZil2uAuZkFQA/4latT76ZwgdHdhw"/></User></Groups>`)}}, nil
+}
+
+func (contentReader) SecurityDescriptor(string, string) ([]byte, error) {
+	return nil, errors.New("non utilisé")
+}
+
+func TestRunGPOContent(t *testing.T) {
+	snap, err := runWith(t, collectortest.New(), func(o *Options) { o.GPOContent = SysvolOptions{Enabled: true, Reader: contentReader{}} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := len(snap.Containers.GPOs)
+	if !snap.Meta.HasSource(model.SourceSMBGPOContent) || snap.Meta.Stats["gpo_content"] != n || snap.Meta.Stats["gpp_passwords"] != n {
+		t.Errorf("sources %v, stats %v", snap.Meta.Sources, snap.Meta.Stats)
+	}
+	if c := snap.Containers.GPOs[0].Content; c == nil || len(c.Passwords) != 1 || !c.Passwords[0].Decryptable {
+		t.Errorf("contenu : %+v", c)
+	}
+	if snap.Meta.HasSource(model.SourceSMBSysvol) {
+		t.Error("ACL SYSVOL lues sans être demandées")
+	}
+	snap, err = runWith(t, collectortest.New(), nil)
+	if err != nil || snap.Meta.HasSource(model.SourceSMBGPOContent) {
+		t.Errorf("contenu lu sans être demandé : %v %v", snap.Meta.Sources, err)
+	}
+}
+
 type caRegReader struct{}
 
 func (caRegReader) Read(host, ca string) (*model.CARegistry, error) {

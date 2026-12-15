@@ -1,0 +1,176 @@
+// internal/enrich/gpocontent.go
+//
+// Contenu des GPO (source smb_gpo_content) : mots de passe des préférences de
+// stratégie de groupe (collection gpp_passwords).
+//
+// Chaque cpassword relevé devient un objet, rattaché à sa GPO (liée ou non,
+// partie active ou non) et au compte du domaine qu'il désigne lorsqu'on le
+// reconnaît (sAMAccountName, avec ou sans « DOMAINE\ » ou « @domaine »). Un
+// compte local (« Administrator (built-in) »…) n'est pas un compte du domaine :
+// le même mot de passe est en général posé sur tous les postes visés.
+package enrich
+
+import (
+	"strings"
+	"time"
+
+	"github.com/adham75/rempart/internal/model"
+)
+
+// GPPPassword est un mot de passe de préférence lisible dans SYSVOL.
+type GPPPassword struct {
+	// Name : « GPO / élément », nom affiché dans les rapports.
+	Name  string `json:"name" expr:"name"`
+	GPO   string `json:"gpo" expr:"gpo"`
+	GPODN string `json:"gpoDn" expr:"gpoDn"`
+	// File : chemin relatif au dossier de la GPO ; Path : chemin complet lu.
+	File        string `json:"file" expr:"file"`
+	Path        string `json:"path" expr:"path"`
+	Part        string `json:"part" expr:"part"` // machine ou user
+	Kind        string `json:"kind" expr:"kind"` // Groups, Services, ScheduledTasks…
+	Element     string `json:"element" expr:"element"`
+	Item        string `json:"item" expr:"item"`
+	UserName    string `json:"userName" expr:"userName"`
+	Action      string `json:"action" expr:"action"`
+	Changed     string `json:"changed" expr:"changed"`
+	Disabled    bool   `json:"disabled" expr:"disabled"`
+	Decryptable bool   `json:"decryptable" expr:"decryptable"`
+	// ItemAgeDays : âge de l'élément (attribut changed), -1 si inconnu.
+	ItemAgeDays int `json:"itemAgeDays" expr:"itemAgeDays"`
+	// Linked : la GPO a au moins un lien actif ; PartEnabled : la partie
+	// (ordinateur ou utilisateur) qui porte l'élément n'est pas désactivée.
+	Linked      bool `json:"linked" expr:"linked"`
+	PartEnabled bool `json:"partEnabled" expr:"partEnabled"`
+	// Account : compte du domaine reconnu (sAMAccountName), vide sinon.
+	Account        string `json:"account" expr:"account"`
+	AccountEnabled bool   `json:"accountEnabled" expr:"accountEnabled"`
+	// LocalAccount : aucun compte du domaine ne correspond (compte local).
+	LocalAccount bool `json:"localAccount" expr:"localAccount"`
+	// Privileged : le compte du domaine est privilégié (Tier 0).
+	Privileged    bool     `json:"privileged" expr:"privileged"`
+	PrivilegedVia []string `json:"privilegedVia" expr:"privilegedVia"`
+	// PasswordChangedSince : le mot de passe du compte du domaine a changé
+	// après la dernière modification de l'élément (la valeur stockée est
+	// probablement périmée, mais peut encore servir ailleurs).
+	PasswordChangedSince bool `json:"passwordChangedSince" expr:"passwordChangedSince"`
+	// Status : résumé lisible (compte, état du lien) pour les messages.
+	Status string `json:"status" expr:"status"`
+}
+
+// gppChangedLayout : format de l'attribut changed des préférences.
+const gppChangedLayout = "2006-01-02 15:04:05"
+
+// linkedGPOs renvoie les DN (minuscules) des GPO qui ont au moins un lien actif.
+func linkedGPOs(cs *model.Containers) map[string]bool {
+	out := map[string]bool{}
+	for _, c := range cs.Items {
+		for _, l := range model.ParseGPLink(c.GPLink) {
+			if !l.Disabled {
+				out[strings.ToLower(l.DN)] = true
+			}
+		}
+	}
+	return out
+}
+
+// accountKey ramène « DOMAINE\nom », « nom@domaine » ou « nom » à « nom » en
+// minuscules.
+func accountKey(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.LastIndexByte(s, '\\'); i >= 0 {
+		s = s[i+1:]
+	}
+	if i := strings.IndexByte(s, '@'); i > 0 {
+		s = s[:i]
+	}
+	return strings.ToLower(s)
+}
+
+// enrichGPPPasswords construit la collection gpp_passwords.
+func enrichGPPPasswords(snap *model.Snapshot, accounts []Account, now time.Time) []GPPPassword {
+	out := []GPPPassword{}
+	cs := snap.Containers
+	if cs == nil {
+		return out
+	}
+	byName := map[string]*Account{}
+	for i := range accounts {
+		byName[strings.ToLower(accounts[i].SAMAccountName)] = &accounts[i]
+	}
+	linked := linkedGPOs(cs)
+	for _, g := range cs.GPOs {
+		if g.Content == nil {
+			continue
+		}
+		name := g.DisplayName
+		if name == "" {
+			name = g.Name
+		}
+		base := strings.TrimRight(g.FileSysPath, `\`)
+		if g.Sysvol != nil && g.Sysvol.Path != "" {
+			base = strings.TrimRight(g.Sysvol.Path, `\`)
+		}
+		for _, p := range g.Content.Passwords {
+			e := GPPPassword{
+				GPO: name, GPODN: g.DN, File: p.File, Path: base + `\` + strings.ReplaceAll(p.File, "/", `\`),
+				Part: p.Part, Kind: p.Kind, Element: p.Element, Item: p.Item, UserName: p.UserName,
+				Action: p.Action, Changed: p.Changed, Disabled: p.Disabled, Decryptable: p.Decryptable,
+				ItemAgeDays: -1, Linked: linked[strings.ToLower(g.DN)], PrivilegedVia: []string{},
+			}
+			flag := model.GPOFlagComputerDisabled
+			if p.Part == "user" {
+				flag = model.GPOFlagUserDisabled
+			}
+			e.PartEnabled = g.Flags&flag == 0
+			item := p.Item
+			if item == "" {
+				item = p.Element
+			}
+			e.Name = name + " / " + item
+			if t, err := time.Parse(gppChangedLayout, p.Changed); err == nil && !now.Before(t) {
+				e.ItemAgeDays = int(now.Sub(t).Hours() / 24)
+			}
+			if a := byName[accountKey(p.UserName)]; a != nil && p.UserName != "" {
+				e.Account, e.AccountEnabled = a.SAMAccountName, a.Enabled
+				e.Privileged, e.PrivilegedVia = a.Privileged, a.PrivilegedVia
+				if e.PrivilegedVia == nil {
+					e.PrivilegedVia = []string{}
+				}
+				e.PasswordChangedSince = e.ItemAgeDays >= 0 && a.PasswordAgeDays >= 0 && a.PasswordAgeDays < e.ItemAgeDays
+			} else {
+				e.LocalAccount = true
+			}
+			e.Status = gppStatus(&e)
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func gppStatus(e *GPPPassword) string {
+	var parts []string
+	switch {
+	case e.Privileged:
+		parts = append(parts, "compte du domaine PRIVILÉGIÉ ("+strings.Join(e.PrivilegedVia, ", ")+")")
+	case e.Account != "" && !e.AccountEnabled:
+		parts = append(parts, "compte du domaine désactivé")
+	case e.Account != "":
+		parts = append(parts, "compte du domaine")
+	default:
+		parts = append(parts, "compte local")
+	}
+	if e.PasswordChangedSince {
+		parts = append(parts, "mot de passe du compte changé depuis")
+	}
+	switch {
+	case !e.Linked:
+		parts = append(parts, "GPO non liée")
+	case !e.PartEnabled:
+		parts = append(parts, "partie "+e.Part+" désactivée")
+	case e.Disabled:
+		parts = append(parts, "élément désactivé")
+	default:
+		parts = append(parts, "GPO appliquée")
+	}
+	return strings.Join(parts, ", ")
+}

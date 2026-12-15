@@ -95,6 +95,8 @@ func printInspect(w io.Writer, snap *model.Snapshot, r *enrich.Result) {
 		}
 	}
 
+	printGPOContent(w, snap, r)
+
 	if snap.ADCS == nil {
 		fmt.Fprintln(w, "\nAD CS : non collecté")
 	} else if !snap.ADCS.Installed {
@@ -164,4 +166,32 @@ func listSuffix(prefix string, items []string) string {
 		return ""
 	}
 	return prefix + strings.Join(items, ", ")
+}
+
+// printGPOContent résume le contenu des GPO lu dans SYSVOL.
+func printGPOContent(w io.Writer, snap *model.Snapshot, r *enrich.Result) {
+	if !snap.Meta.HasSource(model.SourceSMBGPOContent) {
+		fmt.Fprintln(w, "\nContenu des GPO : non collecté (Windows, --auth sspi)")
+		return
+	}
+	read, files := 0, 0
+	for _, g := range snap.Containers.GPOs {
+		if g.Content != nil && g.Content.Error == "" {
+			read++
+			files += g.Content.Files
+		}
+	}
+	fmt.Fprintf(w, "\nContenu des GPO : %d GPO lues, %d fichier(s) de paramètres analysé(s)\n", read, files)
+	fmt.Fprintf(w, "Mots de passe GPP (cpassword) (%d) :\n", len(r.GPPPasswords))
+	for _, p := range r.GPPPasswords {
+		user := p.UserName
+		if user == "" {
+			user = "(compte non nommé)"
+		}
+		state := ""
+		if !p.Decryptable {
+			state = " [valeur corrompue]"
+		}
+		fmt.Fprintf(w, "  %s : %s, %s (%s)%s\n", p.Name, p.File, user, p.Status, state)
+	}
 }

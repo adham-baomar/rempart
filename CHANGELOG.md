@@ -3,6 +3,22 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+55 règles. Nouvelle collecte requise (Windows, `--auth sspi`) pour les règles de contenu des
+GPO.
+
+### Ajouté
+
+- **Contenu des GPO dans SYSVOL** (source `smb_gpo_content`) : lecture des fichiers de
+  préférences (`Machine/Preferences` et `User/Preferences`) de chaque GPO, avec
+  l'identité de la session ; `--no-gpo-content` pour la désactiver. Bloc « Contenu des
+  GPO » dans `rempart inspect`.
+- **RMP-PROTO-012** (critique) : mots de passe des préférences de GPO (cpassword), y
+  compris dans une GPO non liée ou un élément désactivé. Le compte est rattaché à
+  l'annuaire (privilégié, désactivé, mot de passe changé depuis) ; le mot de passe n'est
+  jamais conservé ni affiché.
+
 ## [1.2.0] - 2026-12-15
 
 54 règles (51 en 1.1.0). Aucune nouvelle collecte n'est requise. Le rapport JSON reste en

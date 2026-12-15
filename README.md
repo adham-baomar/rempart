@@ -14,12 +14,12 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 - **Hors ligne.** La collecte produit un snapshot JSON. Analyse, rapports et comparaisons se
   font ensuite sans connexion au domaine, sur n'importe quel poste.
 - **Un seul binaire.** Écrit en Go, sans dépendance à installer, pour Windows, Linux et macOS.
-- **Règles lisibles.** 54 règles YAML, validées par un schéma JSON. Vous pouvez en
+- **Règles lisibles.** 55 règles YAML, validées par un schéma JSON. Vous pouvez en
   ajouter ou remplacer une règle intégrée sans recompiler.
 
 > English summary: Rempart is a read-only Active Directory and AD CS security auditing tool.
-> It collects a JSON snapshot over LDAP (plus SYSVOL ACLs and CA registry on Windows), then
-> evaluates 54 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16, control
+> It collects a JSON snapshot over LDAP (plus SYSVOL ACLs and GPO content, and CA registry on Windows), then
+> evaluates 55 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16, control
 > paths to Tier 0 and Tier 1 (OU-based tiering model), trusts, SID history, password policies including PSOs, LAPS). It outputs a 0–100 maturity score, JSON, standalone
 > HTML and SARIF reports, and PowerShell remediation scripts that only simulate unless run
 > with `-Apply`. Apache-2.0 licensed. The user interface is in French.
@@ -46,7 +46,7 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 | Kerberos | 10 | Kerberoasting et AS-REP roasting, délégation non contrainte, DES et RC4, délégation de TGT et mot de passe des approbations |
 | PKI / AD CS | 12 | ESC1, ESC2, ESC3, ESC4, ESC6, ESC7, ESC9, ESC11, ESC13, ESC16, autorités faibles |
 | ACL et délégations | 11 | RBCD sur le Tier 0, DCSync, chemins de contrôle vers le Tier 0 (UO, GPO, SYSVOL, AdminSDHolder) et vers le Tier 1, serveurs hors tiering, filtrage des SID des approbations |
-| Protocoles et GPO | 11 | MachineAccountQuota, politique de mots de passe et PSO, verrouillage, niveau fonctionnel, LAPS |
+| Protocoles et GPO | 12 | MachineAccountQuota, politique de mots de passe et PSO, verrouillage, niveau fonctionnel, LAPS, mots de passe des préférences de GPO (cpassword) |
 
 La liste complète, avec la condition exacte, les références et le script de correction de
 chaque règle, est dans [docs/RULES.md](docs/RULES.md). Elle est générée par
@@ -124,11 +124,15 @@ Un **compte utilisateur standard du domaine suffit** pour la collecte LDAP, y co
 ACL des objets : Rempart ne demande que le propriétaire et la DACL (contrôle SD_FLAGS), qui
 sont lisibles par les utilisateurs authentifiés.
 
-Deux collectes complémentaires, sous Windows avec `--auth sspi`, dépendent des droits de la
+Trois collectes complémentaires, sous Windows avec `--auth sspi`, dépendent des droits de la
 session :
 
 - **ACL des dossiers de GPO dans SYSVOL** : lisibles par défaut par les utilisateurs du
   domaine. Désactivable avec `--no-sysvol`.
+- **Contenu des GPO dans SYSVOL** (fichiers de préférences) : lisible par défaut par les
+  utilisateurs du domaine. Un mot de passe de préférence (cpassword) n'est jamais conservé
+  dans le snapshot ni affiché : seuls le fichier, l'élément et le compte le sont.
+  Désactivable avec `--no-gpo-content` (`--no-sysvol` désactive aussi cette lecture).
 - **Registre des autorités de certification** (ESC6, ESC7, ESC11, ESC16) : il faut que le
   service de registre à distance soit actif sur l'autorité et que le compte ait le droit de
   le lire, ce qui demande souvent d'être administrateur de l'autorité. Désactivable avec

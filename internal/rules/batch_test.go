@@ -55,6 +55,20 @@ func pso(name string, opts ...func(*enrich.PasswordPolicy)) enrich.PasswordPolic
 	return p
 }
 
+// gpp construit un mot de passe de préférence déchiffrable pour un compte local.
+func gpp(item string, opts ...func(*enrich.GPPPassword)) enrich.GPPPassword {
+	g := enrich.GPPPassword{
+		Name: "GPO / " + item, GPO: "GPO", File: "Machine/Preferences/Groups/Groups.xml", Part: "machine", Kind: "Groups",
+		Element: "User", Item: item, UserName: "Administrator (built-in)", Changed: "2019-03-04 10:11:12",
+		Decryptable: true, ItemAgeDays: 2000, Linked: true, PartEnabled: true, LocalAccount: true,
+		PrivilegedVia: []string{}, Status: "compte local, GPO appliquée",
+	}
+	for _, o := range opts {
+		o(&g)
+	}
+	return g
+}
+
 func psos(ps ...enrich.PasswordPolicy) enrich.Result { return enrich.Result{PasswordPolicies: ps} }
 
 // pc construit un poste Windows actif, sans LAPS.
@@ -404,6 +418,17 @@ func batchCases() []batchCase {
 			srv("SRV-OFF", enrich.TierNone, func(c *enrich.Computer) { disabled(&c.Account) }),
 		), []string{"SRV-HIT"}, "SRV-HIT (Windows Server 2022 Standard, dernière connexion il y a 1 jour(s)) est rangé dans OU=Serveurs,DC=corp,DC=local : hors des UO de tiering."},
 
+		{"RMP-PROTO-012", enrich.Result{GPPPasswords: []enrich.GPPPassword{
+			gpp("hit_local", func(g *enrich.GPPPassword) {}),
+			gpp("hit_unlinked", func(g *enrich.GPPPassword) { g.Linked, g.Status = false, "compte local, GPO non liée" }),
+			gpp("hit_priv", func(g *enrich.GPPPassword) {
+				g.Kind, g.Item, g.UserName, g.Account, g.Privileged = "ScheduledTasks", "Backup", `CORP\adm`, "adm", true
+				g.LocalAccount, g.Status = false, "compte du domaine PRIVILÉGIÉ (Domain Admins), GPO appliquée"
+			}),
+			gpp("ok_corrupt", func(g *enrich.GPPPassword) { g.Decryptable = false }),
+		}}, []string{"GPO / hit_local", "GPO / hit_priv", "GPO / hit_unlinked"},
+			"La GPO « GPO » stocke dans Machine/Preferences/Groups/Groups.xml (Groups, élément « hit_local ») un mot de passe déchiffrable pour Administrator (built-in) (compte local, GPO appliquée, modifié le 2019-03-04 10:11:12)."},
+
 		{"RMP-PKI-002", enrich.Result{Templates: []enrich.Template{
 			tpl("HitAny", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{model.EKUAnyPurpose} }),
 			tpl("HitNoEKU", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{} }),
@@ -534,7 +559,7 @@ func TestBatchRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO}}}
+	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent}}}
 	for _, tc := range batchCases() {
 		t.Run(tc.id, func(t *testing.T) {
 			c, err := Compile(byID(t, rs, tc.id))
@@ -583,6 +608,7 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.Trusts = slices.DeleteFunc(slices.Clone(er.Trusts), func(t enrich.Trust) bool { return in(t.Partner) })
 	er.Tier1Paths = slices.DeleteFunc(slices.Clone(er.Tier1Paths), func(p enrich.ControlPath) bool { return in(p.Name) })
 	er.MemberServers = slices.DeleteFunc(slices.Clone(er.MemberServers), func(m enrich.MemberServer) bool { return in(m.SAMAccountName) })
+	er.GPPPasswords = slices.DeleteFunc(slices.Clone(er.GPPPasswords), func(g enrich.GPPPassword) bool { return in(g.Name) })
 	er.PasswordPolicies = slices.DeleteFunc(slices.Clone(er.PasswordPolicies), func(p enrich.PasswordPolicy) bool { return in(p.Name) })
 	return er
 }
@@ -602,7 +628,7 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 54 {
-		t.Errorf("%d règles intégrées, 54 attendues", len(rs))
+	if len(rs) != 55 {
+		t.Errorf("%d règles intégrées, 55 attendues", len(rs))
 	}
 }

@@ -47,6 +47,8 @@ type collectFlags struct {
 	pageSize uint32
 	noACL    bool
 	noSysvol bool
+	// noGPOContent : ne pas lire le contenu des fichiers de GPO.
+	noGPOContent bool
 
 	noCARegistry bool
 
@@ -97,6 +99,7 @@ saisie masquée.`,
 	fl.Uint32Var(&f.pageSize, "page-size", ldapc.DefaultPageSize, "taille des pages LDAP")
 	fl.BoolVar(&f.noACL, "no-acl", false, "ne pas lire les ACL (nTSecurityDescriptor) : les règles d'ACL ne seront pas évaluées")
 	fl.BoolVar(&f.noSysvol, "no-sysvol", false, "ne pas lire les ACL des dossiers de GPO dans SYSVOL (lues seulement sous Windows avec --auth sspi)")
+	fl.BoolVar(&f.noGPOContent, "no-gpo-content", false, "ne pas lire le contenu des GPO dans SYSVOL (mots de passe des préférences… ; lu seulement sous Windows avec --auth sspi)")
 	fl.BoolVar(&f.noCARegistry, "no-ca-registry", false, "ne pas lire le registre des autorités de certification (lu seulement sous Windows avec --auth sspi)")
 
 	fl.StringVarP(&f.output, "output", "o", "", "fichier de sortie (défaut : rempart-<domaine>-<date>.json)")
@@ -142,7 +145,9 @@ func (f collectFlags) toOptions() (collector.Options, error) {
 		// SYSVOL est lu avec l'identité de la session Windows : seulement si
 		// c'est aussi celle de la collecte LDAP (SSPI), pour ne pas mélanger deux
 		// points de vue sur les permissions.
-		Sysvol:     collector.SysvolOptions{Enabled: method == ldapc.AuthSSPI && !f.noACL && !f.noSysvol},
+		Sysvol: collector.SysvolOptions{Enabled: method == ldapc.AuthSSPI && !f.noACL && !f.noSysvol},
+		// Le contenu des GPO ne dépend pas des ACL : --no-acl ne le désactive pas.
+		GPOContent: collector.SysvolOptions{Enabled: method == ldapc.AuthSSPI && !f.noSysvol && !f.noGPOContent},
 		CARegistry: collector.CARegistryOptions{Enabled: method == ldapc.AuthSSPI && !f.noCARegistry},
 	}, nil
 }
@@ -273,6 +278,9 @@ func printCollectSummary(w io.Writer, s *model.Snapshot, path string) {
 			sysvol = fmt.Sprintf(" (SYSVOL lu pour %d)", n)
 		}
 		fmt.Fprintf(w, "  structure     %d conteneurs et UO, %d GPO%s, AdminSDHolder %s\n", len(c.Items), len(c.GPOs), sysvol, holder)
+		if n, ok := s.Meta.Stats["gpo_content"]; ok {
+			fmt.Fprintf(w, "  contenu GPO   %d GPO lues, %d mot(s) de passe GPP (cpassword)\n", n, s.Meta.Stats["gpp_passwords"])
+		}
 	}
 	if s.Trusts != nil {
 		fmt.Fprintf(w, "  approbations  %d\n", len(s.Trusts))

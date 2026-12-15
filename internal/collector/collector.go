@@ -63,6 +63,9 @@ type Options struct {
 	// Sysvol : lecture des ACL des dossiers de GPO dans SYSVOL. Reader nil :
 	// lecteur natif du système (Windows uniquement).
 	Sysvol SysvolOptions
+	// GPOContent : lecture du contenu des fichiers de GPO dans SYSVOL (mots de
+	// passe des préférences…). Reader nil : lecteur natif (Windows uniquement).
+	GPOContent SysvolOptions
 	// CARegistry : lecture du registre des autorités d'entreprise (registre
 	// distant). Reader nil : lecteur natif (Windows uniquement).
 	CARegistry  CARegistryOptions
@@ -311,6 +314,41 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		}
 	}
 
+	// Contenu des GPO dans SYSVOL. Non bloquant.
+	contentOK := false
+	if opts.GPOContent.Enabled && snap.Containers != nil && len(snap.Containers.GPOs) > 0 {
+		reader := opts.GPOContent.Reader
+		if reader == nil {
+			reader = sysvol.NativeReader()
+		}
+		ok, w, err := sysvol.CollectContent(ctx, reader, snap.Meta.Connection.DC, snap.Containers.GPOs)
+		switch {
+		case errors.Is(err, sysvol.ErrUnsupported):
+			log.Info("contenu des GPO non lu", "raison", err.Error())
+			snap.Meta.Warnings = append(snap.Meta.Warnings, w...)
+		default:
+			contentFailed, err := optionalFailed("gpo_content", w, err)
+			if err != nil {
+				return nil, err
+			}
+			contentOK = ok && !contentFailed
+		}
+		if contentOK {
+			n, pw := 0, 0
+			for _, g := range snap.Containers.GPOs {
+				if g.Content != nil && g.Content.Error == "" {
+					n++
+				}
+				if g.Content != nil {
+					pw += len(g.Content.Passwords)
+				}
+			}
+			snap.Meta.Stats["gpo_content"] = n
+			snap.Meta.Stats["gpp_passwords"] = pw
+			log.Info("collection terminée", "collection", "contenu des GPO", "objets", n, "avertissements", len(w))
+		}
+	}
+
 	// Registre des autorités d'entreprise. Non bloquant.
 	caregOK := false
 	if opts.CARegistry.Enabled && snap.ADCS != nil && len(snap.ADCS.EnrollmentServices) > 0 {
@@ -365,6 +403,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	}
 	if sysvolOK {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceSMBSysvol)
+	}
+	if contentOK {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceSMBGPOContent)
 	}
 	if caregOK {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceRPCRegistry)

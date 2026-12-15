@@ -60,6 +60,9 @@ type GPO struct {
 	// fichiers de la GPO s'y trouvent : pouvoir y écrire revient à modifier la
 	// GPO, quels que soient les droits sur l'objet de l'annuaire.
 	Sysvol *SysvolACL `json:"sysvol,omitempty"`
+	// Content : contenu des fichiers de la GPO dans SYSVOL (source
+	// smb_gpo_content) : mots de passe des préférences…
+	Content *GPOContent `json:"content,omitempty"`
 }
 
 // SysvolACL décrit les permissions du dossier d'une GPO dans SYSVOL.

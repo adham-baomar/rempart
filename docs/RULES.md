@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-54 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+55 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -16,6 +16,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | `ldap_trusts` | relations d'approbation | toujours |
 | `ldap_pso` | stratégies de mot de passe affinées (PSO) | toujours (lecture réservée par défaut aux Admins du domaine) |
 | `smb_sysvol` | ACL des dossiers de GPO dans SYSVOL | Windows, `--auth sspi` |
+| `smb_gpo_content` | contenu des GPO dans SYSVOL (préférences…) | Windows, `--auth sspi`, sauf `--no-gpo-content` |
 | `rpc_registry` | registre des autorités de certification | Windows, `--auth sspi` |
 
 ## Sommaire
@@ -70,6 +71,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-ACL-010](#rmp-acl-010) | moyenne | Chemins de contrôle indirects vers le Tier 1 |
 | [RMP-ACL-011](#rmp-acl-011) | faible | Serveurs membres rangés hors des UO de tiering |
 | **Protocoles et GPO** | | |
+| [RMP-PROTO-012](#rmp-proto-012) | critique | Mots de passe dans les préférences de GPO (cpassword) |
 | [RMP-PROTO-003](#rmp-proto-003) | élevée | Stockage des mots de passe avec chiffrement réversible |
 | [RMP-PROTO-006](#rmp-proto-006) | élevée | Accès anonyme via le groupe « Accès compatible pré-Windows 2000 » |
 | [RMP-PROTO-008](#rmp-proto-008) | élevée | Stratégie de mot de passe affinée (PSO) avec chiffrement réversible |
@@ -3143,6 +3145,91 @@ Write-Host "Positions d'origine : $backup"
 </details>
 
 ## Protocoles et GPO
+
+### RMP-PROTO-012
+
+**Mots de passe dans les préférences de GPO (cpassword)**
+
+*Passwords in Group Policy Preferences (cpassword)*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 8 |
+| Statut | stable (révision 1) |
+| Collection | `gpp_passwords` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1552.006 ; <https://learn.microsoft.com/en-us/security-updates/securitybulletins/2014/ms14-025> |
+
+Un fichier de préférences de stratégie de groupe (Groups.xml, Services.xml, ScheduledTasks.xml, DataSources.xml, Drives.xml, Printers.xml) contient un attribut cpassword. Ce mot de passe est chiffré avec une clé AES publiée par Microsoft : tout utilisateur authentifié du domaine lit SYSVOL et le déchiffre en une commande. Le correctif MS14-025 a seulement retiré la saisie du mot de passe dans la console ; les fichiers créés avant restent en place. Une GPO non liée ou un élément désactivé reste lisible dans SYSVOL : ils sont signalés aussi. Le mot de passe en clair n'est jamais conservé dans le snapshot ni affiché.
+
+Condition :
+
+```
+obj.decryptable
+```
+
+**Correction** (effort 2) : Considérer le mot de passe comme compromis et le changer d'abord (compte du domaine ou compte local de chaque machine visée), puis supprimer l'élément de préférence dans la console de gestion des stratégies de groupe (GPMC) : ne pas modifier le fichier XML à la main, la version de la GPO ne suivrait pas. Remplacer l'usage : Windows LAPS pour les comptes administrateurs locaux, comptes de service gérés (gMSA) pour les services et tâches planifiées. Le script ci-dessous ne fait que lister les éléments concernés et, avec -Backup, sauvegarder les GPO avant la suppression manuelle ; il n'affiche jamais le mot de passe.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-012 - Liste les préférences de GPO qui contiennent un cpassword.
+.DESCRIPTION
+    Diagnostic en lecture seule : la correction (changement du mot de passe,
+    suppression de l'élément dans la GPMC) se fait à la main, car un mot de
+    passe exposé ne redevient jamais secret. -Backup sauvegarde chaque GPO
+    concernée (Backup-GPO) avant cette suppression. Le mot de passe n'est
+    ni déchiffré ni affiché.
+.EXAMPLE
+    .\RMP-PROTO-012.ps1 -Backup -BackupDirectory C:\Sauvegardes\GPO
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [switch] $Backup,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-012')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$policies = "\\$Domain\SYSVOL\$Domain\Policies"
+$found = foreach ($file in Get-ChildItem -Path $policies -Recurse -Filter *.xml -File -ErrorAction SilentlyContinue) {
+    if (-not (Select-String -Path $file.FullName -Pattern 'cpassword="[^"]+' -Quiet)) { continue }
+    $guid = ($file.FullName -replace '^.*\\Policies\\(\{[0-9A-Fa-f-]{36}\}).*$', '$1')
+    $gpo = Get-GPO -Guid $guid.Trim('{}') -Domain $Domain -ErrorAction SilentlyContinue
+    [xml] $xml = Get-Content -LiteralPath $file.FullName -Raw
+    foreach ($p in $xml.SelectNodes('//*[@cpassword and string-length(@cpassword) > 0]')) {
+        $item = if ($p.LocalName -eq 'Properties') { $p.ParentNode } else { $p }
+        $user = @($p.userName, $p.accountName, $p.runAs, $p.username) | Where-Object { $_ } | Select-Object -First 1
+        [pscustomobject]@{
+            GPO      = if ($gpo) { $gpo.DisplayName } else { $guid }
+            Guid     = $guid
+            Fichier  = $file.FullName.Substring($policies.Length + 1)
+            Element  = "$($item.LocalName) « $($item.name) »"
+            Compte   = $user
+            Modifie  = $item.changed
+            Desactive = ($item.disabled -eq '1')
+        }
+    }
+}
+if (-not $found) { Write-Host 'Aucun cpassword trouvé dans SYSVOL.'; return }
+$found | Format-Table -AutoSize
+Write-Warning 'Changer d''abord chaque mot de passe listé, puis supprimer les éléments dans la GPMC.'
+if ($Backup) {
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    foreach ($g in $found | Select-Object -ExpandProperty Guid -Unique) {
+        Backup-GPO -Guid $g.Trim('{}') -Domain $Domain -Path $BackupDirectory -Comment 'Avant suppression des cpassword (RMP-PROTO-012)' | Out-Null
+        Write-Host "GPO $g sauvegardée dans $BackupDirectory"
+    }
+}
+```
+
+</details>
 
 ### RMP-PROTO-003
 

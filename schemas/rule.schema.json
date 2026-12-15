@@ -206,7 +206,8 @@
             "acl_edges",
             "control_paths",
             "tier1_paths",
-            "member_servers"
+            "member_servers",
+            "gpp_passwords"
           ]
         },
         "requires": {
@@ -220,6 +221,7 @@
               "ldap_schema",
               "ldap_adcs",
               "smb_sysvol",
+              "smb_gpo_content",
               "rpc_ca",
               "rpc_registry",
               "ldap_trusts",

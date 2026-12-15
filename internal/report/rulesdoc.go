@@ -63,7 +63,7 @@ func WriteRulesText(w io.Writer, rs []*rules.Rule) error {
 			cat = r.Category
 			fmt.Fprintf(&b, "%s\n", categoryLabel(cat))
 		}
-		fmt.Fprintf(&b, "  %-12s %-9s %s  [%s]\n", r.ID, r.Severity, r.Title, strings.Join(r.Target.Requires, ", "))
+		fmt.Fprintf(&b, "  %-13s %-9s %s  [%s]\n", r.ID, r.Severity, r.Title, strings.Join(r.Target.Requires, ", "))
 	}
 	fmt.Fprintf(&b, "\n%d règles\n", len(rs))
 	_, err := io.WriteString(w, b.String())
@@ -88,6 +88,7 @@ func WriteRulesMarkdown(w io.Writer, rs []*rules.Rule) error {
 	b.WriteString("| `ldap_trusts` | relations d'approbation | toujours |\n")
 	b.WriteString("| `ldap_pso` | stratégies de mot de passe affinées (PSO) | toujours (lecture réservée par défaut aux Admins du domaine) |\n")
 	b.WriteString("| `smb_sysvol` | ACL des dossiers de GPO dans SYSVOL | Windows, `--auth sspi` |\n")
+	b.WriteString("| `smb_gpo_content` | contenu des GPO dans SYSVOL (préférences…) | Windows, `--auth sspi`, sauf `--no-gpo-content` |\n")
 	b.WriteString("| `rpc_registry` | registre des autorités de certification | Windows, `--auth sspi` |\n\n")
 
 	b.WriteString("## Sommaire\n\n| Règle | Sévérité | Titre |\n|---|---|---|\n")
