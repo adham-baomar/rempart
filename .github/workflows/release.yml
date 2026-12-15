@@ -64,5 +64,8 @@ jobs:
         run: |
           prerelease=""
           case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
+          # Notes : section de CHANGELOG.md de cette version, sinon notes générées.
+          awk -v v="${VERSION#v}" '$0 ~ "^## \\[" v "\\]" {f=1; next} f && /^## \[/ {exit} f' CHANGELOG.md > notes.md || true
+          if [ -s notes.md ]; then notes=(--notes-file notes.md); else notes=(--generate-notes); fi
           gh release create "$VERSION" dist/* --repo "$GITHUB_REPOSITORY" \
-            --title "Rempart $VERSION" --generate-notes $prerelease
+            --title "Rempart $VERSION" "${notes[@]}" $prerelease

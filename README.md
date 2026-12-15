@@ -14,13 +14,13 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 - **Hors ligne.** La collecte produit un snapshot JSON. Analyse, rapports et comparaisons se
   font ensuite sans connexion au domaine, sur n'importe quel poste.
 - **Un seul binaire.** Écrit en Go, sans dépendance à installer, pour Windows, Linux et macOS.
-- **Règles lisibles.** 38 règles YAML, validées par un schéma JSON. Vous pouvez en
+- **Règles lisibles.** 51 règles YAML, validées par un schéma JSON. Vous pouvez en
   ajouter ou remplacer une règle intégrée sans recompiler.
 
 > English summary: Rempart is a read-only Active Directory and AD CS security auditing tool.
 > It collects a JSON snapshot over LDAP (plus SYSVOL ACLs and CA registry on Windows), then
-> evaluates 38 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16, control
-> paths to Tier 0, domain policies). It outputs a 0–100 maturity score, JSON, standalone
+> evaluates 51 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16, control
+> paths to Tier 0, trusts, SID history, password policies including PSOs, LAPS). It outputs a 0–100 maturity score, JSON, standalone
 > HTML and SARIF reports, and PowerShell remediation scripts that only simulate unless run
 > with `-Apply`. Apache-2.0 licensed. The user interface is in French.
 
@@ -42,11 +42,11 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 
 | Catégorie | Règles | Exemples |
 |---|---|---|
-| Comptes privilégiés | 7 | mot de passe sans expiration, krbtgt non renouvelé, DnsAdmins, adminCount orphelin |
-| Kerberos | 7 | Kerberoasting et AS-REP roasting, délégation non contrainte, DES et RC4 |
+| Comptes privilégiés | 10 | mot de passe sans expiration, krbtgt non renouvelé, DnsAdmins, adminCount orphelin, historique de SID, PSO plus faible que le domaine |
+| Kerberos | 10 | Kerberoasting et AS-REP roasting, délégation non contrainte, DES et RC4, délégation de TGT et mot de passe des approbations |
 | PKI / AD CS | 12 | ESC1, ESC2, ESC3, ESC4, ESC6, ESC7, ESC9, ESC11, ESC13, ESC16, autorités faibles |
-| ACL et délégations | 6 | RBCD sur le Tier 0, DCSync, chemins de contrôle vers le Tier 0 (UO, GPO, SYSVOL, AdminSDHolder) |
-| Protocoles et GPO | 6 | MachineAccountQuota, politique de mots de passe, verrouillage, niveau fonctionnel |
+| ACL et délégations | 8 | RBCD sur le Tier 0, DCSync, chemins de contrôle vers le Tier 0 (UO, GPO, SYSVOL, AdminSDHolder), filtrage des SID des approbations |
+| Protocoles et GPO | 11 | MachineAccountQuota, politique de mots de passe et PSO, verrouillage, niveau fonctionnel, LAPS |
 
 La liste complète, avec la condition exacte, les références et le script de correction de
 chaque règle, est dans [docs/RULES.md](docs/RULES.md). Elle est générée par
@@ -133,6 +133,10 @@ session :
   service de registre à distance soit actif sur l'autorité et que le compte ait le droit de
   le lire, ce qui demande souvent d'être administrateur de l'autorité. Désactivable avec
   `--no-ca-registry`.
+
+Les stratégies de mot de passe affinées (PSO) ne sont lisibles par défaut que par les
+Admins du domaine. Avec un compte standard, la collecte les signale comme illisibles et les
+règles PSO sont marquées non évaluées.
 
 Quand une source manque, les règles qui en dépendent sont marquées **non évaluées** et ne
 comptent pas dans le score. Elles ne sont jamais comptées comme conformes.
@@ -241,7 +245,7 @@ Go 1.26 ou plus récent est nécessaire.
 go mod download
 go vet ./...
 go test -race ./...
-go build -trimpath -ldflags "-s -w -X github.com/adham75/rempart/internal/cli.version=v1.0.0" -o rempart ./cmd/rempart
+go build -trimpath -ldflags "-s -w -X github.com/adham75/rempart/internal/cli.version=v1.1.0" -o rempart ./cmd/rempart
 ```
 
 Compilation pour Windows depuis Linux ou macOS :
