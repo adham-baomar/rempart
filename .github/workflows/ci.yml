@@ -1,0 +1,77 @@
+# .github/workflows/ci.yml
+# Intégration continue : formatage, analyse statique, tests sous Linux et Windows,
+# vulnérabilités connues des dépendances, documentation des règles à jour.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Le jeton GitHub ne sert qu'à lire le dépôt.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Formatage et analyse
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.x" # dernier correctif de la série, pour govulncheck
+          check-latest: true
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Fichiers à formater avec gofmt :"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: go mod tidy
+        run: |
+          go mod tidy
+          git diff --exit-code go.mod go.sum
+      - name: go vet (linux, windows, darwin)
+        run: |
+          go vet ./...
+          GOOS=windows go vet ./...
+          GOOS=darwin go vet ./...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  test:
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.x" # dernier correctif de la série, pour govulncheck
+          check-latest: true
+      - name: Tests avec détecteur de concurrence (Linux)
+        if: runner.os == 'Linux'
+        run: go test -race -count=1 ./...
+      - name: Tests (Windows)
+        if: runner.os == 'Windows'
+        run: go test -count=1 ./...
+      - name: Fuzzing court du décodeur de descripteurs de sécurité
+        if: runner.os == 'Linux'
+        run: go test -run '^$' -fuzz FuzzParseSecurityDescriptor -fuzztime 30s ./internal/winsec
+      - name: Documentation des règles à jour
+        if: runner.os == 'Linux'
+        run: go test -count=1 -run TestRulesDoc ./internal/cli

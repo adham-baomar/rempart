@@ -1,0 +1,68 @@
+# rules/ad/protocols/RMP-PROTO-004.yaml
+id: RMP-PROTO-004
+schema_version: 1
+revision: 1
+status: stable
+title: Aucun verrouillage de compte après échecs d'authentification
+description: >
+  Le seuil de verrouillage de la politique par défaut vaut 0 : un attaquant peut
+  essayer un nombre illimité de mots de passe sur chaque compte sans le bloquer.
+  Le verrouillage limite la pulvérisation de mots de passe et rend les attaques
+  bruyantes, donc détectables.
+i18n:
+  en:
+    title: No account lockout after failed authentications
+category: protocols_gpo
+severity: medium
+anssi_level: 3
+weight: 3
+saturation: 1
+tiering: any
+tags: [password-policy, lockout]
+references:
+  mitre:
+    - T1110
+target:
+  collection: domains
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.lockoutThreshold == 0
+evidence:
+  fields:
+    - name
+    - lockoutThreshold
+  message: >-
+    {{ .name }} : verrouillage de compte désactivé (seuil {{ .lockoutThreshold }}).
+remediation:
+  summary: >
+    Fixer un seuil de verrouillage raisonnable (10 à 50 échecs) avec une durée de
+    15 minutes au moins, et surveiller les verrouillages en masse.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PROTO-004 - Active le verrouillage de compte.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Modifier aussi la GPO
+        « Default Domain Policy » si elle définit ces paramètres.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [ValidateRange(5, 999)] [int] $Threshold = 20,
+        [ValidateRange(1, 99999)] [int] $DurationMinutes = 15,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $p = Get-ADDefaultDomainPasswordPolicy -Server $Server
+    $span = New-TimeSpan -Minutes $DurationMinutes
+    if ($PSCmdlet.ShouldProcess($p.DistinguishedName, "Seuil $Threshold, durée $DurationMinutes min")) {
+        Set-ADDefaultDomainPasswordPolicy -Identity $p.DistinguishedName -Server $Server `
+            -LockoutThreshold $Threshold -LockoutDuration $span -LockoutObservationWindow $span
+    }

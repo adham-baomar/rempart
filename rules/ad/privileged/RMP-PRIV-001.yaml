@@ -1,0 +1,87 @@
+# rules/ad/privileged/RMP-PRIV-001.yaml
+id: RMP-PRIV-001
+schema_version: 1
+revision: 1
+status: stable
+title: Comptes privilégiés dont le mot de passe n'expire jamais
+description: >
+  Un compte utilisateur actif et privilégié porte le drapeau DONT_EXPIRE_PASSWORD.
+  Son mot de passe n'est jamais renouvelé : une empreinte ou un mot de passe
+  volés restent exploitables indéfiniment. Les comptes de secours (bris de glace)
+  sont concernés aussi : leur mot de passe doit être changé après chaque usage et
+  au moins une fois par an, ce qui doit être tracé hors de l'annuaire.
+i18n:
+  en:
+    title: Privileged accounts whose password never expires
+category: privileged_accounts
+severity: high
+anssi_level: 1
+weight: 7
+saturation: 3
+tiering: any
+tags: [password, privileged]
+references:
+  anssi:
+    - id: vuln1_dont_expire_priv
+      relation: exact
+  mitre:
+    - T1078.002
+  links:
+    - https://cyber.gouv.fr/publications/points-de-controle-active-directory
+target:
+  collection: users
+  requires: [ldap]
+condition:
+  engine: expr
+  # Les comptes de service gérés (gMSA/sMSA) ont un mot de passe renouvelé par
+  # AD : ils sont exclus. krbtgt (RID 502) est traité par RMP-PRIV-003.
+  where: |
+    obj.enabled
+    && obj.privileged
+    && obj.passwordNeverExpires
+    && !obj.isManagedServiceAccount
+    && obj.rid != 502
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - privilegedVia
+    - passwordAgeDays
+  message: >-
+    {{ .sAMAccountName }} : mot de passe sans expiration, âgé de {{ .passwordAgeDays }} jours,
+    privilégié via {{ join .privilegedVia ", " }}.
+remediation:
+  summary: >
+    Retirer le drapeau « Le mot de passe n'expire jamais » des comptes privilégiés
+    et changer leur mot de passe. Pour un compte de secours, conserver le drapeau
+    seulement si une procédure documentée de rotation existe.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-001 - Retire DONT_EXPIRE_PASSWORD des comptes privilégiés.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier l'annuaire. Le mot de passe
+        n'est pas changé par ce script : le faire ensuite, compte par compte.
+    .EXAMPLE
+        .\RMP-PRIV-001.ps1 -SamAccountName adm-jdupont -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    foreach ($sam in $SamAccountName) {
+        $u = Get-ADUser -Identity $sam -Server $Server -Properties PasswordNeverExpires, PasswordLastSet
+        if (-not $u.PasswordNeverExpires) { Write-Host "[$sam] déjà conforme."; continue }
+        if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'Activer l''expiration du mot de passe')) {
+            Set-ADUser -Identity $u -Server $Server -PasswordNeverExpires $false
+            Write-Host "[$sam] expiration activée (dernier changement : $($u.PasswordLastSet)). Changez maintenant son mot de passe."
+        }
+    }

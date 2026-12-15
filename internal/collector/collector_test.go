@@ -1,0 +1,252 @@
+// internal/collector/collector_test.go
+package collector
+
+import (
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"log/slog"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/adham75/rempart/internal/collector/collectortest"
+	ldapc "github.com/adham75/rempart/internal/collector/ldap"
+	"github.com/adham75/rempart/internal/model"
+)
+
+func runWith(t *testing.T, sess *collectortest.Session, mutate func(*Options)) (*model.Snapshot, error) {
+	t.Helper()
+	clock := time.Date(2026, 12, 10, 15, 0, 0, 0, time.UTC)
+	opts := Options{
+		LDAP:        ldapc.Options{Server: sess.Host},
+		Credentials: ldapc.Credentials{Method: ldapc.AuthKerberos},
+		Collect:     ldapc.CollectOptions{SecurityDescriptors: true},
+		ToolVersion: "v0.1.0-test",
+		Logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Dialer:      func(context.Context, ldapc.Options) (Session, error) { return sess, nil },
+		now: func() time.Time {
+			clock = clock.Add(time.Second)
+			return clock
+		},
+	}
+	if mutate != nil {
+		mutate(&opts)
+	}
+	return Run(context.Background(), opts)
+}
+
+func TestRunComplete(t *testing.T) {
+	sess := collectortest.New()
+	snap, err := runWith(t, sess, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sess.Closed {
+		t.Error("la session doit être fermée")
+	}
+	m := snap.Meta
+	if snap.SchemaVersion != model.SchemaVersion || m.ToolVersion != "v0.1.0-test" || m.Duration != time.Second {
+		t.Errorf("méta : %+v", m)
+	}
+	if m.Connection.DC != "dc01.corp.test" || m.Connection.AuthMethod != "kerberos" || !m.Connection.ChannelBinding || m.Connection.Identity == "" {
+		t.Errorf("connexion : %+v", m.Connection)
+	}
+	if strings.Join(m.Sources, ",") != "ldap,ldap_sd,ldap_schema,ldap_adcs,ldap_containers" {
+		t.Errorf("sources : %v", m.Sources)
+	}
+	if m.Stats["users"] != 2 || m.Stats["groups"] != 1 || m.Stats["computers"] != 1 ||
+		m.Stats["schema_attributes"] != 1 || m.Stats["extended_rights"] != 2 ||
+		m.Stats["cert_templates"] != 1 || m.Stats["enrollment_services"] != 1 || len(m.Errors) != 0 {
+		t.Errorf("statistiques : %v / %v", m.Stats, m.Errors)
+	}
+	if snap.Domain.DNSName != "corp.test" || len(m.Warnings) != 1 {
+		t.Errorf("domaine / avertissements : %s %v", snap.Domain.DNSName, m.Warnings)
+	}
+}
+
+func TestRunWithoutACL(t *testing.T) {
+	snap, err := runWith(t, collectortest.New(), func(o *Options) { o.Collect.SecurityDescriptors = false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(snap.Meta.Sources, ",") != "ldap,ldap_schema,ldap_adcs,ldap_containers" {
+		t.Errorf("sans ACL, la source ldap_sd n'est pas déclarée : %v", snap.Meta.Sources)
+	}
+}
+
+func TestRunSchemaFailure(t *testing.T) {
+	sess := collectortest.New()
+	sess.SchemaErr = errors.New("schéma illisible")
+	snap, err := runWith(t, sess, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.Schema != nil || snap.Meta.HasSource(model.SourceLDAPSchema) || !snap.Meta.HasSource(model.SourceLDAPSD) {
+		t.Errorf("sources : %v", snap.Meta.Sources)
+	}
+	if len(snap.Meta.Errors) != 1 || snap.Meta.Errors[0].Collection != "schema" {
+		t.Errorf("erreurs : %v", snap.Meta.Errors)
+	}
+}
+
+func TestRunADCSFailure(t *testing.T) {
+	sess := collectortest.New()
+	sess.ADCSErr = errors.New("accès refusé")
+	snap, err := runWith(t, sess, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.ADCS != nil || snap.Meta.HasSource(model.SourceLDAPADCS) || !snap.Meta.HasSource(model.SourceLDAPSchema) {
+		t.Errorf("sources : %v", snap.Meta.Sources)
+	}
+	if len(snap.Meta.Errors) != 1 || snap.Meta.Errors[0].Collection != "adcs" {
+		t.Errorf("erreurs : %v", snap.Meta.Errors)
+	}
+}
+
+func TestRunContainersFailure(t *testing.T) {
+	sess := collectortest.New()
+	sess.ContErr = errors.New("accès refusé")
+	snap, err := runWith(t, sess, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.Containers != nil || snap.Meta.HasSource(model.SourceLDAPContainers) || !snap.Meta.HasSource(model.SourceLDAPSD) {
+		t.Errorf("sources : %v", snap.Meta.Sources)
+	}
+	if len(snap.Meta.Errors) != 1 || snap.Meta.Errors[0].Collection != "containers" {
+		t.Errorf("erreurs : %v", snap.Meta.Errors)
+	}
+}
+
+func TestRunPartialFailure(t *testing.T) {
+	sess := collectortest.New()
+	sess.GroupsErr = errors.New("délai dépassé")
+	snap, err := runWith(t, sess, nil)
+	if err != nil {
+		t.Fatalf("un échec partiel ne doit pas faire échouer la collecte : %v", err)
+	}
+	if len(snap.Meta.Errors) != 1 || snap.Meta.Errors[0].Collection != "groups" {
+		t.Errorf("erreurs : %+v", snap.Meta.Errors)
+	}
+	if snap.Meta.HasSource(model.SourceLDAPSD) {
+		t.Error("ACL incomplètes : la source ldap_sd ne doit pas être déclarée")
+	}
+	if len(snap.Users) != 2 || len(snap.Computers) != 1 {
+		t.Error("les autres collections doivent être conservées")
+	}
+}
+
+func TestRunAllCollectionsFail(t *testing.T) {
+	sess := collectortest.New()
+	sess.UsersErr, sess.GroupsErr, sess.CompErr = errors.New("a"), errors.New("b"), errors.New("c")
+	snap, err := runWith(t, sess, nil)
+	if err == nil || snap == nil || len(snap.Meta.Errors) != 3 {
+		t.Fatalf("échec total : snapshot partiel + erreur attendus (%v)", err)
+	}
+}
+
+func TestRunBlockingErrors(t *testing.T) {
+	cases := map[string]func(*collectortest.Session){
+		"RootDSE":      func(s *collectortest.Session) { s.RootDSEErr = errors.New("rootdse") },
+		"bind":         func(s *collectortest.Session) { s.BindErr = errors.New("bind") },
+		"domaine":      func(s *collectortest.Session) { s.DomainErr = errors.New("domaine") },
+		"pas un AD DS": func(s *collectortest.Session) { s.RootDSE.SupportedCapabilities = nil },
+	}
+	for name, mutate := range cases {
+		sess := collectortest.New()
+		mutate(sess)
+		if snap, err := runWith(t, sess, nil); err == nil || snap != nil {
+			t.Errorf("%s : erreur bloquante attendue", name)
+		}
+	}
+}
+
+func TestRunDerivesSPNWhenConnectedByIP(t *testing.T) {
+	sess := collectortest.New()
+	sess.Host = "10.0.0.10"
+	if _, err := runWith(t, sess, nil); err != nil {
+		t.Fatal(err)
+	}
+	if sess.LastCred.SPN != "ldap/dc01.corp.test" {
+		t.Errorf("SPN = %q", sess.LastCred.SPN)
+	}
+	// NTLM : pas de SPN.
+	sess = collectortest.New()
+	sess.Host = "10.0.0.10"
+	if _, err := runWith(t, sess, func(o *Options) { o.Credentials.Method = ldapc.AuthNTLM }); err != nil {
+		t.Fatal(err)
+	}
+	if sess.LastCred.SPN != "" {
+		t.Errorf("SPN inattendu pour NTLM : %q", sess.LastCred.SPN)
+	}
+}
+
+func TestRunCancelled(t *testing.T) {
+	sess := collectortest.New()
+	sess.UsersErr = context.Canceled
+	if _, err := runWith(t, sess, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("annulation non propagée : %v", err)
+	}
+}
+
+// sysvolReader simule SYSVOL : seul le dossier de la Default Domain Policy est lisible.
+type sysvolReader struct{ read []string }
+
+func (r *sysvolReader) Open(string) (fs.FS, error) { return fstest.MapFS{}, nil }
+
+func (r *sysvolReader) SecurityDescriptor(unc, rel string) ([]byte, error) {
+	r.read = append(r.read, unc)
+	if strings.Contains(unc, "31B2F340") {
+		return []byte{1, 0, 4, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, nil
+	}
+	return nil, errors.New("accès refusé")
+}
+
+func TestRunSysvol(t *testing.T) {
+	r := &sysvolReader{}
+	snap, err := runWith(t, collectortest.New(), func(o *Options) { o.Sysvol = SysvolOptions{Enabled: true, Reader: r} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !snap.Meta.HasSource(model.SourceSMBSysvol) || snap.Meta.Stats["sysvol_gpos"] != 1 {
+		t.Errorf("sources %v, stats %v", snap.Meta.Sources, snap.Meta.Stats)
+	}
+	g := snap.Containers.GPOs
+	if g[0].Sysvol == nil || g[0].Sysvol.Error != "" || g[1].Sysvol == nil || g[1].Sysvol.Error == "" {
+		t.Errorf("GPO : %+v / %+v", g[0].Sysvol, g[1].Sysvol)
+	}
+	if len(r.read) == 0 || !strings.HasPrefix(r.read[0], `\\dc01.corp.test\SysVol\`) {
+		t.Errorf("chemins lus : %v", r.read)
+	}
+
+	// Désactivé (par défaut) : pas de source.
+	snap, err = runWith(t, collectortest.New(), nil)
+	if err != nil || snap.Meta.HasSource(model.SourceSMBSysvol) {
+		t.Errorf("SYSVOL lu sans être demandé : %v %v", snap.Meta.Sources, err)
+	}
+}
+
+type caRegReader struct{}
+
+func (caRegReader) Read(host, ca string) (*model.CARegistry, error) {
+	return &model.CARegistry{EditFlags: model.EditfAttributeSubjectAltName2, Security: []byte{1}}, nil
+}
+
+func TestRunCARegistry(t *testing.T) {
+	snap, err := runWith(t, collectortest.New(), func(o *Options) { o.CARegistry = CARegistryOptions{Enabled: true, Reader: caRegReader{}} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := snap.ADCS.EnrollmentServices[0].Registry
+	if !snap.Meta.HasSource(model.SourceRPCRegistry) || snap.Meta.Stats["ca_registry"] != 1 || reg == nil || reg.Host != "ca01.corp.test" {
+		t.Errorf("sources %v, stats %v, registre %+v", snap.Meta.Sources, snap.Meta.Stats, reg)
+	}
+	snap, err = runWith(t, collectortest.New(), nil)
+	if err != nil || snap.Meta.HasSource(model.SourceRPCRegistry) {
+		t.Errorf("registre lu sans être demandé : %v %v", snap.Meta.Sources, err)
+	}
+}

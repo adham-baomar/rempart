@@ -1,0 +1,91 @@
+# rules/ad/privileged/RMP-PRIV-002.yaml
+id: RMP-PRIV-002
+schema_version: 1
+revision: 1
+status: stable
+title: Comptes privilégiés dont le mot de passe a plus de trois ans
+description: >
+  Le mot de passe d'un compte utilisateur actif et privilégié n'a pas été changé
+  depuis plus de 1 095 jours. Plus un secret est ancien, plus il a de chances
+  d'avoir été exposé (anciennes empreintes NTLM, sauvegardes, postes compromis),
+  et plus il risque d'avoir été choisi selon des règles aujourd'hui insuffisantes.
+i18n:
+  en:
+    title: Privileged accounts with a password older than three years
+category: privileged_accounts
+severity: high
+anssi_level: 1
+weight: 6
+saturation: 3
+tiering: any
+tags: [password, privileged]
+references:
+  anssi:
+    - id: vuln1_password_change_priv
+      relation: exact
+  mitre:
+    - T1078.002
+    - T1110.002
+  links:
+    - https://cyber.gouv.fr/publications/points-de-controle-active-directory
+target:
+  collection: users
+  requires: [ldap]
+condition:
+  engine: expr
+  # passwordAgeDays vaut -1 si pwdLastSet est absent ou nul (changement imposé à
+  # la prochaine ouverture de session) : ce cas n'est pas un mot de passe ancien.
+  where: |
+    obj.enabled
+    && obj.privileged
+    && !obj.isManagedServiceAccount
+    && obj.rid != 502
+    && obj.passwordAgeDays > 1095
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - passwordAgeDays
+    - privilegedVia
+  message: >-
+    {{ .sAMAccountName }} : mot de passe inchangé depuis {{ .passwordAgeDays }} jours,
+    privilégié via {{ join .privilegedVia ", " }}.
+remediation:
+  summary: >
+    Changer le mot de passe des comptes concernés (secret long et aléatoire), puis
+    imposer une rotation au moins annuelle des comptes d'administration, ou les
+    passer sous LAPS / gestionnaire de comptes à privilèges.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-002 - Liste les comptes privilégiés dont le mot de passe a plus de N jours.
+    .DESCRIPTION
+        Lecture seule : le changement de mot de passe d'un compte d'administration
+        doit être fait par son titulaire (Set-ADAccountPassword ou Ctrl+Alt+Suppr).
+        Avec -ForceChangeAtLogon et -Apply, impose le changement à la prochaine ouverture
+        de session (inopérant pour une ouverture par carte à puce ou Kerberos seul).
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [int] $MaxAgeDays = 1095,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $ForceChangeAtLogon,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true }
+    $limit = (Get-Date).AddDays(-$MaxAgeDays)
+    $users = Get-ADUser -Server $Server -LDAPFilter '(&(adminCount=1)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))' -Properties PasswordLastSet |
+        Where-Object { $_.PasswordLastSet -and $_.PasswordLastSet -lt $limit -and $_.SamAccountName -ne 'krbtgt' }
+    $users | Sort-Object PasswordLastSet | Format-Table SamAccountName, PasswordLastSet, DistinguishedName -AutoSize
+    if ($ForceChangeAtLogon) {
+        foreach ($u in $users) {
+            if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'Imposer le changement de mot de passe')) {
+                Set-ADUser -Identity $u -Server $Server -ChangePasswordAtLogon $true
+            }
+        }
+    }

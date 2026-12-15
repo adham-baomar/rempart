@@ -1,0 +1,70 @@
+# rules/ad/protocols/RMP-PROTO-006.yaml
+id: RMP-PROTO-006
+schema_version: 1
+revision: 1
+status: stable
+title: Accès anonyme via le groupe « Accès compatible pré-Windows 2000 »
+description: >
+  Le groupe intégré Accès compatible pré-Windows 2000 (S-1-5-32-554) contient
+  ANONYMOUS LOGON ou Everyone. Ses membres peuvent lire la plupart des attributs
+  des utilisateurs et des groupes : une session anonyme suffit alors pour
+  énumérer l'annuaire (comptes, appartenances, descriptions), préalable à la
+  pulvérisation de mots de passe et au ciblage des administrateurs.
+i18n:
+  en:
+    title: Anonymous access through the Pre-Windows 2000 Compatible Access group
+category: protocols_gpo
+severity: high
+anssi_level: 2
+weight: 5
+saturation: 1
+tiering: any
+tags: [anonymous, enumeration]
+references:
+  anssi:
+    - id: vuln2_compatible_2000_anonymous
+      relation: exact
+  mitre:
+    - T1087.002
+target:
+  collection: groups
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.sid == "S-1-5-32-554"
+    && ("S-1-5-7" in obj.wellKnownMemberSids || "S-1-1-0" in obj.wellKnownMemberSids)
+evidence:
+  fields:
+    - sAMAccountName
+    - wellKnownMembers
+  message: >-
+    {{ .sAMAccountName }} : contient {{ join .wellKnownMembers ", " }}.
+remediation:
+  summary: >
+    Retirer ANONYMOUS LOGON et Everyone du groupe. Vérifier au préalable qu'aucune
+    application ancienne (serveurs NT4, RAS) n'en dépend ; Authenticated Users
+    suffit en général.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PROTO-006 - Retire ANONYMOUS LOGON et Everyone du groupe pré-Windows 2000.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $g = Get-ADGroup -Identity 'S-1-5-32-554' -Server $Server -Properties member
+    foreach ($sid in 'S-1-5-7', 'S-1-1-0') {
+        $dn = $g.member | Where-Object { $_ -like "CN=$sid,*" }
+        if ($dn -and $PSCmdlet.ShouldProcess($g.DistinguishedName, "Retirer $sid")) {
+            Set-ADGroup -Identity $g -Server $Server -Remove @{ member = $dn }
+        }
+    }

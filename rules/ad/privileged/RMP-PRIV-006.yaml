@@ -1,0 +1,71 @@
+# rules/ad/privileged/RMP-PRIV-006.yaml
+id: RMP-PRIV-006
+schema_version: 1
+revision: 1
+status: stable
+title: Le groupe DnsAdmins contient des membres
+description: >
+  Les membres de DnsAdmins peuvent configurer le service DNS des contrôleurs de
+  domaine, notamment lui faire charger une DLL arbitraire (ServerLevelPluginDll)
+  exécutée en SYSTEM au redémarrage du service. L'appartenance à ce groupe
+  équivaut donc à un accès Tier 0 bien qu'il ne soit pas protégé par AdminSDHolder.
+i18n:
+  en:
+    title: DnsAdmins group has members
+category: privileged_accounts
+severity: high
+anssi_level: 1
+weight: 6
+saturation: 1
+tiering: any
+tags: [dns, privilege-escalation]
+references:
+  anssi:
+    - id: vuln1_dnsadmins
+      relation: exact
+  mitre:
+    - T1574.002
+target:
+  collection: groups
+  requires: [ldap]
+condition:
+  engine: expr
+  # DnsAdmins n'a pas de RID fixe : il est identifié par son nom, non traduit.
+  where: |
+    lower(obj.sAMAccountName) == "dnsadmins" && len(obj.members) > 0
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - members
+  message: >-
+    {{ .sAMAccountName }} : {{ len .members }} membre(s) ({{ join .members ", " }}).
+remediation:
+  summary: >
+    Vider DnsAdmins et confier l'administration DNS à des comptes Tier 0, ou par
+    délégation limitée sur les zones (sans droit sur le serveur DNS lui-même).
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-006 - Retire les membres de DnsAdmins (sauvegarde préalable).
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $members = @(Get-ADGroupMember -Identity DnsAdmins -Server $Server)
+    if ($members.Count -eq 0) { Write-Host 'DnsAdmins est vide.'; return }
+    $backup = Join-Path $BackupDirectory "RMP-PRIV-006_DnsAdmins_$(Get-Date -Format 'yyyyMMdd-HHmmss').txt"
+    $members.DistinguishedName | Set-Content -Path $backup -Encoding UTF8 -WhatIf:$false
+    Write-Host "$($members.Count) membre(s) sauvegardé(s) dans $backup"
+    if ($PSCmdlet.ShouldProcess('DnsAdmins', "Retirer $($members.Count) membre(s)")) {
+        Remove-ADGroupMember -Identity DnsAdmins -Members $members -Server $Server -Confirm:$false
+    }

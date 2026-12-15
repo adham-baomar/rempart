@@ -1,0 +1,88 @@
+# rules/adcs/authorities/RMP-PKI-009.yaml
+id: RMP-PKI-009
+schema_version: 1
+revision: 1
+status: stable
+title: "ESC6 : l'autorité accepte un nom alternatif (SAN) fourni dans la requête"
+description: >
+  Le drapeau EDITF_ATTRIBUTESUBJECTALTNAME2 est actif sur une autorité qui
+  émet sans approbation et où tous les utilisateurs peuvent s'inscrire : tout
+  demandeur peut ajouter un SAN arbitraire (par exemple le UPN d'un
+  administrateur) dans les attributs de sa requête, pour n'importe quel modèle
+  d'authentification publié. Depuis les correctifs de mai 2022, l'usurpation
+  exige en plus un mappage de certificat faible ou l'absence de l'extension de
+  sécurité (ESC9, ESC16), mais le drapeau reste à proscrire.
+i18n:
+  en:
+    title: "ESC6: CA accepts a subject alternative name supplied in the request"
+category: pki_adcs
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 1
+tiering: any
+tags: [adcs, esc6, certification-authority]
+references:
+  mitre:
+    - T1649
+target:
+  collection: cert_authorities
+  requires: [ldap, ldap_adcs, rpc_registry]
+condition:
+  engine: expr
+  where: |
+    obj.registryRead && obj.userSpecifiedSan && obj.autoIssue && len(obj.lowPrivEnrollers) > 0
+evidence:
+  fields:
+    - name
+    - dnsHostName
+    - activePolicy
+    - lowPrivEnrollers
+  message: >-
+    Autorité « {{ .name }} » ({{ .dnsHostName }}) : EDITF_ATTRIBUTESUBJECTALTNAME2 actif ({{ .activePolicy }}), inscription ouverte à {{ join .lowPrivEnrollers ", " }}.
+remediation:
+  summary: >
+    Retirer le drapeau EDITF_ATTRIBUTESUBJECTALTNAME2 du module de stratégie
+    puis redémarrer le service de l'autorité. Vérifier auparavant qu'aucune
+    application ne dépend des SAN fournis dans la requête (les modèles qui
+    en ont besoin doivent utiliser « fourni dans la requête » et une
+    approbation).
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-PKI-009 - Retire EDITF_ATTRIBUTESUBJECTALTNAME2 d'une autorité.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Retire le drapeau EDITF_ATTRIBUTESUBJECTALTNAME2 du module de stratégie actif.
+        La valeur actuelle est sauvegardée avant la modification, puis le
+        service de l'autorité (certsvc) est redémarré pour l'appliquer.
+    .EXAMPLE
+        .\RMP-PKI-009.ps1 -CAHost 'ca01.corp.local' -CAName 'CORP-CA' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $CAHost,
+        [Parameter(Mandatory = $true)] [string] $CAName,
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $config = "$CAHost\$CAName"
+    $current = & certutil.exe -config $config -getreg policy\EditFlags
+    if ($LASTEXITCODE -ne 0) { throw "Lecture impossible (policy\EditFlags) : $current" }
+    $current
+    if (-not $Apply) {
+        Write-Host "Simulation : relancer avec -Apply pour exécuter : certutil -config `"$config`" -setreg policy\EditFlags -EDITF_ATTRIBUTESUBJECTALTNAME2"
+        return
+    }
+    $backup = Join-Path $BackupDirectory ("RMP-PKI-009-$CAName-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.txt')
+    $current | Set-Content -Path $backup -Encoding UTF8
+    Write-Host "Sauvegarde : $backup"
+    if ($PSCmdlet.ShouldProcess($config, "policy\EditFlags -EDITF_ATTRIBUTESUBJECTALTNAME2")) {
+        & certutil.exe -config $config -setreg policy\EditFlags -EDITF_ATTRIBUTESUBJECTALTNAME2
+        if ($LASTEXITCODE -ne 0) { throw "certutil -setreg a échoué" }
+        Get-Service -ComputerName $CAHost -Name certsvc | Restart-Service -Force
+        Write-Host "Valeur modifiée et service certsvc redémarré sur $CAHost."
+    }

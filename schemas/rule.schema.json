@@ -1,0 +1,301 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:rempart:schema:rule:v1",
+  "$comment": "schemas/rule.schema.json — format des règles Rempart, schema_version 1",
+  "title": "Rempart rule",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "schema_version",
+    "revision",
+    "status",
+    "title",
+    "description",
+    "category",
+    "severity",
+    "anssi_level",
+    "weight",
+    "references",
+    "target",
+    "condition",
+    "evidence",
+    "remediation"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^RMP-(PRIV|KRB|PKI|ACL|PROTO)-[0-9]{3}$"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "enum": [
+        "stable",
+        "experimental",
+        "deprecated"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 140
+    },
+    "description": {
+      "type": "string",
+      "minLength": 20
+    },
+    "i18n": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z]{2}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "remediation_summary": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "category": {
+      "enum": [
+        "privileged_accounts",
+        "kerberos",
+        "pki_adcs",
+        "acl_delegation",
+        "protocols_gpo"
+      ]
+    },
+    "severity": {
+      "enum": [
+        "critical",
+        "high",
+        "medium",
+        "low",
+        "info"
+      ]
+    },
+    "anssi_level": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4
+    },
+    "weight": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10
+    },
+    "saturation": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 10
+    },
+    "tiering": {
+      "enum": [
+        "any",
+        "tier0_only"
+      ],
+      "default": "any"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*$"
+      },
+      "uniqueItems": true
+    },
+    "references": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "anssi": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "relation"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^vuln[1-5]_[a-z0-9_]+$"
+              },
+              "relation": {
+                "enum": [
+                  "exact",
+                  "related"
+                ]
+              }
+            }
+          }
+        },
+        "cis": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "benchmark",
+              "control"
+            ],
+            "properties": {
+              "benchmark": {
+                "type": "string"
+              },
+              "control": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "mitre": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^T[0-9]{4}(\\.[0-9]{3})?$"
+          },
+          "uniqueItems": true
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "collection",
+        "requires"
+      ],
+      "properties": {
+        "collection": {
+          "enum": [
+            "accounts",
+            "users",
+            "groups",
+            "computers",
+            "ous",
+            "gpos",
+            "trusts",
+            "domains",
+            "cert_templates",
+            "cert_authorities",
+            "acl_edges",
+            "control_paths"
+          ]
+        },
+        "requires": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "ldap",
+              "ldap_sd",
+              "ldap_schema",
+              "ldap_adcs",
+              "smb_sysvol",
+              "rpc_ca",
+              "rpc_registry",
+              "http_ca"
+            ]
+          }
+        }
+      }
+    },
+    "condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "engine",
+        "where"
+      ],
+      "properties": {
+        "engine": {
+          "const": "expr"
+        },
+        "where": {
+          "type": "string",
+          "minLength": 1
+        },
+        "aggregate": {
+          "type": "string"
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fields",
+        "message"
+      ],
+      "properties": {
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "remediation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "summary",
+        "effort",
+        "powershell"
+      ],
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 10
+        },
+        "effort": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "powershell": {
+          "type": "string",
+          "minLength": 10
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      }
+    }
+  }
+}

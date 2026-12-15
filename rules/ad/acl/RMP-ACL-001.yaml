@@ -1,0 +1,79 @@
+# rules/ad/acl/RMP-ACL-001.yaml
+id: RMP-ACL-001
+schema_version: 1
+revision: 1
+status: stable
+title: Délégation basée sur les ressources (RBCD) configurée sur un compte Tier 0
+description: >
+  L'attribut msDS-AllowedToActOnBehalfOfOtherIdentity est renseigné sur un
+  contrôleur de domaine ou un compte privilégié. Les principaux qu'il désigne
+  peuvent obtenir, par S4U2Self/S4U2Proxy, un ticket pour ce compte au nom de
+  n'importe quel utilisateur non protégé, administrateurs compris. Sur un DC,
+  cela donne directement le contrôle du domaine ; c'est aussi une technique de
+  persistance discrète.
+i18n:
+  en:
+    title: Resource-based constrained delegation (RBCD) on a Tier 0 account
+category: acl_delegation
+severity: critical
+anssi_level: 1
+weight: 9
+saturation: 2
+tiering: any
+tags: [rbcd, delegation, persistence]
+references:
+  anssi:
+    - id: vuln1_delegation_sourcedeleg
+      relation: related
+  mitre:
+    - T1134.001
+    - T1098
+target:
+  collection: accounts
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.hasRbcd && (obj.domainController || obj.privileged)
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - kind
+    - domainController
+    - rbcdPrincipals
+  message: >-
+    {{ .sAMAccountName }}{{ if .domainController }} (contrôleur de domaine){{ else }} ({{ .kind }} privilégié){{ end }} :
+    RBCD accordée à {{ join .rbcdPrincipals ", " }}.
+remediation:
+  summary: >
+    Vider msDS-AllowedToActOnBehalfOfOtherIdentity sur le compte, rechercher
+    comment l'attribut a été écrit (journaux 5136) et traiter les principaux
+    désignés comme potentiellement compromis.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-001 - Efface la RBCD d'un compte Tier 0 (sauvegarde en SDDL).
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $SamAccountName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $a = Get-ADObject -Server $Server -LDAPFilter "(sAMAccountName=$SamAccountName)" -Properties 'msDS-AllowedToActOnBehalfOfOtherIdentity'
+    if (-not $a) { throw "$SamAccountName introuvable." }
+    $sd = $a.'msDS-AllowedToActOnBehalfOfOtherIdentity'
+    if (-not $sd) { Write-Host 'Aucune RBCD.'; return }
+    $sd.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-001_$($SamAccountName.TrimEnd('$')).sddl") -Encoding UTF8 -WhatIf:$false
+    $sd.Access | Format-Table IdentityReference, ActiveDirectoryRights, AccessControlType -AutoSize
+    if ($PSCmdlet.ShouldProcess($a.DistinguishedName, 'Effacer msDS-AllowedToActOnBehalfOfOtherIdentity')) {
+        Set-ADObject -Identity $a -Server $Server -Clear 'msDS-AllowedToActOnBehalfOfOtherIdentity'
+    }

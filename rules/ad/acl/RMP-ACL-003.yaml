@@ -1,0 +1,107 @@
+# rules/ad/acl/RMP-ACL-003.yaml
+id: RMP-ACL-003
+schema_version: 1
+revision: 2
+status: stable
+title: Principaux non privilégiés contrôlant directement un objet Tier 0
+description: >
+  Un principal qui n'appartient pas au Tier 0 détient un droit abusable sur un
+  compte, un groupe ou un contrôleur de domaine Tier 0 : contrôle total,
+  modification de la DACL ou du propriétaire, propriété de l'objet, écriture de
+  toutes les propriétés, réinitialisation du mot de passe, ajout d'une clé
+  (Shadow Credentials) ou ajout de membres. Le droit peut aussi porter sur un
+  objet qui commande le Tier 0 : AdminSDHolder, une UO qui contient des objets
+  Tier 0 (ACL héritées, liaison d'une GPO) ou une GPO qui s'y applique.
+  Compromettre ce principal suffit à prendre le contrôle du domaine.
+i18n:
+  en:
+    title: Non-privileged principals directly controlling a Tier 0 object
+category: acl_delegation
+severity: critical
+anssi_level: 1
+weight: 10
+saturation: 3
+tiering: any
+tags: [acl, tier0, control-path]
+references:
+  anssi:
+    - id: vuln1_permissions_adminsdholder
+      relation: related
+  mitre:
+    - T1222.001
+    - T1098
+target:
+  collection: control_paths
+  requires: [ldap, ldap_sd]
+condition:
+  engine: expr
+  # Les principaux ouverts à tous relèvent de RMP-ACL-006, le DCSync de RMP-ACL-004.
+  where: |
+    obj.direct && !obj.openToAll && !obj.dcsync
+evidence:
+  fields:
+    - name
+    - sourceKind
+    - target
+    - steps
+    - firstTargetDn
+  message: >-
+    {{ .name }} ({{ .sourceKind }}) atteint {{ .target }} : {{ join .steps " ; " }}.
+remediation:
+  summary: >
+    Retirer le droit indiqué sur le premier objet du chemin (firstTargetDn :
+    objet Tier 0, UO, GPO ou AdminSDHolder). Pour une GPO, vérifier aussi les
+    droits sur son dossier SYSVOL. Pour un compte protégé
+    (adminCount = 1), la correction se fait sur AdminSDHolder, sinon SDProp
+    rétablit le droit sous 60 minutes. Si la délégation est voulue, le principal
+    doit être traité comme Tier 0 (comptes dédiés, postes d'administration).
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-003 - Affiche puis retire les ACE explicites d'un principal sur un objet.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. L'ACL de l'objet est
+        sauvegardée en SDDL. Seules les ACE explicites (non héritées) accordées à
+        -Trustee sont retirées : une ACE héritée se corrige sur le conteneur
+        parent (ou sur AdminSDHolder pour un compte protégé, adminCount = 1).
+        Si -Trustee est propriétaire de l'objet, -ResetOwner rend la propriété
+        à Domain Admins.
+    .EXAMPLE
+        .\RMP-ACL-003.ps1 -TargetDN 'CN=Domain Admins,CN=Users,DC=corp,DC=local' -Trustee 'CORP\IT Ops' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $TargetDN,
+        [Parameter(Mandatory = $true)] [string] $Trustee,
+        [switch] $ResetOwner,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+        New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+    }
+    $path = "RMPAD:\$TargetDN"
+    $acl = Get-Acl -Path $path
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-003_$stamp.sddl") -Encoding UTF8 -WhatIf:$false
+    $sid = (New-Object System.Security.Principal.NTAccount($Trustee)).Translate([System.Security.Principal.SecurityIdentifier])
+    $mine = @($acl.Access | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) -eq $sid })
+    $mine | Format-Table AccessControlType, ActiveDirectoryRights, ObjectType, IsInherited -AutoSize
+    $changed = $false
+    foreach ($ace in $mine) {
+        if ($ace.IsInherited) { Write-Warning "ACE héritée ($($ace.ActiveDirectoryRights)) : à corriger sur le parent ou AdminSDHolder."; continue }
+        if ($ace.AccessControlType -eq 'Allow') { [void]$acl.RemoveAccessRuleSpecific($ace); $changed = $true }
+    }
+    $owner = (New-Object System.Security.Principal.NTAccount($acl.Owner)).Translate([System.Security.Principal.SecurityIdentifier])
+    if ($ResetOwner -and $owner -eq $sid) {
+        $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier("$((Get-ADDomain -Server $Server).DomainSID)-512")))
+        $changed = $true
+    }
+    if ($changed -and $PSCmdlet.ShouldProcess($TargetDN, "Retirer les droits de $Trustee")) { Set-Acl -Path $path -AclObject $acl }

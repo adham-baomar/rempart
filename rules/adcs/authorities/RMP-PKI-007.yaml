@@ -1,0 +1,79 @@
+# rules/adcs/authorities/RMP-PKI-007.yaml
+id: RMP-PKI-007
+schema_version: 1
+revision: 1
+status: stable
+title: Objet d'autorité de certification modifiable par des utilisateurs non privilégiés
+description: >
+  Un principal ouvert à tous peut modifier l'objet pKIEnrollmentService d'une
+  autorité d'entreprise dans l'annuaire (contrôle total, écriture de la DACL, du
+  propriétaire ou des propriétés). Il peut notamment y publier n'importe quel
+  modèle de certificat, y compris un modèle vulnérable, ou détourner le nom DNS
+  de l'autorité. La PKI d'entreprise fait partie du Tier 0.
+i18n:
+  en:
+    title: Certification authority object writable by unprivileged users
+category: pki_adcs
+severity: critical
+anssi_level: 1
+weight: 8
+saturation: 1
+tiering: any
+tags: [adcs, esc5, acl, certification-authority]
+references:
+  anssi:
+    - id: vuln1_adcs_control
+      relation: related
+  mitre:
+    - T1649
+    - T1222.001
+target:
+  collection: cert_authorities
+  requires: [ldap, ldap_sd, ldap_adcs]
+condition:
+  engine: expr
+  where: |
+    len(obj.lowPrivWriters) > 0
+evidence:
+  fields:
+    - name
+    - distinguishedName
+    - dnsHostName
+    - lowPrivWriters
+  message: >-
+    Autorité « {{ .name }} » ({{ .dnsHostName }}) : objet modifiable par {{ join .lowPrivWriters ", " }}.
+remediation:
+  summary: >
+    Rétablir l'ACL par défaut de l'objet (Enterprise Admins et Domain Admins en
+    contrôle, l'ordinateur de l'autorité en lecture/écriture), en retirant tout
+    droit d'écriture des principaux ouverts à tous.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PKI-007 - Affiche les ACE d'écriture d'une autorité d'entreprise.
+    .DESCRIPTION
+        Lecture seule : l'ACL d'un objet d'autorité est corrigée à la main
+        (ADSI Edit, partition Configuration) après revue, l'ordinateur de
+        l'autorité devant conserver ses propres droits.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)] [string] $CAName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0]
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $config = (Get-ADRootDSE -Server $Server).configurationNamingContext
+    $dn = "CN=$CAName,CN=Enrollment Services,CN=Public Key Services,CN=Services,$config"
+    if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+        New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server | Out-Null
+    }
+    $acl = Get-Acl -Path "RMPAD:\$dn"
+    "Propriétaire : $($acl.Owner)"
+    $R = [System.DirectoryServices.ActiveDirectoryRights]
+    $write = $R::GenericAll -bor $R::GenericWrite -bor $R::WriteDacl -bor $R::WriteOwner -bor $R::WriteProperty
+    $acl.Access | Where-Object { $_.AccessControlType -eq 'Allow' -and ($_.ActiveDirectoryRights -band $write) } |
+        Format-Table IdentityReference, ActiveDirectoryRights, ObjectType, IsInherited -AutoSize

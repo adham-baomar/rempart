@@ -1,0 +1,264 @@
+<!-- README.md -->
+# Rempart
+
+**Audit de sécurité Active Directory et AD CS, en lecture seule.**
+
+Rempart collecte l'état d'un domaine Active Directory et de son infrastructure de
+certificats (AD CS), puis l'évalue avec un catalogue de règles ouvert. Pour chaque défaut,
+il donne les objets en cause, la preuve et un script PowerShell de correction. Le résultat
+est un score de maturité de 0 à 100, inspiré des niveaux de l'ANSSI, avec des liens vers
+les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE ATT&CK.
+
+- **Lecture seule.** Le client LDAP ne sait faire que des recherches. SYSVOL et le registre
+  des autorités sont ouverts en lecture seule. Rempart ne modifie jamais rien dans l'annuaire.
+- **Hors ligne.** La collecte produit un snapshot JSON. Analyse, rapports et comparaisons se
+  font ensuite sans connexion au domaine, sur n'importe quel poste.
+- **Un seul binaire.** Écrit en Go, sans dépendance à installer, pour Windows, Linux et macOS.
+- **Règles lisibles.** 38 règles YAML, validées par un schéma JSON. Vous pouvez en
+  ajouter ou remplacer une règle intégrée sans recompiler.
+
+> English summary: Rempart is a read-only Active Directory and AD CS security auditing tool.
+> It collects a JSON snapshot over LDAP (plus SYSVOL ACLs and CA registry on Windows), then
+> evaluates 38 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16, control
+> paths to Tier 0, domain policies). It outputs a 0–100 maturity score, JSON, standalone
+> HTML and SARIF reports, and PowerShell remediation scripts that only simulate unless run
+> with `-Apply`. Apache-2.0 licensed. The user interface is in French.
+
+## Sommaire
+
+1. [Ce que Rempart vérifie](#ce-que-rempart-vérifie)
+2. [Installation](#installation)
+3. [Démarrage rapide](#démarrage-rapide)
+4. [Authentification](#authentification)
+5. [Droits nécessaires](#droits-nécessaires)
+6. [Commandes](#commandes)
+7. [Score de maturité](#score-de-maturité)
+8. [Écrire ses propres règles](#écrire-ses-propres-règles)
+9. [Sécurité de l'outil](#sécurité-de-loutil)
+10. [Compiler depuis les sources](#compiler-depuis-les-sources)
+11. [Licence](#licence)
+
+## Ce que Rempart vérifie
+
+| Catégorie | Règles | Exemples |
+|---|---|---|
+| Comptes privilégiés | 7 | mot de passe sans expiration, krbtgt non renouvelé, DnsAdmins, adminCount orphelin |
+| Kerberos | 7 | Kerberoasting et AS-REP roasting, délégation non contrainte, DES et RC4 |
+| PKI / AD CS | 12 | ESC1, ESC2, ESC3, ESC4, ESC6, ESC7, ESC9, ESC11, ESC13, ESC16, autorités faibles |
+| ACL et délégations | 6 | RBCD sur le Tier 0, DCSync, chemins de contrôle vers le Tier 0 (UO, GPO, SYSVOL, AdminSDHolder) |
+| Protocoles et GPO | 6 | MachineAccountQuota, politique de mots de passe, verrouillage, niveau fonctionnel |
+
+La liste complète, avec la condition exacte, les références et le script de correction de
+chaque règle, est dans [docs/RULES.md](docs/RULES.md). Elle est générée par
+`rempart rules --format markdown` et vérifiée par les tests.
+
+## Installation
+
+Le dépôt est privé : il faut y avoir accès pour télécharger une version. Téléchargez
+l'archive de votre système depuis la page des versions (Releases) du dépôt, puis vérifiez
+son empreinte avant de l'utiliser.
+
+Sous Windows (PowerShell) :
+
+```powershell
+(Get-FileHash .\rempart_windows_amd64.zip -Algorithm SHA256).Hash.ToLower()
+Select-String rempart_windows_amd64.zip .\SHA256SUMS
+```
+
+Sous Linux ou macOS :
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+Les deux empreintes doivent être identiques. Décompressez ensuite l'archive : elle contient
+le binaire `rempart` (ou `rempart.exe`), ce fichier et la licence.
+
+## Démarrage rapide
+
+Sur un poste Windows joint au domaine, avec la session de l'auditeur :
+
+```powershell
+.\rempart.exe collect --domain corp.example --auth sspi
+.\rempart.exe analyze .\rempart-corp.example-20261215-101500.json -o rapport.json --html rapport.html
+start .\rapport.html
+```
+
+Depuis Linux, avec un compte d'audit et Kerberos :
+
+```sh
+read -rs RMP_PASSWORD && export RMP_PASSWORD
+rempart collect --domain corp.example --auth kerberos -u auditeur@CORP.EXAMPLE
+unset RMP_PASSWORD
+rempart analyze rempart-corp.example-*.json -o rapport.json --html rapport.html
+```
+
+Pour suivre l'évolution entre deux audits :
+
+```sh
+rempart diff rapport-janvier.json rapport-fevrier.json --fail-on-regression
+```
+
+## Authentification
+
+| `--auth` | Système | Remarques |
+|---|---|---|
+| `sspi` | Windows | Session Windows courante, sans mot de passe. Kerberos avec channel binding. **Recommandé**, et seul mode qui lit aussi SYSVOL et le registre des autorités. |
+| `kerberos` | tous | Mot de passe, keytab (`--keytab`) ou cache de tickets (`--ccache`). Pas de FAST : un compte placé dans un silo d'authentification sera refusé (`KDC_ERR_POLICY`). |
+| `ntlm` | tous | Mot de passe ou empreinte NT (`RMP_NTHASH`). Refusé pour les membres de Protected Users. |
+| `simple` | tous | Bind simple, accepté seulement sur une connexion chiffrée. |
+| `auto` | tous | Choix automatique : `sspi` sous Windows sans compte, `ntlm` avec `RMP_NTHASH` ou un DC donné par adresse IP, sinon `kerberos`. |
+
+Le mot de passe n'est **jamais** accepté sur la ligne de commande, où il resterait dans
+l'historique et la liste des processus. Rempart le lit, dans cet ordre, depuis la variable
+`RMP_PASSWORD`, l'entrée standard (`--password-stdin`) ou une saisie masquée. En cas
+d'échec d'authentification, Rempart ne réessaie pas, pour ne pas verrouiller le compte.
+
+La connexion se fait en LDAPS par défaut (`--transport ldaps`), avec vérification du
+certificat du DC. Si l'autorité interne n'est pas dans le magasin du système, passez-la
+avec `--ca-file`. `--insecure-skip-verify` n'est à utiliser qu'en laboratoire.
+
+## Droits nécessaires
+
+Un **compte utilisateur standard du domaine suffit** pour la collecte LDAP, y compris les
+ACL des objets : Rempart ne demande que le propriétaire et la DACL (contrôle SD_FLAGS), qui
+sont lisibles par les utilisateurs authentifiés.
+
+Deux collectes complémentaires, sous Windows avec `--auth sspi`, dépendent des droits de la
+session :
+
+- **ACL des dossiers de GPO dans SYSVOL** : lisibles par défaut par les utilisateurs du
+  domaine. Désactivable avec `--no-sysvol`.
+- **Registre des autorités de certification** (ESC6, ESC7, ESC11, ESC16) : il faut que le
+  service de registre à distance soit actif sur l'autorité et que le compte ait le droit de
+  le lire, ce qui demande souvent d'être administrateur de l'autorité. Désactivable avec
+  `--no-ca-registry`.
+
+Quand une source manque, les règles qui en dépendent sont marquées **non évaluées** et ne
+comptent pas dans le score. Elles ne sont jamais comptées comme conformes.
+
+## Commandes
+
+| Commande | Rôle |
+|---|---|
+| `rempart collect` | Collecte en lecture seule et écrit un snapshot JSON (droits 0600). |
+| `rempart inspect <snapshot>` | Affiche les données enrichies : comptes privilégiés, autorités, modèles. |
+| `rempart analyze <snapshot>` | Évalue les règles. `-o` rapport JSON, `--html` rapport HTML autonome, `--sarif` export SARIF 2.1.0, `--rules-dir` règles supplémentaires. |
+| `rempart diff <ancien> <nouveau>` | Compare deux rapports : défauts apparus, aggravés, corrigés. `--fail-on-regression` rend le code 3 en cas de recul. |
+| `rempart rules` | Liste les règles (`--format text`, `markdown` ou `json`) et valide celles de `--rules-dir`. |
+| `rempart version` | Affiche la version, le commit et la date de compilation. |
+
+`rempart <commande> --help` donne toutes les options. Codes de sortie : 0 succès, 1 erreur,
+2 erreur d'utilisation, 3 régression détectée par `diff`, 130 interruption.
+
+Le rapport HTML est un fichier unique, sans ressource externe ni connexion réseau. Il est
+protégé par une politique CSP stricte et peut être transmis tel quel.
+
+## Score de maturité
+
+Le score va de 0 à 100 ; plus il est haut, meilleur est le domaine. Il est calculé en deux
+temps :
+
+1. **Niveau de maturité de 1 à 5.** Le niveau est fixé par le défaut le plus grave encore
+   présent, comme dans la démarche de l'ANSSI. Un seul défaut critique limite le domaine au
+   niveau 1, quel que soit le reste.
+2. **Position dans le niveau.** Un score brut, pondéré par la gravité et le nombre d'objets
+   en défaut, place le domaine à l'intérieur de la bande de son niveau.
+
+Rempart donne aussi un score par catégorie, les règles à corriger pour passer au niveau
+suivant, et une liste de **gains rapides** classés par gain de score et par effort. Le
+score est marqué « indicatif » quand trop de règles n'ont pas pu être évaluées.
+
+## Écrire ses propres règles
+
+Une règle est un fichier YAML : identifiant, gravité, catégorie, collection d'objets à
+parcourir, condition écrite en [expr](https://expr-lang.org/), message de preuve et
+correction. L'identifiant suit la forme `RMP-<CATÉGORIE>-NNN` ; réservez la plage 900-999
+à vos règles locales. Exemple complet et valide :
+
+```yaml
+id: RMP-PRIV-901
+schema_version: 1
+revision: 1
+status: stable
+title: Comptes de service (SPN) dont le mot de passe a plus d'un an
+description: >
+  Un compte utilisateur actif porte un SPN et son mot de passe n'a pas été
+  changé depuis plus d'un an : il reste exposé longtemps au Kerberoasting.
+category: privileged_accounts
+severity: medium
+anssi_level: 3
+weight: 3
+saturation: 5
+tiering: any
+references: {}
+target:
+  collection: users
+  requires: [ldap]
+condition:
+  engine: expr
+  where: obj.enabled && len(obj.servicePrincipalNames) > 0 && obj.passwordAgeDays > 365
+evidence:
+  fields: [sAMAccountName, distinguishedName, passwordAgeDays]
+  message: "{{ .sAMAccountName }} : SPN et mot de passe âgé de {{ .passwordAgeDays }} jours."
+remediation:
+  summary: Changer le mot de passe, ou migrer le compte vers un gMSA.
+  effort: 2
+  powershell: |
+    # Diagnostic en lecture seule.
+    Get-ADUser -Filter 'servicePrincipalName -like "*"' -Properties PasswordLastSet |
+      Select-Object SamAccountName, PasswordLastSet
+```
+
+```sh
+rempart rules --rules-dir ./mes-regles                       # valide et liste toutes les règles
+rempart analyze snapshot.json --rules-dir ./mes-regles       # évalue avec les règles intégrées
+```
+
+Une règle de même identifiant qu'une règle intégrée la remplace. Le format complet est
+décrit par [schemas/rule.schema.json](schemas/rule.schema.json), et
+[CONTRIBUTING.md](CONTRIBUTING.md) explique comment proposer une règle.
+
+## Sécurité de l'outil
+
+- Le snapshot contient des données sensibles (comptes, groupes, ACL, configuration PKI)
+  mais **aucun secret** : ni mot de passe, ni empreinte, ni ticket. Rempart écrit snapshots
+  et rapports avec les droits 0600, de façon atomique. Traitez-les tout de même comme des
+  documents confidentiels.
+- Les scripts de correction ne font qu'une **simulation** par défaut. Ils ne modifient
+  quelque chose qu'avec `-Apply`, et sauvegardent l'état avant toute modification. Pour une
+  action irréversible, Rempart ne fournit qu'un diagnostic en lecture seule. Relisez
+  toujours un script avant de l'exécuter.
+- Les binaires publiés sont accompagnés d'un fichier `SHA256SUMS`.
+
+Pour signaler une vulnérabilité, suivez [SECURITY.md](SECURITY.md).
+
+## Compiler depuis les sources
+
+Go 1.26 ou plus récent est nécessaire.
+
+```sh
+go mod download
+go vet ./...
+go test -race ./...
+go build -trimpath -ldflags "-s -w -X github.com/adham75/rempart/internal/cli.version=v1.0.0" -o rempart ./cmd/rempart
+```
+
+Compilation pour Windows depuis Linux ou macOS :
+
+```sh
+GOOS=windows GOARCH=amd64 go build -trimpath -o rempart.exe ./cmd/rempart
+```
+
+Après une modification de règle, regénérez la documentation :
+
+```sh
+RMP_UPDATE_DOCS=1 go test ./internal/cli -run TestRulesDoc
+```
+
+## Licence
+
+Rempart est distribué sous [licence Apache 2.0](LICENSE).
+
+Rempart est un outil d'audit défensif. Ne l'utilisez que sur des systèmes que vous êtes
+autorisé à auditer.

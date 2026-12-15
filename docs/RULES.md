@@ -1,0 +1,2733 @@
+<!-- docs/RULES.md : généré par « rempart rules --format markdown », ne pas modifier à la main. -->
+
+# Règles de Rempart
+
+38 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+
+Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
+
+| Source | Contenu | Collecte |
+|---|---|---|
+| `ldap` | comptes, groupes, ordinateurs, domaine | toujours |
+| `ldap_sd` | descripteurs de sécurité (ACL) | sauf `--no-acl` |
+| `ldap_schema` | schéma et droits étendus | toujours |
+| `ldap_adcs` | modèles, autorités, NTAuth | toujours |
+| `ldap_containers` | UO, conteneurs, GPO, AdminSDHolder | toujours |
+| `smb_sysvol` | ACL des dossiers de GPO dans SYSVOL | Windows, `--auth sspi` |
+| `rpc_registry` | registre des autorités de certification | Windows, `--auth sspi` |
+
+## Sommaire
+
+| Règle | Sévérité | Titre |
+|---|---|---|
+| **Comptes privilégiés** | | |
+| [RMP-PRIV-001](#rmp-priv-001) | élevée | Comptes privilégiés dont le mot de passe n'expire jamais |
+| [RMP-PRIV-002](#rmp-priv-002) | élevée | Comptes privilégiés dont le mot de passe a plus de trois ans |
+| [RMP-PRIV-003](#rmp-priv-003) | élevée | Mot de passe du compte krbtgt non renouvelé depuis plus d'un an |
+| [RMP-PRIV-005](#rmp-priv-005) | élevée | Utilisateurs dont le groupe principal n'est pas celui par défaut |
+| [RMP-PRIV-006](#rmp-priv-006) | élevée | Le groupe DnsAdmins contient des membres |
+| [RMP-PRIV-004](#rmp-priv-004) | moyenne | Comptes privilégiés actifs mais inutilisés depuis plus de 90 jours |
+| [RMP-PRIV-007](#rmp-priv-007) | faible | Comptes marqués adminCount sans appartenance privilégiée |
+| **Kerberos** | | |
+| [RMP-KRB-001](#rmp-krb-001) | critique | Comptes privilégiés exposés au Kerberoasting (SPN) |
+| [RMP-KRB-002](#rmp-krb-002) | critique | Comptes privilégiés sans pré-authentification Kerberos (AS-REP roasting) |
+| [RMP-KRB-004](#rmp-krb-004) | critique | Délégation Kerberos non contrainte hors contrôleurs de domaine |
+| [RMP-KRB-006](#rmp-krb-006) | critique | Délégation contrainte vers un service d'un contrôleur de domaine |
+| [RMP-KRB-003](#rmp-krb-003) | élevée | Comptes sans pré-authentification Kerberos (AS-REP roasting) |
+| [RMP-KRB-005](#rmp-krb-005) | élevée | Comptes autorisant le chiffrement DES pour Kerberos |
+| [RMP-KRB-007](#rmp-krb-007) | moyenne | Comptes de service (SPN) acceptant RC4 |
+| **PKI / AD CS** | | |
+| [RMP-PKI-001](#rmp-pki-001) | critique | ESC1 : modèle de certificat permettant l'usurpation d'identité par sujet fourni |
+| [RMP-PKI-002](#rmp-pki-002) | critique | ESC2 : modèle de certificat « tout usage » ouvert à l'inscription |
+| [RMP-PKI-003](#rmp-pki-003) | critique | ESC3 : modèle d'agent d'inscription ouvert à tous |
+| [RMP-PKI-004](#rmp-pki-004) | critique | ESC4 : modèle de certificat modifiable par des utilisateurs non privilégiés |
+| [RMP-PKI-007](#rmp-pki-007) | critique | Objet d'autorité de certification modifiable par des utilisateurs non privilégiés |
+| [RMP-PKI-010](#rmp-pki-010) | critique | ESC7 : gestion de l'autorité de certification déléguée hors Tier 0 |
+| [RMP-PKI-005](#rmp-pki-005) | élevée | ESC9 : modèle d'authentification sans extension de sécurité |
+| [RMP-PKI-006](#rmp-pki-006) | élevée | ESC13 : modèle lié à un groupe par stratégie d'émission |
+| [RMP-PKI-008](#rmp-pki-008) | élevée | Certificat d'autorité faible, expiré ou signé en SHA-1/MD5 |
+| [RMP-PKI-009](#rmp-pki-009) | élevée | ESC6 : l'autorité accepte un nom alternatif (SAN) fourni dans la requête |
+| [RMP-PKI-012](#rmp-pki-012) | élevée | ESC16 : extension de sécurité désactivée sur l'autorité |
+| [RMP-PKI-011](#rmp-pki-011) | moyenne | ESC11 : chiffrement des requêtes RPC non exigé par l'autorité |
+| **ACL et délégations** | | |
+| [RMP-ACL-001](#rmp-acl-001) | critique | Délégation basée sur les ressources (RBCD) configurée sur un compte Tier 0 |
+| [RMP-ACL-003](#rmp-acl-003) | critique | Principaux non privilégiés contrôlant directement un objet Tier 0 |
+| [RMP-ACL-004](#rmp-acl-004) | critique | Droits de réplication (DCSync) accordés à un principal non privilégié |
+| [RMP-ACL-006](#rmp-acl-006) | critique | Chemin vers le Tier 0 ouvert à tous les utilisateurs |
+| [RMP-ACL-005](#rmp-acl-005) | élevée | Chemins de contrôle indirects vers le Tier 0 |
+| [RMP-ACL-002](#rmp-acl-002) | moyenne | Identifiants de clé (msDS-KeyCredentialLink) sur des comptes privilégiés |
+| **Protocoles et GPO** | | |
+| [RMP-PROTO-003](#rmp-proto-003) | élevée | Stockage des mots de passe avec chiffrement réversible |
+| [RMP-PROTO-006](#rmp-proto-006) | élevée | Accès anonyme via le groupe « Accès compatible pré-Windows 2000 » |
+| [RMP-PROTO-001](#rmp-proto-001) | moyenne | Tout utilisateur peut joindre des ordinateurs au domaine (MachineAccountQuota) |
+| [RMP-PROTO-002](#rmp-proto-002) | moyenne | Politique de mots de passe du domaine trop faible |
+| [RMP-PROTO-004](#rmp-proto-004) | moyenne | Aucun verrouillage de compte après échecs d'authentification |
+| [RMP-PROTO-005](#rmp-proto-005) | faible | Niveau fonctionnel du domaine inférieur à Windows Server 2016 |
+
+## Comptes privilégiés
+
+### RMP-PRIV-001
+
+**Comptes privilégiés dont le mot de passe n'expire jamais**
+
+*Privileged accounts whose password never expires*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 1 |
+| Poids | 7 |
+| Statut | stable (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln1_dont_expire_priv` (exact) ; MITRE ATT&CK T1078.002 ; <https://cyber.gouv.fr/publications/points-de-controle-active-directory> |
+
+Un compte utilisateur actif et privilégié porte le drapeau DONT_EXPIRE_PASSWORD. Son mot de passe n'est jamais renouvelé : une empreinte ou un mot de passe volés restent exploitables indéfiniment. Les comptes de secours (bris de glace) sont concernés aussi : leur mot de passe doit être changé après chaque usage et au moins une fois par an, ce qui doit être tracé hors de l'annuaire.
+
+Condition :
+
+```
+obj.enabled
+&& obj.privileged
+&& obj.passwordNeverExpires
+&& !obj.isManagedServiceAccount
+&& obj.rid != 502
+```
+
+**Correction** (effort 1) : Retirer le drapeau « Le mot de passe n'expire jamais » des comptes privilégiés et changer leur mot de passe. Pour un compte de secours, conserver le drapeau seulement si une procédure documentée de rotation existe.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-001 - Retire DONT_EXPIRE_PASSWORD des comptes privilégiés.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier l'annuaire. Le mot de passe
+    n'est pas changé par ce script : le faire ensuite, compte par compte.
+.EXAMPLE
+    .\RMP-PRIV-001.ps1 -SamAccountName adm-jdupont -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+foreach ($sam in $SamAccountName) {
+    $u = Get-ADUser -Identity $sam -Server $Server -Properties PasswordNeverExpires, PasswordLastSet
+    if (-not $u.PasswordNeverExpires) { Write-Host "[$sam] déjà conforme."; continue }
+    if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'Activer l''expiration du mot de passe')) {
+        Set-ADUser -Identity $u -Server $Server -PasswordNeverExpires $false
+        Write-Host "[$sam] expiration activée (dernier changement : $($u.PasswordLastSet)). Changez maintenant son mot de passe."
+    }
+}
+```
+
+</details>
+
+### RMP-PRIV-002
+
+**Comptes privilégiés dont le mot de passe a plus de trois ans**
+
+*Privileged accounts with a password older than three years*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 1 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln1_password_change_priv` (exact) ; MITRE ATT&CK T1078.002, T1110.002 ; <https://cyber.gouv.fr/publications/points-de-controle-active-directory> |
+
+Le mot de passe d'un compte utilisateur actif et privilégié n'a pas été changé depuis plus de 1 095 jours. Plus un secret est ancien, plus il a de chances d'avoir été exposé (anciennes empreintes NTLM, sauvegardes, postes compromis), et plus il risque d'avoir été choisi selon des règles aujourd'hui insuffisantes.
+
+Condition :
+
+```
+obj.enabled
+&& obj.privileged
+&& !obj.isManagedServiceAccount
+&& obj.rid != 502
+&& obj.passwordAgeDays > 1095
+```
+
+**Correction** (effort 1) : Changer le mot de passe des comptes concernés (secret long et aléatoire), puis imposer une rotation au moins annuelle des comptes d'administration, ou les passer sous LAPS / gestionnaire de comptes à privilèges.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-002 - Liste les comptes privilégiés dont le mot de passe a plus de N jours.
+.DESCRIPTION
+    Lecture seule : le changement de mot de passe d'un compte d'administration
+    doit être fait par son titulaire (Set-ADAccountPassword ou Ctrl+Alt+Suppr).
+    Avec -ForceChangeAtLogon et -Apply, impose le changement à la prochaine ouverture
+    de session (inopérant pour une ouverture par carte à puce ou Kerberos seul).
+#>
+[CmdletBinding(SupportsShouldProcess = $true)]
+param(
+    [int] $MaxAgeDays = 1095,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $ForceChangeAtLogon,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true }
+$limit = (Get-Date).AddDays(-$MaxAgeDays)
+$users = Get-ADUser -Server $Server -LDAPFilter '(&(adminCount=1)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))' -Properties PasswordLastSet |
+    Where-Object { $_.PasswordLastSet -and $_.PasswordLastSet -lt $limit -and $_.SamAccountName -ne 'krbtgt' }
+$users | Sort-Object PasswordLastSet | Format-Table SamAccountName, PasswordLastSet, DistinguishedName -AutoSize
+if ($ForceChangeAtLogon) {
+    foreach ($u in $users) {
+        if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'Imposer le changement de mot de passe')) {
+            Set-ADUser -Identity $u -Server $Server -ChangePasswordAtLogon $true
+        }
+    }
+}
+```
+
+</details>
+
+### RMP-PRIV-003
+
+**Mot de passe du compte krbtgt non renouvelé depuis plus d'un an**
+
+*krbtgt password not changed for more than a year*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln2_krbtgt` (related) ; MITRE ATT&CK T1558.001 ; <https://learn.microsoft.com/windows-server/identity/ad-ds/manage/forest-recovery-guide/ad-forest-recovery-reset-the-krbtgt-password> |
+
+Le compte krbtgt chiffre et signe tous les tickets Kerberos du domaine. Quiconque a obtenu sa clé (DCSync, sauvegarde de DC, ancien administrateur) peut forger des « Golden Tickets » valides tant que le mot de passe n'a pas été changé deux fois. Un renouvellement régulier limite la durée de vie d'une telle compromission.
+
+Condition :
+
+```
+obj.rid == 502 && obj.passwordAgeDays > 365
+```
+
+**Correction** (effort 2) : Renouveler le mot de passe de krbtgt deux fois, en laissant entre les deux au moins la durée de vie maximale d'un ticket (10 heures par défaut) et la fin de la réplication, avec le script officiel New-KrbtgtKeys.ps1. Planifier ensuite une rotation au moins annuelle (semestrielle recommandée).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-003 - Diagnostic du compte krbtgt avant rotation.
+.DESCRIPTION
+    Lecture seule. Affiche la date du dernier changement et l'état de réplication
+    de pwdLastSet sur chaque DC. La rotation elle-même doit se faire avec
+    New-KrbtgtKeys.ps1 (mode simulation puis réel), deux fois, à au moins
+    10 heures d'intervalle et après réplication complète.
+#>
+[CmdletBinding()]
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$domain = Get-ADDomain
+$sid = "$($domain.DomainSID)-502"
+foreach ($dc in Get-ADDomainController -Filter *) {
+    try {
+        $k = Get-ADUser -Identity $sid -Server $dc.HostName -Properties PasswordLastSet
+        [pscustomobject]@{ DC = $dc.HostName; PasswordLastSet = $k.PasswordLastSet; AgeDays = [int]((Get-Date) - $k.PasswordLastSet).TotalDays }
+    } catch {
+        [pscustomobject]@{ DC = $dc.HostName; PasswordLastSet = $null; AgeDays = "injoignable : $($_.Exception.Message)" }
+    }
+}
+```
+
+</details>
+
+### RMP-PRIV-005
+
+**Utilisateurs dont le groupe principal n'est pas celui par défaut**
+
+*Users with a non-default primary group*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 1 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln1_primary_group_id_1000` (related) ; MITRE ATT&CK T1098 |
+
+L'attribut primaryGroupID d'un utilisateur désigne un autre groupe que Domain Users (513) ou Domain Guests (514). L'appartenance par groupe principal n'apparaît pas dans l'attribut member du groupe : elle échappe à la plupart des outils et revues d'administration, et sert de technique de dissimulation de privilèges (par exemple primaryGroupID = 512, Domain Admins).
+
+Condition :
+
+```
+!(obj.primaryGroupId in [513, 514])
+&& !(obj.isManagedServiceAccount && obj.primaryGroupId == 515)
+```
+
+**Correction** (effort 1) : Rétablir Domain Users comme groupe principal. Si l'appartenance au groupe actuel est légitime, l'exprimer par l'attribut member du groupe, visible de tous.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-005 - Rétablit Domain Users (513) comme groupe principal.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Le compte est d'abord ajouté
+    à Domain Users (condition requise par AD), puis primaryGroupID est remis à 513.
+    L'ancien groupe principal n'est PAS ajouté en membre explicite : le faire
+    à la main s'il est légitime.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$du = Get-ADGroup -Identity "$((Get-ADDomain -Server $Server).DomainSID)-513" -Server $Server
+foreach ($sam in $SamAccountName) {
+    $u = Get-ADUser -Identity $sam -Server $Server -Properties primaryGroupID, MemberOf
+    Write-Host "[$sam] primaryGroupID actuel : $($u.primaryGroupID)"
+    if ($u.primaryGroupID -eq 513) { continue }
+    if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'Rétablir primaryGroupID = 513')) {
+        if ($u.MemberOf -notcontains $du.DistinguishedName) { Add-ADGroupMember -Identity $du -Members $u -Server $Server }
+        Set-ADUser -Identity $u -Server $Server -Replace @{ primaryGroupID = 513 }
+    }
+}
+```
+
+</details>
+
+### RMP-PRIV-006
+
+**Le groupe DnsAdmins contient des membres**
+
+*DnsAdmins group has members*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 1 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `groups` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln1_dnsadmins` (exact) ; MITRE ATT&CK T1574.002 |
+
+Les membres de DnsAdmins peuvent configurer le service DNS des contrôleurs de domaine, notamment lui faire charger une DLL arbitraire (ServerLevelPluginDll) exécutée en SYSTEM au redémarrage du service. L'appartenance à ce groupe équivaut donc à un accès Tier 0 bien qu'il ne soit pas protégé par AdminSDHolder.
+
+Condition :
+
+```
+lower(obj.sAMAccountName) == "dnsadmins" && len(obj.members) > 0
+```
+
+**Correction** (effort 1) : Vider DnsAdmins et confier l'administration DNS à des comptes Tier 0, ou par délégation limitée sur les zones (sans droit sur le serveur DNS lui-même).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-006 - Retire les membres de DnsAdmins (sauvegarde préalable).
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$members = @(Get-ADGroupMember -Identity DnsAdmins -Server $Server)
+if ($members.Count -eq 0) { Write-Host 'DnsAdmins est vide.'; return }
+$backup = Join-Path $BackupDirectory "RMP-PRIV-006_DnsAdmins_$(Get-Date -Format 'yyyyMMdd-HHmmss').txt"
+$members.DistinguishedName | Set-Content -Path $backup -Encoding UTF8 -WhatIf:$false
+Write-Host "$($members.Count) membre(s) sauvegardé(s) dans $backup"
+if ($PSCmdlet.ShouldProcess('DnsAdmins', "Retirer $($members.Count) membre(s)")) {
+    Remove-ADGroupMember -Identity DnsAdmins -Members $members -Server $Server -Confirm:$false
+}
+```
+
+</details>
+
+### RMP-PRIV-004
+
+**Comptes privilégiés actifs mais inutilisés depuis plus de 90 jours**
+
+*Enabled privileged accounts unused for more than 90 days*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 2 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln1_user_accounts_dormant` (related) ; MITRE ATT&CK T1078.002 |
+
+Un compte utilisateur privilégié est activé alors qu'il ne s'est pas connecté depuis plus de 90 jours (ou jamais, s'il a été créé il y a plus de 90 jours). Un compte d'administration dormant n'est surveillé par personne : son utilisation par un attaquant passe inaperçue. lastLogonTimestamp n'est répliqué qu'avec une précision d'environ 14 jours, d'où le seuil large.
+
+Condition :
+
+```
+obj.enabled
+&& obj.privileged
+&& !obj.isManagedServiceAccount
+&& obj.rid != 502
+&& (obj.lastLogonDays > 90 || (obj.lastLogonDays < 0 && obj.createdDays > 90))
+```
+
+**Correction** (effort 1) : Désactiver les comptes privilégiés inutilisés, ou les retirer des groupes privilégiés. Les comptes de secours doivent être exclus par une procédure documentée et surveillés (alerte sur chaque ouverture de session).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-004 - Désactive les comptes privilégiés dormants indiqués.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour désactiver. La description du compte
+    est complétée avec la date et la raison, pour faciliter la réactivation.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+foreach ($sam in $SamAccountName) {
+    $u = Get-ADUser -Identity $sam -Server $Server -Properties LastLogonDate, Description
+    Write-Host "[$sam] dernière connexion : $($u.LastLogonDate)"
+    if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'Désactiver le compte')) {
+        $note = "Désactivé le $(Get-Date -Format 'yyyy-MM-dd') (RMP-PRIV-004, compte dormant). $($u.Description)"
+        Set-ADUser -Identity $u -Server $Server -Description $note.Trim()
+        Disable-ADAccount -Identity $u -Server $Server
+    }
+}
+```
+
+</details>
+
+### RMP-PRIV-007
+
+**Comptes marqués adminCount sans appartenance privilégiée**
+
+*Accounts with adminCount set but no privileged membership*
+
+| | |
+|---|---|
+| Sévérité | faible |
+| Niveau ANSSI | 3 |
+| Poids | 2 |
+| Statut | stable (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln1_permissions_adminsdholder` (related) ; <https://learn.microsoft.com/windows-server/identity/ad-ds/plan/security-best-practices/appendix-c--protected-accounts-and-groups-in-active-directory> |
+
+L'attribut adminCount = 1 reste positionné sur un utilisateur actif qui n'est plus membre d'aucun groupe privilégié. SDProp a désactivé l'héritage des ACL sur ce compte quand il était protégé et ne le rétablit pas : le compte garde des permissions figées, hors des délégations de son unité d'organisation, et signale souvent un ancien administrateur dont le compte n'a pas été revu.
+
+Condition :
+
+```
+obj.enabled && obj.adminCount && !obj.privileged && obj.rid != 502
+```
+
+**Correction** (effort 1) : Vérifier que l'ancien statut privilégié a pris fin, puis remettre adminCount à zéro et réactiver l'héritage des permissions sur le compte.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-007 - Efface adminCount et réactive l'héritage des ACL.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. L'ACL actuelle est sauvegardée
+    en SDDL avant modification.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+Import-Module ActiveDirectory
+$drive = 'RMPAD'
+if (-not (Get-PSDrive -Name $drive -ErrorAction SilentlyContinue)) {
+    New-PSDrive -Name $drive -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+}
+foreach ($sam in $SamAccountName) {
+    $u = Get-ADUser -Identity $sam -Server $Server -Properties adminCount
+    $path = "${drive}:\$($u.DistinguishedName)"
+    $acl = Get-Acl -Path $path
+    $acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-PRIV-007_${sam}.sddl") -Encoding UTF8 -WhatIf:$false
+    if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'Effacer adminCount et réactiver l''héritage')) {
+        Set-ADUser -Identity $u -Server $Server -Clear adminCount
+        $acl.SetAccessRuleProtection($false, $true)
+        Set-Acl -Path $path -AclObject $acl
+    }
+}
+```
+
+</details>
+
+## Kerberos
+
+### RMP-KRB-001
+
+**Comptes privilégiés exposés au Kerberoasting (SPN)**
+
+*Privileged accounts exposed to Kerberoasting (SPN)*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 10 |
+| Statut | stable (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln1_spn_priv` (exact) ; MITRE ATT&CK T1558.003 ; <https://cyber.gouv.fr/publications/points-de-controle-active-directory> ; <https://attack.mitre.org/techniques/T1558/003/> |
+
+Un compte utilisateur actif, membre direct ou indirect d'un groupe privilégié, possède au moins un servicePrincipalName. N'importe quel utilisateur authentifié peut demander un ticket de service (TGS) pour ce SPN et tenter de casser hors ligne le mot de passe du compte. En cas de succès, l'attaquant obtient directement des privilèges élevés sur le domaine. Le risque est aggravé si le compte accepte RC4 ou si son mot de passe n'a pas été changé depuis longtemps.
+
+Condition :
+
+```
+obj.enabled
+&& len(obj.servicePrincipalNames) > 0
+&& obj.privileged
+&& !obj.isManagedServiceAccount
+&& obj.rid != 502
+```
+
+**Correction** (effort 2) : Supprimer les SPN des comptes privilégiés. Si le service est nécessaire, le faire tourner sous un gMSA non privilégié, ou à défaut retirer le compte des groupes privilégiés, imposer un mot de passe aléatoire de 30+ caractères et AES uniquement.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-KRB-001 - Retire les SPN des comptes privilégiés (Kerberoasting).
+.DESCRIPTION
+    Simulation par défaut. Ajouter -Apply pour modifier l'annuaire.
+    Les SPN existants sont sauvegardés avant toute modification.
+    À exécuter depuis un poste d'administration Tier 0.
+.EXAMPLE
+    .\RMP-KRB-001.ps1 -SamAccountName svc_sql_adm            # simulation
+    .\RMP-KRB-001.ps1 -SamAccountName svc_sql_adm -Apply     # application
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover -Service PrimaryDC).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+
+foreach ($sam in $SamAccountName) {
+    $user = Get-ADUser -Identity $sam -Server $Server -Properties servicePrincipalName, 'msDS-SupportedEncryptionTypes'
+    $spns = @($user.servicePrincipalName)
+    if ($spns.Count -eq 0) { Write-Verbose "$sam : aucun SPN, rien à faire."; continue }
+
+    $stamp  = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $backup = Join-Path $BackupDirectory "RMP-KRB-001_${sam}_${stamp}.txt"
+    $spns | Set-Content -Path $backup -Encoding UTF8 -WhatIf:$false
+    Write-Host "[$sam] $($spns.Count) SPN sauvegardés dans $backup"
+
+    if ($PSCmdlet.ShouldProcess($user.DistinguishedName, "Supprimer $($spns.Count) SPN")) {
+        Set-ADUser -Identity $user -Server $Server -Clear servicePrincipalName
+        Write-Host "[$sam] SPN supprimés. Restauration : Set-ADUser $sam -ServicePrincipalNames @{Add=(Get-Content '$backup')}"
+    }
+}
+# Si le SPN doit être conservé temporairement, durcir le compte (AES128 + AES256 uniquement) :
+#   Set-ADUser <sam> -Replace @{'msDS-SupportedEncryptionTypes' = 24}
+# puis changer son mot de passe pour un secret aléatoire de 30+ caractères.
+```
+
+</details>
+
+### RMP-KRB-002
+
+**Comptes privilégiés sans pré-authentification Kerberos (AS-REP roasting)**
+
+*Privileged accounts without Kerberos pre-authentication (AS-REP roasting)*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 9 |
+| Statut | stable (révision 1) |
+| Collection | `accounts` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln1_kerberos_properties_preauth_priv` (exact) ; MITRE ATT&CK T1558.004 |
+
+Un compte privilégié actif porte le drapeau DONT_REQ_PREAUTH. N'importe qui, sans identifiant, peut demander un TGT à son nom et obtenir une réponse chiffrée avec la clé dérivée de son mot de passe, puis la casser hors ligne. Pour un compte privilégié, le succès donne directement le contrôle du domaine.
+
+Condition :
+
+```
+obj.enabled && obj.privileged && obj.preauthNotRequired
+```
+
+**Correction** (effort 1) : Réactiver la pré-authentification Kerberos, puis changer le mot de passe du compte : il faut le considérer comme potentiellement cassé.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-KRB-002 / RMP-KRB-003 - Réactive la pré-authentification Kerberos.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Fonctionne pour les
+    utilisateurs comme pour les ordinateurs (nom avec $).
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+foreach ($sam in $SamAccountName) {
+    $a = Get-ADObject -Server $Server -LDAPFilter "(sAMAccountName=$sam)" -Properties userAccountControl
+    if (-not $a) { Write-Warning "[$sam] introuvable."; continue }
+    if ($PSCmdlet.ShouldProcess($a.DistinguishedName, 'Exiger la pré-authentification Kerberos')) {
+        Set-ADAccountControl -Identity $a.DistinguishedName -Server $Server -DoesNotRequirePreAuth $false
+        Write-Host "[$sam] pré-authentification exigée. Changez maintenant son mot de passe."
+    }
+}
+```
+
+</details>
+
+### RMP-KRB-004
+
+**Délégation Kerberos non contrainte hors contrôleurs de domaine**
+
+*Unconstrained Kerberos delegation outside domain controllers*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 2 |
+| Poids | 9 |
+| Statut | stable (révision 1) |
+| Collection | `accounts` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln2_delegation_t4d` (exact) ; MITRE ATT&CK T1558, T1187 |
+
+Un compte actif autre qu'un contrôleur de domaine est approuvé pour la délégation non contrainte (TRUSTED_FOR_DELEGATION). Tout utilisateur qui s'authentifie auprès de ce service lui laisse une copie de son TGT. Un attaquant qui compromet ce serveur récupère ces TGT, et peut forcer un DC à s'y authentifier (coercition « PrinterBug », « PetitPotam ») pour obtenir le TGT du DC, donc le contrôle du domaine.
+
+Condition :
+
+```
+obj.enabled && obj.unconstrainedDelegation && !obj.domainController
+```
+
+**Correction** (effort 3) : Remplacer la délégation non contrainte par une délégation contrainte (vers les seuls services nécessaires) ou par RBCD. En attendant, ajouter les comptes privilégiés au groupe Protected Users ou cocher « Le compte est sensible et ne peut pas être délégué ».
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-KRB-004 - Retire la délégation non contrainte d'un compte.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Vérifier auparavant avec
+    l'équipe applicative quels services le compte doit joindre au nom des
+    utilisateurs, et configurer -AllowedTo pour une délégation contrainte.
+.EXAMPLE
+    .\RMP-KRB-004.ps1 -SamAccountName 'WEB01$' -AllowedTo 'HTTP/intranet.corp.local' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $SamAccountName,
+    [string[]] $AllowedTo = @(),
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$a = Get-ADObject -Server $Server -LDAPFilter "(sAMAccountName=$SamAccountName)" -Properties 'msDS-AllowedToDelegateTo'
+if (-not $a) { throw "$SamAccountName introuvable." }
+if ($PSCmdlet.ShouldProcess($a.DistinguishedName, 'Retirer la délégation non contrainte')) {
+    Set-ADAccountControl -Identity $a.DistinguishedName -Server $Server -TrustedForDelegation $false
+    if ($AllowedTo.Count -gt 0) {
+        Set-ADObject -Identity $a -Server $Server -Add @{ 'msDS-AllowedToDelegateTo' = $AllowedTo }
+        Write-Host "Délégation contrainte configurée vers : $($AllowedTo -join ', ')"
+    }
+}
+```
+
+</details>
+
+### RMP-KRB-006
+
+**Délégation contrainte vers un service d'un contrôleur de domaine**
+
+*Constrained delegation to a domain controller service*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 9 |
+| Statut | stable (révision 1) |
+| Collection | `accounts` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln1_delegation_a2d2` (related) ; ANSSI `vuln1_delegation_t2a4d` (related) ; MITRE ATT&CK T1558, T1134.001 |
+
+Un compte autre qu'un contrôleur de domaine peut obtenir, par délégation contrainte (msDS-AllowedToDelegateTo), un ticket pour un service hébergé sur un DC au nom de n'importe quel utilisateur non protégé, administrateurs compris. Avec la transition de protocole (TRUSTED_TO_AUTH_FOR_DELEGATION), aucune authentification préalable de l'utilisateur n'est même nécessaire. Le nom de service du SPN peut en outre être remplacé dans le ticket (LDAP, CIFS…) : la compromission du compte donne le contrôle du DC.
+
+Condition :
+
+```
+obj.enabled && obj.delegatesToDc && !obj.domainController
+```
+
+**Correction** (effort 2) : Retirer de msDS-AllowedToDelegateTo les SPN des contrôleurs de domaine et la transition de protocole si elle n'est pas indispensable. Traiter le compte comme un compte Tier 0 tant que la délégation demeure.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-KRB-006 - Retire les SPN de DC de la délégation contrainte d'un compte.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. La liste actuelle est
+    sauvegardée. Les SPN dont l'hôte est un DC du domaine sont retirés ;
+    -DisableProtocolTransition retire aussi TRUSTED_TO_AUTH_FOR_DELEGATION.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $DisableProtocolTransition,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$dcNames = @()
+foreach ($dc in Get-ADDomainController -Filter * -Server $Server) { $dcNames += $dc.HostName.ToLower(); $dcNames += $dc.Name.ToLower() }
+$a = Get-ADObject -Server $Server -LDAPFilter "(sAMAccountName=$SamAccountName)" -Properties 'msDS-AllowedToDelegateTo'
+if (-not $a) { throw "$SamAccountName introuvable." }
+$spns = @($a.'msDS-AllowedToDelegateTo')
+$spns | Set-Content -Path (Join-Path $BackupDirectory "RMP-KRB-006_$($SamAccountName.TrimEnd('$')).txt") -Encoding UTF8 -WhatIf:$false
+$toDc = @($spns | Where-Object { $h = ($_ -split '/')[1]; $h = ($h -split ':')[0].ToLower(); $dcNames -contains $h })
+Write-Host "SPN vers un DC : $($toDc -join ', ')"
+if ($toDc.Count -gt 0 -and $PSCmdlet.ShouldProcess($a.DistinguishedName, "Retirer $($toDc.Count) SPN de DC")) {
+    Set-ADObject -Identity $a -Server $Server -Remove @{ 'msDS-AllowedToDelegateTo' = $toDc }
+}
+if ($DisableProtocolTransition -and $PSCmdlet.ShouldProcess($a.DistinguishedName, 'Retirer la transition de protocole')) {
+    Set-ADAccountControl -Identity $a.DistinguishedName -Server $Server -TrustedToAuthForDelegation $false
+}
+```
+
+</details>
+
+### RMP-KRB-003
+
+**Comptes sans pré-authentification Kerberos (AS-REP roasting)**
+
+*Accounts without Kerberos pre-authentication (AS-REP roasting)*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 5 |
+| Statut | stable (révision 1) |
+| Collection | `accounts` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln2_kerberos_properties_preauth` (exact) ; MITRE ATT&CK T1558.004 |
+
+Un compte actif non privilégié porte le drapeau DONT_REQ_PREAUTH : son mot de passe peut être attaqué hors ligne par n'importe qui, sans identifiant. Un compte cassé donne un premier accès authentifié au domaine, point de départ de la plupart des escalades de privilèges.
+
+Condition :
+
+```
+obj.enabled && !obj.privileged && obj.preauthNotRequired
+```
+
+**Correction** (effort 1) : Réactiver la pré-authentification. Si une application ancienne l'exige réellement, lui imposer un mot de passe aléatoire de 30+ caractères et AES seul.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-KRB-003 - Liste puis corrige les comptes sans pré-authentification.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour réactiver la pré-authentification sur
+    tous les comptes actifs concernés. -Exclude permet d'épargner une
+    application ancienne identifiée.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string[]] $Exclude = @(),
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$filter = '(&(userAccountControl:1.2.840.113556.1.4.803:=4194304)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))'
+foreach ($a in Get-ADObject -Server $Server -LDAPFilter $filter -Properties sAMAccountName) {
+    if ($Exclude -contains $a.sAMAccountName) { Write-Host "[$($a.sAMAccountName)] exclu."; continue }
+    if ($PSCmdlet.ShouldProcess($a.DistinguishedName, 'Exiger la pré-authentification Kerberos')) {
+        Set-ADAccountControl -Identity $a.DistinguishedName -Server $Server -DoesNotRequirePreAuth $false
+    }
+}
+```
+
+</details>
+
+### RMP-KRB-005
+
+**Comptes autorisant le chiffrement DES pour Kerberos**
+
+*Accounts allowing DES for Kerberos*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 5 |
+| Statut | stable (révision 1) |
+| Collection | `accounts` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln2_kerberos_properties_deskey` (exact) ; MITRE ATT&CK T1558 |
+
+Un compte actif porte le drapeau USE_DES_KEY_ONLY ou déclare DES dans msDS-SupportedEncryptionTypes. DES (56 bits) se casse en quelques heures : les tickets émis pour ce compte, et le mot de passe dont dérive la clé, ne sont plus protégés. DES est désactivé par défaut depuis Windows Server 2008 R2 ; sa présence signale une configuration héritée.
+
+Condition :
+
+```
+obj.enabled && (obj.desOnly || obj.desAllowed)
+```
+
+**Correction** (effort 2) : Retirer USE_DES_KEY_ONLY, déclarer AES uniquement (msDS-SupportedEncryptionTypes = 24) puis changer le mot de passe du compte pour générer les clés AES.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-KRB-005 - Retire DES d'un compte et n'autorise qu'AES.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Le mot de passe doit être
+    changé ensuite (pour un ordinateur : Reset-ComputerMachinePassword sur la machine).
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+foreach ($sam in $SamAccountName) {
+    $a = Get-ADObject -Server $Server -LDAPFilter "(sAMAccountName=$sam)" -Properties 'msDS-SupportedEncryptionTypes'
+    if (-not $a) { Write-Warning "[$sam] introuvable."; continue }
+    Write-Host "[$sam] msDS-SupportedEncryptionTypes actuel : $($a.'msDS-SupportedEncryptionTypes')"
+    if ($PSCmdlet.ShouldProcess($a.DistinguishedName, 'Retirer DES et n''autoriser qu''AES')) {
+        Set-ADAccountControl -Identity $a.DistinguishedName -Server $Server -UseDESKeyOnly $false
+        Set-ADObject -Identity $a -Server $Server -Replace @{ 'msDS-SupportedEncryptionTypes' = 24 }
+        Write-Host "[$sam] AES uniquement. Changez maintenant le mot de passe du compte."
+    }
+}
+```
+
+</details>
+
+### RMP-KRB-007
+
+**Comptes de service (SPN) acceptant RC4**
+
+*Service accounts (SPN) accepting RC4*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1558.003 |
+
+Un compte utilisateur actif possède un SPN et accepte RC4 (msDS-SupportedEncryptionTypes absent ou incluant RC4). Un attaquant authentifié peut demander un ticket de service chiffré en RC4, dont la clé est l'empreinte NT du mot de passe : le cassage hors ligne (Kerberoasting) est alors des centaines de fois plus rapide qu'avec AES.
+
+Condition :
+
+```
+obj.enabled
+&& len(obj.servicePrincipalNames) > 0
+&& obj.rc4Allowed
+&& !obj.isManagedServiceAccount
+&& obj.rid != 502
+```
+
+**Correction** (effort 2) : Déclarer AES uniquement (msDS-SupportedEncryptionTypes = 24) puis changer le mot de passe du compte pour que ses clés AES existent ; vérifier au préalable que l'application supporte AES. Idéalement, migrer le service vers un gMSA.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-KRB-007 - N'autorise qu'AES sur des comptes de service.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Si le mot de passe date
+    d'avant le niveau fonctionnel 2008, il n'existe pas de clé AES : changer
+    le mot de passe juste après, sinon le service cessera de fonctionner.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+foreach ($sam in $SamAccountName) {
+    $u = Get-ADUser -Identity $sam -Server $Server -Properties 'msDS-SupportedEncryptionTypes', PasswordLastSet
+    Write-Host "[$sam] valeur actuelle : $($u.'msDS-SupportedEncryptionTypes'), mot de passe du $($u.PasswordLastSet)"
+    if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'msDS-SupportedEncryptionTypes = 24 (AES)')) {
+        Set-ADUser -Identity $u -Server $Server -Replace @{ 'msDS-SupportedEncryptionTypes' = 24 }
+    }
+}
+```
+
+</details>
+
+## PKI / AD CS
+
+### RMP-PKI-001
+
+**ESC1 : modèle de certificat permettant l'usurpation d'identité par sujet fourni**
+
+*ESC1: certificate template allows impersonation through enrollee-supplied subject*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 10 |
+| Statut | stable (révision 1) |
+| Collection | `cert_templates` |
+| Sources requises | `ldap`, `ldap_sd`, `ldap_adcs` |
+| Références | ANSSI `vuln1_adcs_template_control` (related) ; MITRE ATT&CK T1649 ; <https://specterops.io/wp-content/uploads/sites/3/2022/06/Certified_Pre-Owned.pdf> ; <https://learn.microsoft.com/openspecs/windows_protocols/ms-crtd/1192823c-d839-4bc3-9b6b-fa8c53507ae1> |
+
+Un modèle de certificat publié par au moins une autorité de certification autorise le demandeur à fournir lui-même le sujet / SAN (CT_FLAG_ENROLLEE_SUPPLIES_SUBJECT), permet l'authentification client (Client Authentication, PKINIT, Smart Card Logon, Any Purpose ou aucun EKU), ne requiert ni approbation d'un gestionnaire ni signature d'agent, et est ouvert à l'inscription pour un principal peu privilégié (Domain Users, Domain Computers, Authenticated Users, Everyone…). Tout utilisateur concerné peut obtenir un certificat au nom d'un administrateur du domaine et s'authentifier avec via PKINIT ou Schannel.
+
+Condition :
+
+```
+let authEKUs = [
+  "1.3.6.1.5.5.7.3.2",
+  "1.3.6.1.5.2.3.4",
+  "1.3.6.1.4.1.311.20.2.2",
+  "2.5.29.37.0"
+];
+obj.published
+&& hasFlag(obj.certificateNameFlag, 0x1)
+&& !hasFlag(obj.enrollmentFlag, 0x2)
+&& obj.raSignature == 0
+&& (len(obj.effectiveEKUs) == 0 || intersects(obj.effectiveEKUs, authEKUs))
+&& any(obj.enrollmentRights, {
+     .principal.lowPrivileged && (.enroll || .autoEnroll || .fullControl)
+   })
+```
+
+**Correction** (effort 2) : Retirer l'option « Fournir dans la demande » (sujet construit depuis l'annuaire), ou à défaut exiger l'approbation d'un gestionnaire de certificats, et limiter le droit Enroll à un groupe dédié. Ensuite, auditer et révoquer les certificats déjà émis avec un SAN ne correspondant pas au demandeur.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PKI-001 - Corrige un modèle de certificat vulnérable à ESC1.
+.DESCRIPTION
+    Simulation par défaut. Ajouter -Apply pour modifier l'annuaire.
+    Mode RemoveSuppliedSubject : retire CT_FLAG_ENROLLEE_SUPPLIES_SUBJECT (0x1) et,
+      si aucun mode « construit depuis l'annuaire » n'est défini, ajoute ceux adaptés
+      à -SubjectType (User : DN + UPN ; Computer : DNS en CN + SAN DNS).
+    Mode RequireManagerApproval : ajoute CT_FLAG_PEND_ALL_REQUESTS (0x2).
+    Les valeurs d'origine sont sauvegardées avant modification.
+.EXAMPLE
+    .\RMP-PKI-001.ps1 -TemplateName VPNUser                    # simulation
+    .\RMP-PKI-001.ps1 -TemplateName VPNUser -Apply             # application
+    .\RMP-PKI-001.ps1 -TemplateName WebSrv -SubjectType Computer -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $TemplateName,   # attribut cn du modèle
+    [ValidateSet('RemoveSuppliedSubject', 'RequireManagerApproval')]
+    [string] $Mode = 'RemoveSuppliedSubject',
+    [ValidateSet('User', 'Computer')] [string] $SubjectType = 'User',
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+
+# Drapeaux [MS-CRTD] (msPKI-Certificate-Name-Flag est un entier signé 32 bits dans AD)
+$ENROLLEE_SUPPLIES_SUBJECT = 0x00000001
+$SUBJECT_ALT_REQUIRE_UPN   = 0x02000000
+$SUBJECT_ALT_REQUIRE_DNS   = 0x08000000
+$SUBJECT_REQUIRE_DNS_AS_CN = 0x10000000
+$SUBJECT_REQUIRE_DIR_PATH  = [int32]::MinValue          # 0x80000000
+# Tous les drapeaux « construit depuis l'annuaire » (0x00400000 à 0x80000000)
+$BUILD_FROM_AD_MASK        = [int32]-4194304            # 0xFFC00000
+$PEND_ALL_REQUESTS = 0x00000002
+
+$configNC = (Get-ADRootDSE).configurationNamingContext
+$dn = "CN=$TemplateName,CN=Certificate Templates,CN=Public Key Services,CN=Services,$configNC"
+$tpl = Get-ADObject -Identity $dn -Properties 'msPKI-Certificate-Name-Flag', 'msPKI-Enrollment-Flag'
+[int32] $nameFlag   = $tpl.'msPKI-Certificate-Name-Flag'
+[int32] $enrollFlag = $tpl.'msPKI-Enrollment-Flag'
+
+$backup = Join-Path $BackupDirectory ("RMP-PKI-001_{0}_{1}.txt" -f $TemplateName, (Get-Date -Format 'yyyyMMdd-HHmmss'))
+@("dn=$dn", "msPKI-Certificate-Name-Flag=$nameFlag", "msPKI-Enrollment-Flag=$enrollFlag") |
+    Set-Content -Path $backup -Encoding UTF8 -WhatIf:$false
+Write-Host "Valeurs d'origine sauvegardées dans $backup"
+
+switch ($Mode) {
+    'RemoveSuppliedSubject' {
+        if (-not ($nameFlag -band $ENROLLEE_SUPPLIES_SUBJECT)) { Write-Host 'Drapeau déjà absent.'; break }
+        [int32] $new = $nameFlag -band (-bnot $ENROLLEE_SUPPLIES_SUBJECT)
+        if (-not ($new -band $BUILD_FROM_AD_MASK)) {
+            if ($SubjectType -eq 'User') { $new = $new -bor $SUBJECT_REQUIRE_DIR_PATH -bor $SUBJECT_ALT_REQUIRE_UPN }
+            else                         { $new = $new -bor $SUBJECT_REQUIRE_DNS_AS_CN -bor $SUBJECT_ALT_REQUIRE_DNS }
+        }
+        if ($PSCmdlet.ShouldProcess($dn, ("msPKI-Certificate-Name-Flag : 0x{0:X8} -> 0x{1:X8}" -f $nameFlag, $new))) {
+            Set-ADObject -Identity $dn -Replace @{ 'msPKI-Certificate-Name-Flag' = $new }
+        }
+    }
+    'RequireManagerApproval' {
+        [int32] $new = $enrollFlag -bor $PEND_ALL_REQUESTS
+        if ($PSCmdlet.ShouldProcess($dn, ("msPKI-Enrollment-Flag : 0x{0:X8} -> 0x{1:X8}" -f $enrollFlag, $new))) {
+            Set-ADObject -Identity $dn -Replace @{ 'msPKI-Enrollment-Flag' = $new }
+        }
+    }
+}
+Write-Host 'Étapes suivantes : attendre la réplication vers les CA, puis lister les certificats émis'
+Write-Host "avec ce modèle (certutil -view -restrict ""CertificateTemplate=<OID du modèle>"") et révoquer ceux dont le SAN ne correspond pas au demandeur."
+```
+
+</details>
+
+### RMP-PKI-002
+
+**ESC2 : modèle de certificat « tout usage » ouvert à l'inscription**
+
+*ESC2: any-purpose certificate template open to enrollment*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 9 |
+| Statut | stable (révision 1) |
+| Collection | `cert_templates` |
+| Sources requises | `ldap`, `ldap_sd`, `ldap_adcs` |
+| Références | ANSSI `vuln1_adcs_template_control` (related) ; MITRE ATT&CK T1649 ; <https://specterops.io/wp-content/uploads/sites/3/2022/06/Certified_Pre-Owned.pdf> |
+
+Un modèle publié délivre des certificats portant l'EKU Any Purpose, ou aucun EKU (certificat de sous-autorité), sans approbation ni signature d'agent, et tout utilisateur peut s'y inscrire. Un tel certificat est accepté pour l'ouverture de session et comme certificat d'agent d'inscription : il permet de demander des certificats au nom de n'importe quel utilisateur (voir ESC3), et sans EKU il peut signer d'autres certificats.
+
+Condition :
+
+```
+obj.published
+&& obj.anyPurpose
+&& !obj.managerApproval
+&& obj.raSignature == 0
+&& len(obj.lowPrivEnrollers) > 0
+```
+
+**Correction** (effort 2) : Restreindre l'inscription à un groupe dédié, ou exiger l'approbation d'un gestionnaire de certificats. Si le modèle n'est pas utilisé, le retirer des autorités (certtmpl.msc / certsrv.msc). Remplacer Any Purpose par les seuls EKU nécessaires.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PKI-002 - Ferme l'inscription d'un modèle de certificat aux principaux ouverts à tous.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. L'ACL du modèle est
+    sauvegardée en SDDL avant toute modification.
+      -RemoveEnrollFrom : retire les ACE Enroll / AutoEnroll / contrôle total
+                          accordées à ces principaux (ex. 'Domain Users').
+      -RequireManagerApproval : impose l'approbation d'un gestionnaire de
+                          certificats (msPKI-Enrollment-Flag |= 0x2).
+.EXAMPLE
+    .\RMP-PKI-002.ps1 -Template 'SubCA' -RemoveEnrollFrom 'Domain Users' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $Template,
+    [string[]] $RemoveEnrollFrom = @(),
+    [switch] $RequireManagerApproval,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$config = (Get-ADRootDSE -Server $Server).configurationNamingContext
+$dn = "CN=$Template,CN=Certificate Templates,CN=Public Key Services,CN=Services,$config"
+$t = Get-ADObject -Identity $dn -Server $Server -Properties 'msPKI-Enrollment-Flag'
+if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+    New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+}
+$path = "RMPAD:\$dn"
+$acl = Get-Acl -Path $path
+$acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-PKI-002_$Template.sddl") -Encoding UTF8 -WhatIf:$false
+
+$enroll     = [guid]'0e10c968-78fb-11d2-90d4-00c04f79dc55'
+$autoEnroll = [guid]'a05b8cc2-17bc-4802-a710-e7c15ab866a2'
+$changed = $false
+foreach ($name in $RemoveEnrollFrom) {
+    $sid = (New-Object System.Security.Principal.NTAccount($name)).Translate([System.Security.Principal.SecurityIdentifier])
+    foreach ($ace in @($acl.Access)) {
+        if ($ace.AccessControlType -ne 'Allow' -or $ace.IsInherited) { continue }
+        $aceSid = $ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier])
+        if ($aceSid -ne $sid) { continue }
+        $isEnroll = ($ace.ObjectType -eq $enroll -or $ace.ObjectType -eq $autoEnroll -or $ace.ObjectType -eq [guid]::Empty) -and
+                    ($ace.ActiveDirectoryRights -band ([System.DirectoryServices.ActiveDirectoryRights]::ExtendedRight -bor [System.DirectoryServices.ActiveDirectoryRights]::GenericAll))
+        if ($isEnroll) {
+            Write-Host "ACE retirée : $name $($ace.ActiveDirectoryRights) $($ace.ObjectType)"
+            [void]$acl.RemoveAccessRuleSpecific($ace); $changed = $true
+        }
+    }
+}
+if ($changed -and $PSCmdlet.ShouldProcess($dn, 'Retirer les droits d''inscription')) { Set-Acl -Path $path -AclObject $acl }
+
+$flag = [int]$t.'msPKI-Enrollment-Flag'
+$new = $flag
+if ($RequireManagerApproval) { $new = $new -bor 0x2 }
+if ($new -ne $flag -and $PSCmdlet.ShouldProcess($dn, ('msPKI-Enrollment-Flag 0x{0:X} -> 0x{1:X}' -f $flag, $new))) {
+    Set-ADObject -Identity $dn -Server $Server -Replace @{ 'msPKI-Enrollment-Flag' = $new }
+}
+```
+
+</details>
+
+### RMP-PKI-003
+
+**ESC3 : modèle d'agent d'inscription ouvert à tous**
+
+*ESC3: enrollment agent template open to everyone*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 8 |
+| Statut | stable (révision 1) |
+| Collection | `cert_templates` |
+| Sources requises | `ldap`, `ldap_sd`, `ldap_adcs` |
+| Références | ANSSI `vuln1_adcs_template_control` (related) ; MITRE ATT&CK T1649 ; <https://specterops.io/wp-content/uploads/sites/3/2022/06/Certified_Pre-Owned.pdf> |
+
+Un modèle publié délivre des certificats d'agent d'inscription (EKU Certificate Request Agent) sans approbation ni signature d'agent, et tout utilisateur peut s'y inscrire. Avec ce certificat, il peut ensuite demander, sur un modèle d'authentification acceptant les agents (schéma v1, ou une signature d'agent), un certificat au nom de n'importe quel utilisateur, administrateurs compris, sauf si des restrictions d'agent sont configurées sur l'autorité.
+
+Condition :
+
+```
+obj.published
+&& obj.enrollmentAgent
+&& !obj.managerApproval
+&& obj.raSignature == 0
+&& len(obj.lowPrivEnrollers) > 0
+```
+
+**Correction** (effort 2) : Réserver l'inscription aux agents d'inscription nommés, exiger l'approbation d'un gestionnaire, et configurer les restrictions d'agent d'inscription sur l'autorité (certsrv.msc, onglet Agents d'inscription).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PKI-003 - Ferme l'inscription d'un modèle de certificat aux principaux ouverts à tous.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. L'ACL du modèle est
+    sauvegardée en SDDL avant toute modification.
+      -RemoveEnrollFrom : retire les ACE Enroll / AutoEnroll / contrôle total
+                          accordées à ces principaux (ex. 'Domain Users').
+      -RequireManagerApproval : impose l'approbation d'un gestionnaire de
+                          certificats (msPKI-Enrollment-Flag |= 0x2).
+.EXAMPLE
+    .\RMP-PKI-003.ps1 -Template 'EnrollmentAgent' -RemoveEnrollFrom 'Domain Users' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $Template,
+    [string[]] $RemoveEnrollFrom = @(),
+    [switch] $RequireManagerApproval,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$config = (Get-ADRootDSE -Server $Server).configurationNamingContext
+$dn = "CN=$Template,CN=Certificate Templates,CN=Public Key Services,CN=Services,$config"
+$t = Get-ADObject -Identity $dn -Server $Server -Properties 'msPKI-Enrollment-Flag'
+if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+    New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+}
+$path = "RMPAD:\$dn"
+$acl = Get-Acl -Path $path
+$acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-PKI-003_$Template.sddl") -Encoding UTF8 -WhatIf:$false
+
+$enroll     = [guid]'0e10c968-78fb-11d2-90d4-00c04f79dc55'
+$autoEnroll = [guid]'a05b8cc2-17bc-4802-a710-e7c15ab866a2'
+$changed = $false
+foreach ($name in $RemoveEnrollFrom) {
+    $sid = (New-Object System.Security.Principal.NTAccount($name)).Translate([System.Security.Principal.SecurityIdentifier])
+    foreach ($ace in @($acl.Access)) {
+        if ($ace.AccessControlType -ne 'Allow' -or $ace.IsInherited) { continue }
+        $aceSid = $ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier])
+        if ($aceSid -ne $sid) { continue }
+        $isEnroll = ($ace.ObjectType -eq $enroll -or $ace.ObjectType -eq $autoEnroll -or $ace.ObjectType -eq [guid]::Empty) -and
+                    ($ace.ActiveDirectoryRights -band ([System.DirectoryServices.ActiveDirectoryRights]::ExtendedRight -bor [System.DirectoryServices.ActiveDirectoryRights]::GenericAll))
+        if ($isEnroll) {
+            Write-Host "ACE retirée : $name $($ace.ActiveDirectoryRights) $($ace.ObjectType)"
+            [void]$acl.RemoveAccessRuleSpecific($ace); $changed = $true
+        }
+    }
+}
+if ($changed -and $PSCmdlet.ShouldProcess($dn, 'Retirer les droits d''inscription')) { Set-Acl -Path $path -AclObject $acl }
+
+$flag = [int]$t.'msPKI-Enrollment-Flag'
+$new = $flag
+if ($RequireManagerApproval) { $new = $new -bor 0x2 }
+if ($new -ne $flag -and $PSCmdlet.ShouldProcess($dn, ('msPKI-Enrollment-Flag 0x{0:X} -> 0x{1:X}' -f $flag, $new))) {
+    Set-ADObject -Identity $dn -Server $Server -Replace @{ 'msPKI-Enrollment-Flag' = $new }
+}
+```
+
+</details>
+
+### RMP-PKI-004
+
+**ESC4 : modèle de certificat modifiable par des utilisateurs non privilégiés**
+
+*ESC4: certificate template writable by unprivileged users*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 9 |
+| Statut | stable (révision 1) |
+| Collection | `cert_templates` |
+| Sources requises | `ldap`, `ldap_sd`, `ldap_adcs` |
+| Références | ANSSI `vuln1_adcs_template_control` (exact) ; MITRE ATT&CK T1649, T1222.001 |
+
+Un principal ouvert à tous (Domain Users, Authenticated Users, Everyone…) peut modifier un modèle de certificat : contrôle total, écriture de la DACL, du propriétaire ou de toutes les propriétés, ou il en est le propriétaire. Il peut alors le rendre vulnérable à ESC1 (sujet fourni, EKU d'authentification), s'y inscrire et usurper n'importe quel compte. Un modèle non publié reste exploitable dès qu'une autorité le publie.
+
+Condition :
+
+```
+len(obj.lowPrivWriters) > 0
+```
+
+**Correction** (effort 1) : Retirer les droits d'écriture des principaux ouverts à tous et rendre le propriétaire à Enterprise Admins ; seuls les administrateurs Tier 0 de la PKI doivent pouvoir modifier un modèle.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PKI-004 - Retire les droits d'écriture d'un principal sur un modèle.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. L'ACL est sauvegardée en
+    SDDL. Sont retirées les ACE explicites accordant à -Principal un droit
+    d'écriture (GenericAll, GenericWrite, WriteDacl, WriteOwner, WriteProperty).
+    -ResetOwner rend le propriétaire à Enterprise Admins.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $Template,
+    [Parameter(Mandatory = $true)] [string[]] $Principal,
+    [switch] $ResetOwner,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$config = (Get-ADRootDSE -Server $Server).configurationNamingContext
+$dn = "CN=$Template,CN=Certificate Templates,CN=Public Key Services,CN=Services,$config"
+if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+    New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+}
+$path = "RMPAD:\$dn"
+$acl = Get-Acl -Path $path
+$acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-PKI-004_$Template.sddl") -Encoding UTF8 -WhatIf:$false
+$R = [System.DirectoryServices.ActiveDirectoryRights]
+$write = $R::GenericAll -bor $R::GenericWrite -bor $R::WriteDacl -bor $R::WriteOwner -bor $R::WriteProperty
+$sids = $Principal | ForEach-Object { (New-Object System.Security.Principal.NTAccount($_)).Translate([System.Security.Principal.SecurityIdentifier]) }
+foreach ($ace in @($acl.Access)) {
+    if ($ace.AccessControlType -ne 'Allow' -or $ace.IsInherited) { continue }
+    if (-not ($ace.ActiveDirectoryRights -band $write)) { continue }
+    $aceSid = $ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier])
+    if ($sids -contains $aceSid) {
+        Write-Host "ACE retirée : $($ace.IdentityReference) $($ace.ActiveDirectoryRights)"
+        [void]$acl.RemoveAccessRuleSpecific($ace)
+    }
+}
+if ($ResetOwner) {
+    $ea = New-Object System.Security.Principal.SecurityIdentifier("$((Get-ADDomain -Server $Server).DomainSID)-519")
+    $acl.SetOwner($ea)
+}
+if ($PSCmdlet.ShouldProcess($dn, 'Appliquer l''ACL corrigée')) { Set-Acl -Path $path -AclObject $acl }
+```
+
+</details>
+
+### RMP-PKI-007
+
+**Objet d'autorité de certification modifiable par des utilisateurs non privilégiés**
+
+*Certification authority object writable by unprivileged users*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 8 |
+| Statut | stable (révision 1) |
+| Collection | `cert_authorities` |
+| Sources requises | `ldap`, `ldap_sd`, `ldap_adcs` |
+| Références | ANSSI `vuln1_adcs_control` (related) ; MITRE ATT&CK T1649, T1222.001 |
+
+Un principal ouvert à tous peut modifier l'objet pKIEnrollmentService d'une autorité d'entreprise dans l'annuaire (contrôle total, écriture de la DACL, du propriétaire ou des propriétés). Il peut notamment y publier n'importe quel modèle de certificat, y compris un modèle vulnérable, ou détourner le nom DNS de l'autorité. La PKI d'entreprise fait partie du Tier 0.
+
+Condition :
+
+```
+len(obj.lowPrivWriters) > 0
+```
+
+**Correction** (effort 1) : Rétablir l'ACL par défaut de l'objet (Enterprise Admins et Domain Admins en contrôle, l'ordinateur de l'autorité en lecture/écriture), en retirant tout droit d'écriture des principaux ouverts à tous.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PKI-007 - Affiche les ACE d'écriture d'une autorité d'entreprise.
+.DESCRIPTION
+    Lecture seule : l'ACL d'un objet d'autorité est corrigée à la main
+    (ADSI Edit, partition Configuration) après revue, l'ordinateur de
+    l'autorité devant conserver ses propres droits.
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)] [string] $CAName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0]
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$config = (Get-ADRootDSE -Server $Server).configurationNamingContext
+$dn = "CN=$CAName,CN=Enrollment Services,CN=Public Key Services,CN=Services,$config"
+if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+    New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server | Out-Null
+}
+$acl = Get-Acl -Path "RMPAD:\$dn"
+"Propriétaire : $($acl.Owner)"
+$R = [System.DirectoryServices.ActiveDirectoryRights]
+$write = $R::GenericAll -bor $R::GenericWrite -bor $R::WriteDacl -bor $R::WriteOwner -bor $R::WriteProperty
+$acl.Access | Where-Object { $_.AccessControlType -eq 'Allow' -and ($_.ActiveDirectoryRights -band $write) } |
+    Format-Table IdentityReference, ActiveDirectoryRights, ObjectType, IsInherited -AutoSize
+```
+
+</details>
+
+### RMP-PKI-010
+
+**ESC7 : gestion de l'autorité de certification déléguée hors Tier 0**
+
+*ESC7: certification authority management delegated outside Tier 0*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 8 |
+| Statut | stable (révision 1) |
+| Collection | `cert_authorities` |
+| Sources requises | `ldap`, `ldap_adcs`, `rpc_registry` |
+| Références | ANSSI `vuln1_adcs_control` (related) ; MITRE ATT&CK T1649 |
+
+Un principal qui n'appartient pas au Tier 0 détient le droit ManageCA (administrer l'autorité) ou ManageCertificates (approuver et émettre les requêtes) sur une autorité d'entreprise. ManageCA permet d'activer ESC6, de publier n'importe quel modèle ou de se donner ManageCertificates ; ManageCertificates permet d'émettre une requête en attente, par exemple pour le modèle SubCA. Une autorité approuvée par NTAuth fait partie du Tier 0.
+
+Condition :
+
+```
+obj.registryRead && (len(obj.lowPrivManagers) > 0 || len(obj.lowPrivOfficers) > 0)
+```
+
+**Correction** (effort 2) : Réserver ManageCA et ManageCertificates aux administrateurs Tier 0 de la PKI (console certsrv.msc, Propriétés de l'autorité, onglet Sécurité), ou traiter les titulaires comme Tier 0 (comptes dédiés, postes d'administration).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-PKI-010 - Affiche les droits ManageCA et ManageCertificates d'une autorité.
+.DESCRIPTION
+    Lecture seule : les permissions d'une autorité se corrigent dans la
+    console certsrv.msc (Propriétés, onglet Sécurité), après revue, sans
+    retirer les droits des administrateurs de la PKI.
+.EXAMPLE
+    .\RMP-PKI-010.ps1 -CAHost 'ca01.corp.local' -CAName 'CORP-CA'
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)] [string] $CAHost,
+    [Parameter(Mandatory = $true)] [string] $CAName
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$base = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $CAHost)
+$key = $base.OpenSubKey("SYSTEM\CurrentControlSet\Services\CertSvc\Configuration\$CAName")
+if (-not $key) { throw "Autorité $CAName introuvable sur $CAHost" }
+$raw = [byte[]] $key.GetValue('Security')
+$sd = New-Object System.Security.AccessControl.RawSecurityDescriptor -ArgumentList $raw, 0
+$rights = @{ 1 = 'ManageCA'; 2 = 'ManageCertificates'; 4 = 'Auditor'; 8 = 'Operator'; 256 = 'Read'; 512 = 'Enroll' }
+foreach ($ace in $sd.DiscretionaryAcl) {
+    $name = try { $ace.SecurityIdentifier.Translate([System.Security.Principal.NTAccount]).Value } catch { $ace.SecurityIdentifier.Value }
+    $granted = ($rights.Keys | Where-Object { $ace.AccessMask -band $_ } | ForEach-Object { $rights[$_] }) -join ', '
+    [pscustomobject]@{ Principal = $name; Type = $ace.AceType; Droits = $granted }
+}
+```
+
+</details>
+
+### RMP-PKI-005
+
+**ESC9 : modèle d'authentification sans extension de sécurité**
+
+*ESC9: authentication template without security extension*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `cert_templates` |
+| Sources requises | `ldap`, `ldap_sd`, `ldap_adcs` |
+| Références | MITRE ATT&CK T1649 ; <https://research.ifcr.dk/certipy-4-0-esc9-esc10-bloodhound-gui-new-authentication-and-request-methods-and-more-7237d88061f7> ; <https://support.microsoft.com/topic/kb5014754-certificate-based-authentication-changes-on-windows-domain-controllers-ad2c23b0-15d8-4340-a468-4d4f3b188f16> |
+
+Un modèle publié d'authentification porte CT_FLAG_NO_SECURITY_EXTENSION : les certificats émis ne contiennent pas le SID du demandeur (extension szOID_NTDS_CA_SECURITY_EXT). Le DC retombe alors sur la correspondance faible par UPN ou dNSHostName : quiconque peut modifier l'UPN d'un compte qu'il contrôle (GenericWrite) puis s'inscrire obtient un certificat au nom d'un autre compte. Le mode de liaison forte (StrongCertificateBindingEnforcement = 2) neutralise ce scénario.
+
+Condition :
+
+```
+obj.published
+&& obj.noSecurityExtension
+&& obj.allowsAuthentication
+&& !obj.managerApproval
+&& obj.raSignature == 0
+&& len(obj.lowPrivEnrollers) > 0
+```
+
+**Correction** (effort 2) : Retirer CT_FLAG_NO_SECURITY_EXTENSION du modèle, et passer les DC en liaison forte des certificats (StrongCertificateBindingEnforcement = 2, KB5014754).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PKI-005 - Ferme l'inscription d'un modèle de certificat aux principaux ouverts à tous.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. L'ACL du modèle est
+    sauvegardée en SDDL avant toute modification.
+      -RemoveEnrollFrom : retire les ACE Enroll / AutoEnroll / contrôle total
+                          accordées à ces principaux (ex. 'Domain Users').
+      -RequireManagerApproval : impose l'approbation d'un gestionnaire de
+                          certificats (msPKI-Enrollment-Flag |= 0x2).
+      -RemoveNoSecurityExtension : retire CT_FLAG_NO_SECURITY_EXTENSION (0x80000).
+.EXAMPLE
+    .\RMP-PKI-005.ps1 -Template 'UserNoExt' -RemoveEnrollFrom 'Domain Users' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $Template,
+    [string[]] $RemoveEnrollFrom = @(),
+    [switch] $RequireManagerApproval,
+    [switch] $RemoveNoSecurityExtension,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$config = (Get-ADRootDSE -Server $Server).configurationNamingContext
+$dn = "CN=$Template,CN=Certificate Templates,CN=Public Key Services,CN=Services,$config"
+$t = Get-ADObject -Identity $dn -Server $Server -Properties 'msPKI-Enrollment-Flag'
+if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+    New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+}
+$path = "RMPAD:\$dn"
+$acl = Get-Acl -Path $path
+$acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-PKI-005_$Template.sddl") -Encoding UTF8 -WhatIf:$false
+
+$enroll     = [guid]'0e10c968-78fb-11d2-90d4-00c04f79dc55'
+$autoEnroll = [guid]'a05b8cc2-17bc-4802-a710-e7c15ab866a2'
+$changed = $false
+foreach ($name in $RemoveEnrollFrom) {
+    $sid = (New-Object System.Security.Principal.NTAccount($name)).Translate([System.Security.Principal.SecurityIdentifier])
+    foreach ($ace in @($acl.Access)) {
+        if ($ace.AccessControlType -ne 'Allow' -or $ace.IsInherited) { continue }
+        $aceSid = $ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier])
+        if ($aceSid -ne $sid) { continue }
+        $isEnroll = ($ace.ObjectType -eq $enroll -or $ace.ObjectType -eq $autoEnroll -or $ace.ObjectType -eq [guid]::Empty) -and
+                    ($ace.ActiveDirectoryRights -band ([System.DirectoryServices.ActiveDirectoryRights]::ExtendedRight -bor [System.DirectoryServices.ActiveDirectoryRights]::GenericAll))
+        if ($isEnroll) {
+            Write-Host "ACE retirée : $name $($ace.ActiveDirectoryRights) $($ace.ObjectType)"
+            [void]$acl.RemoveAccessRuleSpecific($ace); $changed = $true
+        }
+    }
+}
+if ($changed -and $PSCmdlet.ShouldProcess($dn, 'Retirer les droits d''inscription')) { Set-Acl -Path $path -AclObject $acl }
+
+$flag = [int]$t.'msPKI-Enrollment-Flag'
+$new = $flag
+if ($RequireManagerApproval) { $new = $new -bor 0x2 }
+if ($RemoveNoSecurityExtension) { $new = $new -band (-bnot 0x80000) }
+if ($new -ne $flag -and $PSCmdlet.ShouldProcess($dn, ('msPKI-Enrollment-Flag 0x{0:X} -> 0x{1:X}' -f $flag, $new))) {
+    Set-ADObject -Identity $dn -Server $Server -Replace @{ 'msPKI-Enrollment-Flag' = $new }
+}
+```
+
+</details>
+
+### RMP-PKI-006
+
+**ESC13 : modèle lié à un groupe par stratégie d'émission**
+
+*ESC13: template linked to a group through an issuance policy*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `cert_templates` |
+| Sources requises | `ldap`, `ldap_sd`, `ldap_adcs` |
+| Références | MITRE ATT&CK T1649 ; <https://posts.specterops.io/adcs-esc13-abuse-technique-fda4272fbd53> |
+
+Un modèle publié d'authentification inscrit une stratégie d'émission liée à un groupe (msDS-OIDToGroupLink), et tout utilisateur peut s'y inscrire. À l'ouverture de session par ce certificat, le DC ajoute le groupe lié au jeton de l'utilisateur : chacun obtient les droits de ce groupe sans en être membre.
+
+Condition :
+
+```
+obj.published
+&& len(obj.linkedGroups) > 0
+&& obj.allowsAuthentication
+&& !obj.managerApproval
+&& obj.raSignature == 0
+&& len(obj.lowPrivEnrollers) > 0
+```
+
+**Correction** (effort 2) : Réserver l'inscription aux seuls membres légitimes du groupe lié, ou retirer le lien msDS-OIDToGroupLink de la stratégie d'émission si le mécanisme (Authentication Mechanism Assurance) n'est pas utilisé.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PKI-006 - Ferme l'inscription d'un modèle de certificat aux principaux ouverts à tous.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. L'ACL du modèle est
+    sauvegardée en SDDL avant toute modification.
+      -RemoveEnrollFrom : retire les ACE Enroll / AutoEnroll / contrôle total
+                          accordées à ces principaux (ex. 'Domain Users').
+      -RequireManagerApproval : impose l'approbation d'un gestionnaire de
+                          certificats (msPKI-Enrollment-Flag |= 0x2).
+.EXAMPLE
+    .\RMP-PKI-006.ps1 -Template 'SmartcardAdmins' -RemoveEnrollFrom 'Domain Users' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $Template,
+    [string[]] $RemoveEnrollFrom = @(),
+    [switch] $RequireManagerApproval,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$config = (Get-ADRootDSE -Server $Server).configurationNamingContext
+$dn = "CN=$Template,CN=Certificate Templates,CN=Public Key Services,CN=Services,$config"
+$t = Get-ADObject -Identity $dn -Server $Server -Properties 'msPKI-Enrollment-Flag'
+if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+    New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+}
+$path = "RMPAD:\$dn"
+$acl = Get-Acl -Path $path
+$acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-PKI-006_$Template.sddl") -Encoding UTF8 -WhatIf:$false
+
+$enroll     = [guid]'0e10c968-78fb-11d2-90d4-00c04f79dc55'
+$autoEnroll = [guid]'a05b8cc2-17bc-4802-a710-e7c15ab866a2'
+$changed = $false
+foreach ($name in $RemoveEnrollFrom) {
+    $sid = (New-Object System.Security.Principal.NTAccount($name)).Translate([System.Security.Principal.SecurityIdentifier])
+    foreach ($ace in @($acl.Access)) {
+        if ($ace.AccessControlType -ne 'Allow' -or $ace.IsInherited) { continue }
+        $aceSid = $ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier])
+        if ($aceSid -ne $sid) { continue }
+        $isEnroll = ($ace.ObjectType -eq $enroll -or $ace.ObjectType -eq $autoEnroll -or $ace.ObjectType -eq [guid]::Empty) -and
+                    ($ace.ActiveDirectoryRights -band ([System.DirectoryServices.ActiveDirectoryRights]::ExtendedRight -bor [System.DirectoryServices.ActiveDirectoryRights]::GenericAll))
+        if ($isEnroll) {
+            Write-Host "ACE retirée : $name $($ace.ActiveDirectoryRights) $($ace.ObjectType)"
+            [void]$acl.RemoveAccessRuleSpecific($ace); $changed = $true
+        }
+    }
+}
+if ($changed -and $PSCmdlet.ShouldProcess($dn, 'Retirer les droits d''inscription')) { Set-Acl -Path $path -AclObject $acl }
+
+$flag = [int]$t.'msPKI-Enrollment-Flag'
+$new = $flag
+if ($RequireManagerApproval) { $new = $new -bor 0x2 }
+if ($new -ne $flag -and $PSCmdlet.ShouldProcess($dn, ('msPKI-Enrollment-Flag 0x{0:X} -> 0x{1:X}' -f $flag, $new))) {
+    Set-ADObject -Identity $dn -Server $Server -Replace @{ 'msPKI-Enrollment-Flag' = $new }
+}
+```
+
+</details>
+
+### RMP-PKI-008
+
+**Certificat d'autorité faible, expiré ou signé en SHA-1/MD5**
+
+*Weak, expired, or SHA-1/MD5-signed CA certificate*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 5 |
+| Statut | stable (révision 1) |
+| Collection | `cert_authorities` |
+| Sources requises | `ldap`, `ldap_adcs` |
+| Références | ANSSI `vuln2_certificates_vuln` (related) ; MITRE ATT&CK T1649 |
+
+Le certificat d'une autorité d'entreprise utilise une clé RSA de moins de 2 048 bits, est signé avec SHA-1 ou MD5, ou a expiré. Une clé faible ou une signature à collision permet de forger des certificats reconnus par tout le domaine ; un certificat expiré rend la PKI inutilisable et pousse souvent à des contournements dangereux.
+
+Condition :
+
+```
+obj.certificateSha1 != ""
+&& (
+  (obj.certificateKeyAlgorithm == "RSA" && obj.certificateKeyBits > 0 && obj.certificateKeyBits < 2048)
+  || obj.certificateSignature matches "(?i)(MD2|MD5|SHA1)"
+  || obj.certificateExpired
+)
+```
+
+**Correction** (effort 4) : Renouveler le certificat de l'autorité avec une nouvelle clé RSA 3072 bits ou plus (ou ECDSA P-256+) et une signature SHA-256, puis publier le nouveau certificat dans NTAuth et les magasins de confiance.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-PKI-008 - Affiche les caractéristiques du certificat de l'autorité locale.
+.DESCRIPTION
+    Lecture seule, à exécuter sur le serveur de l'autorité. Le renouvellement
+    avec une nouvelle clé se fait ensuite par :
+        certutil -renewCert ReuseKeys:false
+    après avoir réglé CNGHashAlgorithm=SHA256 et la taille de clé dans
+    CAPolicy.inf, puis redémarrage du service certsvc.
+#>
+[CmdletBinding()]
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$cfg = 'HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration'
+$ca = (Get-ItemProperty -Path $cfg).Active
+$csp = Get-ItemProperty -Path "$cfg\$ca\CSP"
+[pscustomobject]@{ Autorite = $ca; Hash = $csp.CNGHashAlgorithm; Fournisseur = $csp.Provider }
+Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.19' -and $_.CertificateAuthority } } |
+    Select-Object Subject, NotAfter, @{ n = 'Signature'; e = { $_.SignatureAlgorithm.FriendlyName } }, @{ n = 'Cle'; e = { $_.PublicKey.Key.KeySize } }
+```
+
+</details>
+
+### RMP-PKI-009
+
+**ESC6 : l'autorité accepte un nom alternatif (SAN) fourni dans la requête**
+
+*ESC6: CA accepts a subject alternative name supplied in the request*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `cert_authorities` |
+| Sources requises | `ldap`, `ldap_adcs`, `rpc_registry` |
+| Références | MITRE ATT&CK T1649 |
+
+Le drapeau EDITF_ATTRIBUTESUBJECTALTNAME2 est actif sur une autorité qui émet sans approbation et où tous les utilisateurs peuvent s'inscrire : tout demandeur peut ajouter un SAN arbitraire (par exemple le UPN d'un administrateur) dans les attributs de sa requête, pour n'importe quel modèle d'authentification publié. Depuis les correctifs de mai 2022, l'usurpation exige en plus un mappage de certificat faible ou l'absence de l'extension de sécurité (ESC9, ESC16), mais le drapeau reste à proscrire.
+
+Condition :
+
+```
+obj.registryRead && obj.userSpecifiedSan && obj.autoIssue && len(obj.lowPrivEnrollers) > 0
+```
+
+**Correction** (effort 1) : Retirer le drapeau EDITF_ATTRIBUTESUBJECTALTNAME2 du module de stratégie puis redémarrer le service de l'autorité. Vérifier auparavant qu'aucune application ne dépend des SAN fournis dans la requête (les modèles qui en ont besoin doivent utiliser « fourni dans la requête » et une approbation).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-PKI-009 - Retire EDITF_ATTRIBUTESUBJECTALTNAME2 d'une autorité.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Retire le drapeau EDITF_ATTRIBUTESUBJECTALTNAME2 du module de stratégie actif.
+    La valeur actuelle est sauvegardée avant la modification, puis le
+    service de l'autorité (certsvc) est redémarré pour l'appliquer.
+.EXAMPLE
+    .\RMP-PKI-009.ps1 -CAHost 'ca01.corp.local' -CAName 'CORP-CA' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $CAHost,
+    [Parameter(Mandatory = $true)] [string] $CAName,
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$config = "$CAHost\$CAName"
+$current = & certutil.exe -config $config -getreg policy\EditFlags
+if ($LASTEXITCODE -ne 0) { throw "Lecture impossible (policy\EditFlags) : $current" }
+$current
+if (-not $Apply) {
+    Write-Host "Simulation : relancer avec -Apply pour exécuter : certutil -config `"$config`" -setreg policy\EditFlags -EDITF_ATTRIBUTESUBJECTALTNAME2"
+    return
+}
+$backup = Join-Path $BackupDirectory ("RMP-PKI-009-$CAName-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.txt')
+$current | Set-Content -Path $backup -Encoding UTF8
+Write-Host "Sauvegarde : $backup"
+if ($PSCmdlet.ShouldProcess($config, "policy\EditFlags -EDITF_ATTRIBUTESUBJECTALTNAME2")) {
+    & certutil.exe -config $config -setreg policy\EditFlags -EDITF_ATTRIBUTESUBJECTALTNAME2
+    if ($LASTEXITCODE -ne 0) { throw "certutil -setreg a échoué" }
+    Get-Service -ComputerName $CAHost -Name certsvc | Restart-Service -Force
+    Write-Host "Valeur modifiée et service certsvc redémarré sur $CAHost."
+}
+```
+
+</details>
+
+### RMP-PKI-012
+
+**ESC16 : extension de sécurité désactivée sur l'autorité**
+
+*ESC16: security extension disabled on the CA*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `cert_authorities` |
+| Sources requises | `ldap`, `ldap_adcs`, `rpc_registry` |
+| Références | MITRE ATT&CK T1649 |
+
+L'autorité n'ajoute plus l'extension de sécurité 1.3.6.1.4.1.311.25.2 (SID du demandeur) à aucun certificat : le mappage fort des certificats est inopérant pour toute l'autorité, comme si tous ses modèles relevaient d'ESC9. Un attaquant qui peut modifier le UPN d'un compte peut obtenir un certificat valable pour un autre compte.
+
+Condition :
+
+```
+obj.registryRead && obj.securityExtensionDisabled && obj.autoIssue && len(obj.lowPrivEnrollers) > 0
+```
+
+**Correction** (effort 1) : Retirer l'OID 1.3.6.1.4.1.311.25.2 de DisableExtensionList du module de stratégie puis redémarrer le service de l'autorité.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-PKI-012 - Réactive l'extension de sécurité sur une autorité.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Retire l'OID 1.3.6.1.4.1.311.25.2 de DisableExtensionList.
+    La valeur actuelle est sauvegardée avant la modification, puis le
+    service de l'autorité (certsvc) est redémarré pour l'appliquer.
+.EXAMPLE
+    .\RMP-PKI-012.ps1 -CAHost 'ca01.corp.local' -CAName 'CORP-CA' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $CAHost,
+    [Parameter(Mandatory = $true)] [string] $CAName,
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$config = "$CAHost\$CAName"
+$current = & certutil.exe -config $config -getreg policy\DisableExtensionList
+if ($LASTEXITCODE -ne 0) { throw "Lecture impossible (policy\DisableExtensionList) : $current" }
+$current
+if (-not $Apply) {
+    Write-Host "Simulation : relancer avec -Apply pour exécuter : certutil -config `"$config`" -setreg policy\DisableExtensionList -1.3.6.1.4.1.311.25.2"
+    return
+}
+$backup = Join-Path $BackupDirectory ("RMP-PKI-012-$CAName-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.txt')
+$current | Set-Content -Path $backup -Encoding UTF8
+Write-Host "Sauvegarde : $backup"
+if ($PSCmdlet.ShouldProcess($config, "policy\DisableExtensionList -1.3.6.1.4.1.311.25.2")) {
+    & certutil.exe -config $config -setreg policy\DisableExtensionList -1.3.6.1.4.1.311.25.2
+    if ($LASTEXITCODE -ne 0) { throw "certutil -setreg a échoué" }
+    Get-Service -ComputerName $CAHost -Name certsvc | Restart-Service -Force
+    Write-Host "Valeur modifiée et service certsvc redémarré sur $CAHost."
+}
+```
+
+</details>
+
+### RMP-PKI-011
+
+**ESC11 : chiffrement des requêtes RPC non exigé par l'autorité**
+
+*ESC11: CA does not enforce encryption of RPC certificate requests*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `cert_authorities` |
+| Sources requises | `ldap`, `ldap_adcs`, `rpc_registry` |
+| Références | MITRE ATT&CK T1649 |
+
+Le drapeau IF_ENFORCEENCRYPTICERTREQUEST est absent : l'autorité accepte des requêtes non chiffrées sur l'interface RPC ICertPassage. Un attaquant peut alors relayer une authentification NTLM (contrainte depuis un contrôleur de domaine, par exemple) vers l'autorité et obtenir un certificat au nom de la victime.
+
+Condition :
+
+```
+obj.registryRead && !obj.enforceEncryptRequest && obj.autoIssue
+```
+
+**Correction** (effort 1) : Activer IF_ENFORCEENCRYPTICERTREQUEST sur l'autorité puis redémarrer son service. Les clients Windows XP et Windows Server 2003 ne pourront plus soumettre de requêtes.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-PKI-011 - Exige le chiffrement des requêtes RPC sur une autorité.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Ajoute le drapeau IF_ENFORCEENCRYPTICERTREQUEST.
+    La valeur actuelle est sauvegardée avant la modification, puis le
+    service de l'autorité (certsvc) est redémarré pour l'appliquer.
+.EXAMPLE
+    .\RMP-PKI-011.ps1 -CAHost 'ca01.corp.local' -CAName 'CORP-CA' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $CAHost,
+    [Parameter(Mandatory = $true)] [string] $CAName,
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$config = "$CAHost\$CAName"
+$current = & certutil.exe -config $config -getreg CA\InterfaceFlags
+if ($LASTEXITCODE -ne 0) { throw "Lecture impossible (CA\InterfaceFlags) : $current" }
+$current
+if (-not $Apply) {
+    Write-Host "Simulation : relancer avec -Apply pour exécuter : certutil -config `"$config`" -setreg CA\InterfaceFlags +IF_ENFORCEENCRYPTICERTREQUEST"
+    return
+}
+$backup = Join-Path $BackupDirectory ("RMP-PKI-011-$CAName-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.txt')
+$current | Set-Content -Path $backup -Encoding UTF8
+Write-Host "Sauvegarde : $backup"
+if ($PSCmdlet.ShouldProcess($config, "CA\InterfaceFlags +IF_ENFORCEENCRYPTICERTREQUEST")) {
+    & certutil.exe -config $config -setreg CA\InterfaceFlags +IF_ENFORCEENCRYPTICERTREQUEST
+    if ($LASTEXITCODE -ne 0) { throw "certutil -setreg a échoué" }
+    Get-Service -ComputerName $CAHost -Name certsvc | Restart-Service -Force
+    Write-Host "Valeur modifiée et service certsvc redémarré sur $CAHost."
+}
+```
+
+</details>
+
+## ACL et délégations
+
+### RMP-ACL-001
+
+**Délégation basée sur les ressources (RBCD) configurée sur un compte Tier 0**
+
+*Resource-based constrained delegation (RBCD) on a Tier 0 account*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 9 |
+| Statut | stable (révision 1) |
+| Collection | `accounts` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln1_delegation_sourcedeleg` (related) ; MITRE ATT&CK T1134.001, T1098 |
+
+L'attribut msDS-AllowedToActOnBehalfOfOtherIdentity est renseigné sur un contrôleur de domaine ou un compte privilégié. Les principaux qu'il désigne peuvent obtenir, par S4U2Self/S4U2Proxy, un ticket pour ce compte au nom de n'importe quel utilisateur non protégé, administrateurs compris. Sur un DC, cela donne directement le contrôle du domaine ; c'est aussi une technique de persistance discrète.
+
+Condition :
+
+```
+obj.hasRbcd && (obj.domainController || obj.privileged)
+```
+
+**Correction** (effort 1) : Vider msDS-AllowedToActOnBehalfOfOtherIdentity sur le compte, rechercher comment l'attribut a été écrit (journaux 5136) et traiter les principaux désignés comme potentiellement compromis.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-ACL-001 - Efface la RBCD d'un compte Tier 0 (sauvegarde en SDDL).
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$a = Get-ADObject -Server $Server -LDAPFilter "(sAMAccountName=$SamAccountName)" -Properties 'msDS-AllowedToActOnBehalfOfOtherIdentity'
+if (-not $a) { throw "$SamAccountName introuvable." }
+$sd = $a.'msDS-AllowedToActOnBehalfOfOtherIdentity'
+if (-not $sd) { Write-Host 'Aucune RBCD.'; return }
+$sd.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-001_$($SamAccountName.TrimEnd('$')).sddl") -Encoding UTF8 -WhatIf:$false
+$sd.Access | Format-Table IdentityReference, ActiveDirectoryRights, AccessControlType -AutoSize
+if ($PSCmdlet.ShouldProcess($a.DistinguishedName, 'Effacer msDS-AllowedToActOnBehalfOfOtherIdentity')) {
+    Set-ADObject -Identity $a -Server $Server -Clear 'msDS-AllowedToActOnBehalfOfOtherIdentity'
+}
+```
+
+</details>
+
+### RMP-ACL-003
+
+**Principaux non privilégiés contrôlant directement un objet Tier 0**
+
+*Non-privileged principals directly controlling a Tier 0 object*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 10 |
+| Statut | stable (révision 2) |
+| Collection | `control_paths` |
+| Sources requises | `ldap`, `ldap_sd` |
+| Références | ANSSI `vuln1_permissions_adminsdholder` (related) ; MITRE ATT&CK T1222.001, T1098 |
+
+Un principal qui n'appartient pas au Tier 0 détient un droit abusable sur un compte, un groupe ou un contrôleur de domaine Tier 0 : contrôle total, modification de la DACL ou du propriétaire, propriété de l'objet, écriture de toutes les propriétés, réinitialisation du mot de passe, ajout d'une clé (Shadow Credentials) ou ajout de membres. Le droit peut aussi porter sur un objet qui commande le Tier 0 : AdminSDHolder, une UO qui contient des objets Tier 0 (ACL héritées, liaison d'une GPO) ou une GPO qui s'y applique. Compromettre ce principal suffit à prendre le contrôle du domaine.
+
+Condition :
+
+```
+obj.direct && !obj.openToAll && !obj.dcsync
+```
+
+**Correction** (effort 2) : Retirer le droit indiqué sur le premier objet du chemin (firstTargetDn : objet Tier 0, UO, GPO ou AdminSDHolder). Pour une GPO, vérifier aussi les droits sur son dossier SYSVOL. Pour un compte protégé (adminCount = 1), la correction se fait sur AdminSDHolder, sinon SDProp rétablit le droit sous 60 minutes. Si la délégation est voulue, le principal doit être traité comme Tier 0 (comptes dédiés, postes d'administration).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-ACL-003 - Affiche puis retire les ACE explicites d'un principal sur un objet.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. L'ACL de l'objet est
+    sauvegardée en SDDL. Seules les ACE explicites (non héritées) accordées à
+    -Trustee sont retirées : une ACE héritée se corrige sur le conteneur
+    parent (ou sur AdminSDHolder pour un compte protégé, adminCount = 1).
+    Si -Trustee est propriétaire de l'objet, -ResetOwner rend la propriété
+    à Domain Admins.
+.EXAMPLE
+    .\RMP-ACL-003.ps1 -TargetDN 'CN=Domain Admins,CN=Users,DC=corp,DC=local' -Trustee 'CORP\IT Ops' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $TargetDN,
+    [Parameter(Mandatory = $true)] [string] $Trustee,
+    [switch] $ResetOwner,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+    New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+}
+$path = "RMPAD:\$TargetDN"
+$acl = Get-Acl -Path $path
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-003_$stamp.sddl") -Encoding UTF8 -WhatIf:$false
+$sid = (New-Object System.Security.Principal.NTAccount($Trustee)).Translate([System.Security.Principal.SecurityIdentifier])
+$mine = @($acl.Access | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) -eq $sid })
+$mine | Format-Table AccessControlType, ActiveDirectoryRights, ObjectType, IsInherited -AutoSize
+$changed = $false
+foreach ($ace in $mine) {
+    if ($ace.IsInherited) { Write-Warning "ACE héritée ($($ace.ActiveDirectoryRights)) : à corriger sur le parent ou AdminSDHolder."; continue }
+    if ($ace.AccessControlType -eq 'Allow') { [void]$acl.RemoveAccessRuleSpecific($ace); $changed = $true }
+}
+$owner = (New-Object System.Security.Principal.NTAccount($acl.Owner)).Translate([System.Security.Principal.SecurityIdentifier])
+if ($ResetOwner -and $owner -eq $sid) {
+    $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier("$((Get-ADDomain -Server $Server).DomainSID)-512")))
+    $changed = $true
+}
+if ($changed -and $PSCmdlet.ShouldProcess($TargetDN, "Retirer les droits de $Trustee")) { Set-Acl -Path $path -AclObject $acl }
+```
+
+</details>
+
+### RMP-ACL-004
+
+**Droits de réplication (DCSync) accordés à un principal non privilégié**
+
+*Replication rights (DCSync) granted to a non-privileged principal*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 10 |
+| Statut | stable (révision 1) |
+| Collection | `control_paths` |
+| Sources requises | `ldap`, `ldap_sd` |
+| Références | MITRE ATT&CK T1003.006 |
+
+Un principal qui n'appartient pas au Tier 0 détient sur l'objet domaine les deux droits étendus DS-Replication-Get-Changes et DS-Replication-Get-Changes-All. Il peut demander à un contrôleur de domaine la réplication des secrets (DCSync) et obtenir l'empreinte de chaque compte, krbtgt compris. Certains produits (synchronisation d'annuaire) ont besoin de ces droits : leur compte de service est alors un compte Tier 0.
+
+Condition :
+
+```
+obj.direct && obj.dcsync && !obj.openToAll
+```
+
+**Correction** (effort 2) : Retirer les droits de réplication du principal sur la racine du domaine, sauf besoin documenté (Entra Connect en synchronisation de hachages, par exemple). Dans ce cas, protéger son compte comme un compte Tier 0 et surveiller les demandes de réplication (événement 4662 avec les GUID de réplication).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-ACL-004 - Liste et retire les droits de réplication d'un principal.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. L'ACL de la racine du
+    domaine est sauvegardée en SDDL. Sans -Trustee, le script liste tous
+    les principaux qui détiennent un droit de réplication.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string] $Trustee,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$repl = @([guid]'1131f6aa-9c07-11d1-f79f-00c04fc2dcd2', [guid]'1131f6ad-9c07-11d1-f79f-00c04fc2dcd2', [guid]'89e95b76-444d-4c62-991a-0facbeda640c')
+if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+    New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+}
+$dn = (Get-ADDomain -Server $Server).DistinguishedName
+$path = "RMPAD:\$dn"
+$acl = Get-Acl -Path $path
+$acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-004_$(Get-Date -Format 'yyyyMMdd-HHmmss').sddl") -Encoding UTF8 -WhatIf:$false
+$aces = @($acl.Access | Where-Object { $_.AccessControlType -eq 'Allow' -and $repl -contains $_.ObjectType })
+$aces | Sort-Object IdentityReference | Format-Table IdentityReference, ObjectType, IsInherited -AutoSize
+if (-not $Trustee) { return }
+$sid = (New-Object System.Security.Principal.NTAccount($Trustee)).Translate([System.Security.Principal.SecurityIdentifier])
+$removed = 0
+foreach ($ace in $aces) {
+    if ($ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) -eq $sid -and -not $ace.IsInherited) {
+        [void]$acl.RemoveAccessRuleSpecific($ace); $removed++
+    }
+}
+if ($removed -gt 0 -and $PSCmdlet.ShouldProcess($dn, "Retirer $removed droit(s) de réplication de $Trustee")) { Set-Acl -Path $path -AclObject $acl }
+```
+
+</details>
+
+### RMP-ACL-006
+
+**Chemin vers le Tier 0 ouvert à tous les utilisateurs**
+
+*Control path to Tier 0 open to every user*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 10 |
+| Statut | stable (révision 1) |
+| Collection | `control_paths` |
+| Sources requises | `ldap`, `ldap_sd` |
+| Références | MITRE ATT&CK T1222.001, T1098 |
+
+Un principal ouvert à tous (Domain Users, Authenticated Users, Everyone, Domain Computers…) dispose d'un chemin de contrôle vers un objet Tier 0. Tout compte du domaine, y compris un poste de travail compromis ou un compte créé grâce à MachineAccountQuota, peut le suivre et obtenir le contrôle du domaine.
+
+Condition :
+
+```
+obj.openToAll
+```
+
+**Correction** (effort 2) : Retirer immédiatement le premier droit du chemin (objet indiqué dans firstTargetDn) accordé au principal ouvert à tous, puis vérifier dans les journaux (événement 5136) que le droit n'a pas déjà été utilisé.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-ACL-006 - Affiche puis retire les ACE explicites d'un principal sur un objet.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. L'ACL de l'objet est
+    sauvegardée en SDDL. Seules les ACE explicites (non héritées) accordées à
+    -Trustee sont retirées : une ACE héritée se corrige sur le conteneur
+    parent (ou sur AdminSDHolder pour un compte protégé, adminCount = 1).
+    Si -Trustee est propriétaire de l'objet, -ResetOwner rend la propriété
+    à Domain Admins.
+.EXAMPLE
+    .\RMP-ACL-006.ps1 -TargetDN 'CN=Domain Admins,CN=Users,DC=corp,DC=local' -Trustee 'CORP\IT Ops' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $TargetDN,
+    [Parameter(Mandatory = $true)] [string] $Trustee,
+    [switch] $ResetOwner,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+    New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+}
+$path = "RMPAD:\$TargetDN"
+$acl = Get-Acl -Path $path
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-006_$stamp.sddl") -Encoding UTF8 -WhatIf:$false
+$sid = (New-Object System.Security.Principal.NTAccount($Trustee)).Translate([System.Security.Principal.SecurityIdentifier])
+$mine = @($acl.Access | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) -eq $sid })
+$mine | Format-Table AccessControlType, ActiveDirectoryRights, ObjectType, IsInherited -AutoSize
+$changed = $false
+foreach ($ace in $mine) {
+    if ($ace.IsInherited) { Write-Warning "ACE héritée ($($ace.ActiveDirectoryRights)) : à corriger sur le parent ou AdminSDHolder."; continue }
+    if ($ace.AccessControlType -eq 'Allow') { [void]$acl.RemoveAccessRuleSpecific($ace); $changed = $true }
+}
+$owner = (New-Object System.Security.Principal.NTAccount($acl.Owner)).Translate([System.Security.Principal.SecurityIdentifier])
+if ($ResetOwner -and $owner -eq $sid) {
+    $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier("$((Get-ADDomain -Server $Server).DomainSID)-512")))
+    $changed = $true
+}
+if ($changed -and $PSCmdlet.ShouldProcess($TargetDN, "Retirer les droits de $Trustee")) { Set-Acl -Path $path -AclObject $acl }
+```
+
+</details>
+
+### RMP-ACL-005
+
+**Chemins de contrôle indirects vers le Tier 0**
+
+*Indirect control paths to Tier 0*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 7 |
+| Statut | stable (révision 1) |
+| Collection | `control_paths` |
+| Sources requises | `ldap`, `ldap_sd` |
+| Références | MITRE ATT&CK T1222.001, T1098 |
+
+Un principal non privilégié atteint un objet Tier 0 en enchaînant plusieurs droits abusables et appartenances : par exemple, ajouter un membre à un groupe qui peut réinitialiser le mot de passe d'un administrateur. Chaque maillon paraît anodin isolément ; la chaîne donne le contrôle du domaine. Le chemin rapporté est le plus court ; d'autres peuvent exister.
+
+Condition :
+
+```
+!obj.direct && !obj.openToAll
+```
+
+**Correction** (effort 3) : Couper le chemin au maillon le plus simple à corriger, en général le premier droit (objet indiqué dans firstTargetDn) : retirer l'ACE, ou sortir le principal du groupe. Relancer l'analyse : un autre chemin plus long peut apparaître.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-ACL-005 - Affiche puis retire les ACE explicites d'un principal sur un objet.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. L'ACL de l'objet est
+    sauvegardée en SDDL. Seules les ACE explicites (non héritées) accordées à
+    -Trustee sont retirées : une ACE héritée se corrige sur le conteneur
+    parent (ou sur AdminSDHolder pour un compte protégé, adminCount = 1).
+    Si -Trustee est propriétaire de l'objet, -ResetOwner rend la propriété
+    à Domain Admins.
+.EXAMPLE
+    .\RMP-ACL-005.ps1 -TargetDN 'CN=Domain Admins,CN=Users,DC=corp,DC=local' -Trustee 'CORP\IT Ops' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $TargetDN,
+    [Parameter(Mandatory = $true)] [string] $Trustee,
+    [switch] $ResetOwner,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+    New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+}
+$path = "RMPAD:\$TargetDN"
+$acl = Get-Acl -Path $path
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-005_$stamp.sddl") -Encoding UTF8 -WhatIf:$false
+$sid = (New-Object System.Security.Principal.NTAccount($Trustee)).Translate([System.Security.Principal.SecurityIdentifier])
+$mine = @($acl.Access | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) -eq $sid })
+$mine | Format-Table AccessControlType, ActiveDirectoryRights, ObjectType, IsInherited -AutoSize
+$changed = $false
+foreach ($ace in $mine) {
+    if ($ace.IsInherited) { Write-Warning "ACE héritée ($($ace.ActiveDirectoryRights)) : à corriger sur le parent ou AdminSDHolder."; continue }
+    if ($ace.AccessControlType -eq 'Allow') { [void]$acl.RemoveAccessRuleSpecific($ace); $changed = $true }
+}
+$owner = (New-Object System.Security.Principal.NTAccount($acl.Owner)).Translate([System.Security.Principal.SecurityIdentifier])
+if ($ResetOwner -and $owner -eq $sid) {
+    $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier("$((Get-ADDomain -Server $Server).DomainSID)-512")))
+    $changed = $true
+}
+if ($changed -and $PSCmdlet.ShouldProcess($TargetDN, "Retirer les droits de $Trustee")) { Set-Acl -Path $path -AclObject $acl }
+```
+
+</details>
+
+### RMP-ACL-002
+
+**Identifiants de clé (msDS-KeyCredentialLink) sur des comptes privilégiés**
+
+*Key credentials (msDS-KeyCredentialLink) on privileged accounts*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 2 |
+| Poids | 5 |
+| Statut | experimental (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1556, T1098 ; <https://posts.specterops.io/shadow-credentials-abusing-key-trust-account-mapping-for-takeover-8ee1a53566ab> |
+
+Un compte utilisateur privilégié porte des valeurs dans msDS-KeyCredentialLink. Cet attribut sert à Windows Hello Entreprise, mais quiconque peut l'écrire y ajoute sa propre clé et s'authentifie ensuite comme le compte par PKINIT, sans connaître son mot de passe (« Shadow Credentials »). Sur un compte d'administration, qui ne devrait pas utiliser Windows Hello, une valeur est suspecte et doit être expliquée.
+
+Condition :
+
+```
+obj.enabled && obj.privileged && obj.keyCredentials > 0
+```
+
+**Correction** (effort 2) : Vérifier l'origine de chaque clé (identifiant d'appareil, date de création), supprimer celles qui ne correspondent pas à un appareil Windows Hello légitime, et restreindre l'écriture de l'attribut aux seuls comptes Tier 0.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-ACL-002 - Affiche ou efface msDS-KeyCredentialLink d'un compte.
+.DESCRIPTION
+    Simulation par défaut. Chaque valeur est sauvegardée avant effacement.
+    Un utilisateur Windows Hello légitime devra réinscrire son appareil.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$u = Get-ADUser -Identity $SamAccountName -Server $Server -Properties 'msDS-KeyCredentialLink'
+$values = @($u.'msDS-KeyCredentialLink')
+Write-Host "$($values.Count) valeur(s)."
+if ($values.Count -eq 0) { return }
+$values | ForEach-Object { $_.ToString() } | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-002_$SamAccountName.txt") -Encoding UTF8 -WhatIf:$false
+if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'Effacer msDS-KeyCredentialLink')) {
+    Set-ADUser -Identity $u -Server $Server -Clear 'msDS-KeyCredentialLink'
+}
+```
+
+</details>
+
+## Protocoles et GPO
+
+### RMP-PROTO-003
+
+**Stockage des mots de passe avec chiffrement réversible**
+
+*Passwords stored with reversible encryption*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 1 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `domains` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1003.006 |
+
+La politique de mots de passe du domaine active le stockage réversible (DOMAIN_PASSWORD_STORE_CLEARTEXT). Chaque mot de passe changé est conservé dans l'annuaire sous une forme déchiffrable : quiconque lit la base (DCSync, sauvegarde de DC) obtient les mots de passe en clair, réutilisables ailleurs.
+
+Condition :
+
+```
+obj.reversibleEncryption
+```
+
+**Correction** (effort 2) : Désactiver le chiffrement réversible dans la Default Domain Policy, puis faire changer le mot de passe des comptes concernés : les valeurs déjà stockées ne disparaissent qu'au changement suivant.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-003 - Désactive le chiffrement réversible des mots de passe.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Modifier aussi la GPO
+    « Default Domain Policy » si elle définit ce paramètre.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$p = Get-ADDefaultDomainPasswordPolicy -Server $Server
+if (-not $p.ReversibleEncryptionEnabled) { Write-Host 'Déjà désactivé.'; return }
+if ($PSCmdlet.ShouldProcess($p.DistinguishedName, 'Désactiver le chiffrement réversible')) {
+    Set-ADDefaultDomainPasswordPolicy -Identity $p.DistinguishedName -Server $Server -ReversibleEncryptionEnabled $false
+}
+# Comptes ayant le drapeau individuel ENCRYPTED_TEXT_PWD_ALLOWED (0x80) :
+Get-ADUser -Server $Server -LDAPFilter '(userAccountControl:1.2.840.113556.1.4.803:=128)' | Select-Object SamAccountName
+```
+
+</details>
+
+### RMP-PROTO-006
+
+**Accès anonyme via le groupe « Accès compatible pré-Windows 2000 »**
+
+*Anonymous access through the Pre-Windows 2000 Compatible Access group*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 5 |
+| Statut | stable (révision 1) |
+| Collection | `groups` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln2_compatible_2000_anonymous` (exact) ; MITRE ATT&CK T1087.002 |
+
+Le groupe intégré Accès compatible pré-Windows 2000 (S-1-5-32-554) contient ANONYMOUS LOGON ou Everyone. Ses membres peuvent lire la plupart des attributs des utilisateurs et des groupes : une session anonyme suffit alors pour énumérer l'annuaire (comptes, appartenances, descriptions), préalable à la pulvérisation de mots de passe et au ciblage des administrateurs.
+
+Condition :
+
+```
+obj.sid == "S-1-5-32-554"
+&& ("S-1-5-7" in obj.wellKnownMemberSids || "S-1-1-0" in obj.wellKnownMemberSids)
+```
+
+**Correction** (effort 1) : Retirer ANONYMOUS LOGON et Everyone du groupe. Vérifier au préalable qu'aucune application ancienne (serveurs NT4, RAS) n'en dépend ; Authenticated Users suffit en général.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-006 - Retire ANONYMOUS LOGON et Everyone du groupe pré-Windows 2000.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$g = Get-ADGroup -Identity 'S-1-5-32-554' -Server $Server -Properties member
+foreach ($sid in 'S-1-5-7', 'S-1-1-0') {
+    $dn = $g.member | Where-Object { $_ -like "CN=$sid,*" }
+    if ($dn -and $PSCmdlet.ShouldProcess($g.DistinguishedName, "Retirer $sid")) {
+        Set-ADGroup -Identity $g -Server $Server -Remove @{ member = $dn }
+    }
+}
+```
+
+</details>
+
+### RMP-PROTO-001
+
+**Tout utilisateur peut joindre des ordinateurs au domaine (MachineAccountQuota)**
+
+*Any user can join computers to the domain (MachineAccountQuota)*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `domains` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1136.002 |
+
+ms-DS-MachineAccountQuota est supérieur à zéro (10 par défaut) : tout utilisateur authentifié peut créer des comptes ordinateurs. Ces comptes, dont l'attaquant connaît le mot de passe, sont la brique de base de nombreuses attaques (RBCD, relais NTLM vers LDAP, noPac, ESC sur le modèle Machine).
+
+Condition :
+
+```
+obj.machineAccountQuota > 0
+```
+
+**Correction** (effort 2) : Mettre ms-DS-MachineAccountQuota à 0 et déléguer la jonction au domaine à un groupe dédié, sur les seules unités d'organisation des postes et serveurs. Vérifier aussi la stratégie « Ajouter des stations de travail au domaine ».
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-001 - Met ms-DS-MachineAccountQuota à 0.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Prévoir d'abord la
+    délégation « Créer/Supprimer des objets Ordinateur » à un groupe dédié,
+    sans quoi les jonctions faites par des comptes non administrateurs échoueront.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$dom = Get-ADDomain -Server $Server
+$cur = (Get-ADObject -Identity $dom.DistinguishedName -Server $Server -Properties 'ms-DS-MachineAccountQuota').'ms-DS-MachineAccountQuota'
+Write-Host "Valeur actuelle : $cur"
+if ($PSCmdlet.ShouldProcess($dom.DistinguishedName, 'ms-DS-MachineAccountQuota = 0')) {
+    Set-ADDomain -Identity $dom -Server $Server -Replace @{ 'ms-DS-MachineAccountQuota' = 0 }
+}
+```
+
+</details>
+
+### RMP-PROTO-002
+
+**Politique de mots de passe du domaine trop faible**
+
+*Weak default domain password policy*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 2 |
+| Poids | 5 |
+| Statut | stable (révision 1) |
+| Collection | `domains` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1110.003 |
+
+La politique de mots de passe par défaut du domaine autorise des mots de passe de moins de 12 caractères, ou sans exigence de complexité. Ces mots de passe tombent rapidement par pulvérisation (password spraying) en ligne et par cassage hors ligne. Les politiques affinées (PSO) ne sont pas encore évaluées.
+
+Condition :
+
+```
+obj.minPasswordLength < 12 || !obj.complexity
+```
+
+**Correction** (effort 2) : Porter la longueur minimale à 12 caractères au moins (14 pour les comptes à privilèges via une PSO), exiger la complexité, et compléter par une liste de mots de passe interdits (Entra Password Protection ou équivalent).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-002 - Durcit la politique de mots de passe par défaut.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. La politique par défaut est
+    normalement portée par la GPO « Default Domain Policy » : modifier la GPO
+    plutôt que l'objet domaine si elle définit ces paramètres, sinon elle les
+    rétablira à la prochaine application.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [ValidateRange(8, 128)] [int] $MinLength = 12,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$p = Get-ADDefaultDomainPasswordPolicy -Server $Server
+$p | Format-List MinPasswordLength, ComplexityEnabled, PasswordHistoryCount, MaxPasswordAge, LockoutThreshold
+if ($PSCmdlet.ShouldProcess($p.DistinguishedName, "Longueur minimale $MinLength, complexité exigée")) {
+    Set-ADDefaultDomainPasswordPolicy -Identity $p.DistinguishedName -Server $Server -MinPasswordLength $MinLength -ComplexityEnabled $true
+}
+```
+
+</details>
+
+### RMP-PROTO-004
+
+**Aucun verrouillage de compte après échecs d'authentification**
+
+*No account lockout after failed authentications*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 3 |
+| Statut | stable (révision 1) |
+| Collection | `domains` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1110 |
+
+Le seuil de verrouillage de la politique par défaut vaut 0 : un attaquant peut essayer un nombre illimité de mots de passe sur chaque compte sans le bloquer. Le verrouillage limite la pulvérisation de mots de passe et rend les attaques bruyantes, donc détectables.
+
+Condition :
+
+```
+obj.lockoutThreshold == 0
+```
+
+**Correction** (effort 1) : Fixer un seuil de verrouillage raisonnable (10 à 50 échecs) avec une durée de 15 minutes au moins, et surveiller les verrouillages en masse.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-004 - Active le verrouillage de compte.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Modifier aussi la GPO
+    « Default Domain Policy » si elle définit ces paramètres.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [ValidateRange(5, 999)] [int] $Threshold = 20,
+    [ValidateRange(1, 99999)] [int] $DurationMinutes = 15,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$p = Get-ADDefaultDomainPasswordPolicy -Server $Server
+$span = New-TimeSpan -Minutes $DurationMinutes
+if ($PSCmdlet.ShouldProcess($p.DistinguishedName, "Seuil $Threshold, durée $DurationMinutes min")) {
+    Set-ADDefaultDomainPasswordPolicy -Identity $p.DistinguishedName -Server $Server `
+        -LockoutThreshold $Threshold -LockoutDuration $span -LockoutObservationWindow $span
+}
+```
+
+</details>
+
+### RMP-PROTO-005
+
+**Niveau fonctionnel du domaine inférieur à Windows Server 2016**
+
+*Domain functional level below Windows Server 2016*
+
+| | |
+|---|---|
+| Sévérité | faible |
+| Niveau ANSSI | 3 |
+| Poids | 2 |
+| Statut | stable (révision 1) |
+| Collection | `domains` |
+| Sources requises | `ldap` |
+| Références | <https://learn.microsoft.com/windows-server/identity/ad-ds/active-directory-functional-levels> |
+
+Le niveau fonctionnel du domaine est antérieur à Windows Server 2016. Des protections ne sont alors pas disponibles ou pas complètes : rotation automatique des secrets NTLM des comptes « carte à puce obligatoire », restrictions de Protected Users et des silos d'authentification (2012 R2), ainsi que l'élimination des derniers DC anciens.
+
+Condition :
+
+```
+obj.domainFunctionalLevel < 7
+```
+
+**Correction** (effort 4) : Remplacer les contrôleurs de domaine antérieurs à 2016, puis élever le niveau fonctionnel du domaine et de la forêt. L'opération est irréversible : la préparer (inventaire des DC, sauvegarde) et la valider.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-005 - Inventaire préalable à l'élévation du niveau fonctionnel.
+.DESCRIPTION
+    Lecture seule : l'élévation (Set-ADDomainMode) est irréversible et doit
+    être faite à la main une fois tous les DC en 2016 ou plus.
+#>
+[CmdletBinding()]
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$d = Get-ADDomain
+"Domaine : $($d.DNSRoot), niveau $($d.DomainMode) ; forêt : $((Get-ADForest).ForestMode)"
+Get-ADDomainController -Filter * | Sort-Object OperatingSystem |
+    Format-Table HostName, OperatingSystem, OperatingSystemVersion, IsReadOnly -AutoSize
+```
+
+</details>
+

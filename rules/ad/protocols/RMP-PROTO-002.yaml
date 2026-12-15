@@ -1,0 +1,73 @@
+# rules/ad/protocols/RMP-PROTO-002.yaml
+id: RMP-PROTO-002
+schema_version: 1
+revision: 1
+status: stable
+title: Politique de mots de passe du domaine trop faible
+description: >
+  La politique de mots de passe par défaut du domaine autorise des mots de passe
+  de moins de 12 caractères, ou sans exigence de complexité. Ces mots de passe
+  tombent rapidement par pulvérisation (password spraying) en ligne et par
+  cassage hors ligne. Les politiques affinées (PSO) ne sont pas encore évaluées.
+i18n:
+  en:
+    title: Weak default domain password policy
+category: protocols_gpo
+severity: medium
+anssi_level: 2
+weight: 5
+saturation: 1
+tiering: any
+tags: [password-policy]
+references:
+  mitre:
+    - T1110.003
+target:
+  collection: domains
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.minPasswordLength < 12 || !obj.complexity
+evidence:
+  fields:
+    - name
+    - minPasswordLength
+    - complexity
+    - passwordHistory
+    - maxPasswordAgeDays
+  message: >-
+    {{ .name }} : longueur minimale {{ .minPasswordLength }}, complexité {{ if .complexity }}exigée{{ else }}non exigée{{ end }},
+    historique {{ .passwordHistory }}, durée maximale {{ if eq .maxPasswordAgeDays 0 }}illimitée{{ else }}{{ .maxPasswordAgeDays }} jours{{ end }}.
+remediation:
+  summary: >
+    Porter la longueur minimale à 12 caractères au moins (14 pour les comptes à
+    privilèges via une PSO), exiger la complexité, et compléter par une liste de
+    mots de passe interdits (Entra Password Protection ou équivalent).
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PROTO-002 - Durcit la politique de mots de passe par défaut.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. La politique par défaut est
+        normalement portée par la GPO « Default Domain Policy » : modifier la GPO
+        plutôt que l'objet domaine si elle définit ces paramètres, sinon elle les
+        rétablira à la prochaine application.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [ValidateRange(8, 128)] [int] $MinLength = 12,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $p = Get-ADDefaultDomainPasswordPolicy -Server $Server
+    $p | Format-List MinPasswordLength, ComplexityEnabled, PasswordHistoryCount, MaxPasswordAge, LockoutThreshold
+    if ($PSCmdlet.ShouldProcess($p.DistinguishedName, "Longueur minimale $MinLength, complexité exigée")) {
+        Set-ADDefaultDomainPasswordPolicy -Identity $p.DistinguishedName -Server $Server -MinPasswordLength $MinLength -ComplexityEnabled $true
+    }

@@ -1,0 +1,123 @@
+# rules/adcs/templates/RMP-PKI-005.yaml
+id: RMP-PKI-005
+schema_version: 1
+revision: 1
+status: stable
+title: "ESC9 : modèle d'authentification sans extension de sécurité"
+description: >
+  Un modèle publié d'authentification porte CT_FLAG_NO_SECURITY_EXTENSION : les
+  certificats émis ne contiennent pas le SID du demandeur (extension
+  szOID_NTDS_CA_SECURITY_EXT). Le DC retombe alors sur la correspondance faible par
+  UPN ou dNSHostName : quiconque peut modifier l'UPN d'un compte qu'il contrôle
+  (GenericWrite) puis s'inscrire obtient un certificat au nom d'un autre compte.
+  Le mode de liaison forte (StrongCertificateBindingEnforcement = 2) neutralise
+  ce scénario.
+i18n:
+  en:
+    title: "ESC9: authentication template without security extension"
+category: pki_adcs
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 3
+tiering: any
+tags: [adcs, esc9, certificate-mapping, certificate-template]
+references:
+  mitre:
+    - T1649
+  links:
+    - https://research.ifcr.dk/certipy-4-0-esc9-esc10-bloodhound-gui-new-authentication-and-request-methods-and-more-7237d88061f7
+    - https://support.microsoft.com/topic/kb5014754-certificate-based-authentication-changes-on-windows-domain-controllers-ad2c23b0-15d8-4340-a468-4d4f3b188f16
+target:
+  collection: cert_templates
+  requires: [ldap, ldap_sd, ldap_adcs]
+condition:
+  engine: expr
+  # noSecurityExtension : msPKI-Enrollment-Flag & 0x80000.
+  where: |
+    obj.published
+    && obj.noSecurityExtension
+    && obj.allowsAuthentication
+    && !obj.managerApproval
+    && obj.raSignature == 0
+    && len(obj.lowPrivEnrollers) > 0
+evidence:
+  fields:
+    - name
+    - distinguishedName
+    - publishedBy
+    - lowPrivEnrollers
+  message: >-
+    Modèle « {{ .name }} » publié par {{ join .publishedBy ", " }} : sans extension de sécurité,
+    inscription ouverte à {{ join .lowPrivEnrollers ", " }}.
+remediation:
+  summary: >
+    Retirer CT_FLAG_NO_SECURITY_EXTENSION du modèle, et passer les DC en liaison
+    forte des certificats (StrongCertificateBindingEnforcement = 2, KB5014754).
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PKI-005 - Ferme l'inscription d'un modèle de certificat aux principaux ouverts à tous.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. L'ACL du modèle est
+        sauvegardée en SDDL avant toute modification.
+          -RemoveEnrollFrom : retire les ACE Enroll / AutoEnroll / contrôle total
+                              accordées à ces principaux (ex. 'Domain Users').
+          -RequireManagerApproval : impose l'approbation d'un gestionnaire de
+                              certificats (msPKI-Enrollment-Flag |= 0x2).
+          -RemoveNoSecurityExtension : retire CT_FLAG_NO_SECURITY_EXTENSION (0x80000).
+    .EXAMPLE
+        .\RMP-PKI-005.ps1 -Template 'UserNoExt' -RemoveEnrollFrom 'Domain Users' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $Template,
+        [string[]] $RemoveEnrollFrom = @(),
+        [switch] $RequireManagerApproval,
+        [switch] $RemoveNoSecurityExtension,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $config = (Get-ADRootDSE -Server $Server).configurationNamingContext
+    $dn = "CN=$Template,CN=Certificate Templates,CN=Public Key Services,CN=Services,$config"
+    $t = Get-ADObject -Identity $dn -Server $Server -Properties 'msPKI-Enrollment-Flag'
+    if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+        New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+    }
+    $path = "RMPAD:\$dn"
+    $acl = Get-Acl -Path $path
+    $acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-PKI-005_$Template.sddl") -Encoding UTF8 -WhatIf:$false
+
+    $enroll     = [guid]'0e10c968-78fb-11d2-90d4-00c04f79dc55'
+    $autoEnroll = [guid]'a05b8cc2-17bc-4802-a710-e7c15ab866a2'
+    $changed = $false
+    foreach ($name in $RemoveEnrollFrom) {
+        $sid = (New-Object System.Security.Principal.NTAccount($name)).Translate([System.Security.Principal.SecurityIdentifier])
+        foreach ($ace in @($acl.Access)) {
+            if ($ace.AccessControlType -ne 'Allow' -or $ace.IsInherited) { continue }
+            $aceSid = $ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier])
+            if ($aceSid -ne $sid) { continue }
+            $isEnroll = ($ace.ObjectType -eq $enroll -or $ace.ObjectType -eq $autoEnroll -or $ace.ObjectType -eq [guid]::Empty) -and
+                        ($ace.ActiveDirectoryRights -band ([System.DirectoryServices.ActiveDirectoryRights]::ExtendedRight -bor [System.DirectoryServices.ActiveDirectoryRights]::GenericAll))
+            if ($isEnroll) {
+                Write-Host "ACE retirée : $name $($ace.ActiveDirectoryRights) $($ace.ObjectType)"
+                [void]$acl.RemoveAccessRuleSpecific($ace); $changed = $true
+            }
+        }
+    }
+    if ($changed -and $PSCmdlet.ShouldProcess($dn, 'Retirer les droits d''inscription')) { Set-Acl -Path $path -AclObject $acl }
+
+    $flag = [int]$t.'msPKI-Enrollment-Flag'
+    $new = $flag
+    if ($RequireManagerApproval) { $new = $new -bor 0x2 }
+    if ($RemoveNoSecurityExtension) { $new = $new -band (-bnot 0x80000) }
+    if ($new -ne $flag -and $PSCmdlet.ShouldProcess($dn, ('msPKI-Enrollment-Flag 0x{0:X} -> 0x{1:X}' -f $flag, $new))) {
+        Set-ADObject -Identity $dn -Server $Server -Replace @{ 'msPKI-Enrollment-Flag' = $new }
+    }

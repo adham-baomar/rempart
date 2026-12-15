@@ -1,0 +1,300 @@
+// internal/enrich/adcs.go
+//
+// Enrichissement AD CS : chaque modèle de certificat et chaque autorité
+// d'entreprise sont mis sous la forme attendue par les règles (collections
+// cert_templates et cert_authorities), avec :
+//   - published / publishedBy : autorités qui publient le modèle (un modèle non
+//     publié ne permet d'obtenir aucun certificat) ;
+//   - effectiveEKUs : utilisations réellement inscrites dans les certificats ;
+//   - enrollmentRights : droits effectifs de chaque principal (Enroll,
+//     AutoEnroll, contrôle total, écriture) ;
+//   - lowPrivEnrollers / lowPrivWriters : noms des principaux ouverts à tous qui
+//     peuvent s'inscrire (ESC1, ESC2, ESC3) ou modifier l'objet (ESC4, ESC5).
+package enrich
+
+import (
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/adham75/rempart/internal/model"
+	"github.com/adham75/rempart/internal/winsec"
+)
+
+// Template est un modèle de certificat enrichi (collection cert_templates).
+type Template struct {
+	Name              string `json:"name" expr:"name"`
+	DisplayName       string `json:"displayName" expr:"displayName"`
+	DistinguishedName string `json:"distinguishedName" expr:"distinguishedName"`
+	OID               string `json:"oid" expr:"oid"`
+	SchemaVersion     int    `json:"schemaVersion" expr:"schemaVersion"`
+
+	Published   bool     `json:"published" expr:"published"`
+	PublishedBy []string `json:"publishedBy" expr:"publishedBy"`
+
+	CertificateNameFlag   uint32   `json:"certificateNameFlag" expr:"certificateNameFlag"`
+	EnrollmentFlag        uint32   `json:"enrollmentFlag" expr:"enrollmentFlag"`
+	PrivateKeyFlag        uint32   `json:"privateKeyFlag" expr:"privateKeyFlag"`
+	RASignature           int      `json:"raSignature" expr:"raSignature"`
+	RAApplicationPolicies []string `json:"raApplicationPolicies" expr:"raApplicationPolicies"`
+	EffectiveEKUs         []string `json:"effectiveEKUs" expr:"effectiveEKUs"`
+	IssuancePolicies      []string `json:"issuancePolicies" expr:"issuancePolicies"`
+
+	// AnyPurpose : EKU « Any Purpose » ou aucun EKU (ESC2) : le certificat est
+	// utilisable pour tout usage, y compris comme agent d'inscription.
+	AnyPurpose bool `json:"anyPurpose" expr:"anyPurpose"`
+	// LinkedGroups : groupes liés (msDS-OIDToGroupLink) aux stratégies
+	// d'émission du modèle (ESC13) ; le porteur du certificat obtient leurs
+	// droits à l'ouverture de session.
+	LinkedGroups []string `json:"linkedGroups" expr:"linkedGroups"`
+
+	EnrolleeSuppliesSubject bool `json:"enrolleeSuppliesSubject" expr:"enrolleeSuppliesSubject"`
+	ManagerApproval         bool `json:"managerApproval" expr:"managerApproval"`
+	AllowsAuthentication    bool `json:"allowsAuthentication" expr:"allowsAuthentication"`
+	EnrollmentAgent         bool `json:"enrollmentAgent" expr:"enrollmentAgent"`
+	NoSecurityExtension     bool `json:"noSecurityExtension" expr:"noSecurityExtension"`
+
+	Owner            *Principal      `json:"owner,omitempty" expr:"owner"`
+	EnrollmentRights []TrusteeRights `json:"enrollmentRights" expr:"enrollmentRights"`
+	LowPrivEnrollers []string        `json:"lowPrivEnrollers" expr:"lowPrivEnrollers"`
+	LowPrivWriters   []string        `json:"lowPrivWriters" expr:"lowPrivWriters"`
+	// ACLRead est faux si le descripteur n'a pas été lu : les droits sont alors
+	// inconnus, pas absents.
+	ACLRead bool `json:"aclRead" expr:"aclRead"`
+}
+
+// Authority est une autorité d'entreprise enrichie (collection cert_authorities).
+type Authority struct {
+	Name              string   `json:"name" expr:"name"`
+	DistinguishedName string   `json:"distinguishedName" expr:"distinguishedName"`
+	DNSHostName       string   `json:"dnsHostName" expr:"dnsHostName"`
+	Templates         []string `json:"templates" expr:"templates"`
+
+	CertificateSubject string    `json:"certificateSubject" expr:"certificateSubject"`
+	CertificateSHA1    string    `json:"certificateSha1" expr:"certificateSha1"`
+	CertificateExpires time.Time `json:"certificateExpires" expr:"certificateExpires"`
+	CertificateExpired bool      `json:"certificateExpired" expr:"certificateExpired"`
+	// Algorithmes du certificat de l'autorité (noms Go : « RSA », « ECDSA »,
+	// « SHA256-RSA », « SHA1-RSA »…), taille de clé en bits (0 si inconnue).
+	CertificateKeyAlgorithm string `json:"certificateKeyAlgorithm" expr:"certificateKeyAlgorithm"`
+	CertificateKeyBits      int    `json:"certificateKeyBits" expr:"certificateKeyBits"`
+	CertificateSignature    string `json:"certificateSignature" expr:"certificateSignature"`
+	// InNTAuth : le certificat de l'autorité figure dans NTAuthCertificates, ce
+	// qui rend ses certificats utilisables pour l'ouverture de session.
+	InNTAuth bool `json:"inNtAuth" expr:"inNtAuth"`
+
+	Rights         []TrusteeRights `json:"rights" expr:"rights"`
+	LowPrivWriters []string        `json:"lowPrivWriters" expr:"lowPrivWriters"`
+	ACLRead        bool            `json:"aclRead" expr:"aclRead"`
+
+	// Configuration lue dans le registre de l'autorité (source rpc_registry).
+	// RegistryRead est faux si le registre n'a pas été lu entièrement : les
+	// champs suivants valent alors leur valeur nulle.
+	RegistryRead bool   `json:"registryRead" expr:"registryRead"`
+	ActivePolicy string `json:"activePolicy" expr:"activePolicy"`
+	// UserSpecifiedSAN : EDITF_ATTRIBUTESUBJECTALTNAME2 (ESC6).
+	UserSpecifiedSAN bool `json:"userSpecifiedSan" expr:"userSpecifiedSan"`
+	// AutoIssue : les requêtes sont émises sans approbation d'un gestionnaire.
+	AutoIssue bool `json:"autoIssue" expr:"autoIssue"`
+	// EnforceEncryptRequest : IF_ENFORCEENCRYPTICERTREQUEST (sinon ESC11).
+	EnforceEncryptRequest bool `json:"enforceEncryptRequest" expr:"enforceEncryptRequest"`
+	// SecurityExtensionDisabled : extension 1.3.6.1.4.1.311.25.2 désactivée (ESC16).
+	SecurityExtensionDisabled bool `json:"securityExtensionDisabled" expr:"securityExtensionDisabled"`
+	// Droits sur l'autorité (descripteur Security du registre) détenus par des
+	// principaux hors Tier 0 (ESC7), et droit d'inscription des principaux
+	// ouverts à tous.
+	LowPrivManagers  []string `json:"lowPrivManagers" expr:"lowPrivManagers"`   // ManageCA
+	LowPrivOfficers  []string `json:"lowPrivOfficers" expr:"lowPrivOfficers"`   // ManageCertificates
+	LowPrivEnrollers []string `json:"lowPrivEnrollers" expr:"lowPrivEnrollers"` // Enroll
+	// AgentRestrictions : des restrictions d'agents d'inscription sont définies.
+	AgentRestrictions bool `json:"agentRestrictions" expr:"agentRestrictions"`
+}
+
+// enrichADCS construit les modèles et autorités enrichis.
+func enrichADCS(pki *model.ADCS, d *Directory, now time.Time) ([]Template, []Authority, []string) {
+	if pki == nil || !pki.Installed {
+		return nil, nil, nil
+	}
+	var warnings []string
+
+	ntauth := map[string]bool{}
+	if pki.NTAuth != nil {
+		for _, c := range pki.NTAuth.Certificates {
+			ntauth[c.SHA1] = true
+		}
+	}
+
+	authorities := make([]Authority, 0, len(pki.EnrollmentServices))
+	for _, es := range pki.EnrollmentServices {
+		a := Authority{
+			Name: es.CAName, DistinguishedName: es.DN, DNSHostName: es.DNSHostName,
+			Templates: es.Templates, ACLRead: es.SecurityDescriptor != nil,
+		}
+		if a.Name == "" {
+			a.Name = es.Name
+		}
+		if len(es.Certificates) > 0 {
+			c := es.Certificates[0]
+			a.CertificateSubject, a.CertificateSHA1 = c.Subject, c.SHA1
+			a.CertificateExpires, a.CertificateExpired = c.NotAfter, c.Expired(now)
+			a.CertificateKeyAlgorithm, a.CertificateKeyBits = c.PublicKeyAlgorithm, c.PublicKeyBits
+			a.CertificateSignature = c.SignatureAlgorithm
+			for _, cc := range es.Certificates {
+				if ntauth[cc.SHA1] {
+					a.InNTAuth = true
+				}
+			}
+		}
+		rights, err := d.ObjectRights(es.SecurityDescriptor)
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("autorité %s : %v", a.Name, err))
+			a.ACLRead = false
+		}
+		a.Rights = rights
+		a.LowPrivWriters = lowPrivNames(rights, TrusteeRights.CanModify)
+		a.LowPrivManagers, a.LowPrivOfficers, a.LowPrivEnrollers = []string{}, []string{}, []string{}
+		if reg := es.Registry; reg != nil && reg.Error == "" {
+			if err := d.caRegistry(&a, reg); err != nil {
+				warnings = append(warnings, fmt.Sprintf("autorité %s, registre : %v", a.Name, err))
+			}
+		}
+		authorities = append(authorities, a)
+	}
+
+	// Stratégies d'émission liées à un groupe : OID -> nom du groupe.
+	oidGroups := map[string]string{}
+	for _, ip := range pki.IssuancePolicies {
+		if ip.GroupLink == "" || ip.OID == "" {
+			continue
+		}
+		name := ip.GroupLink
+		if sid, ok := d.resolveDN(ip.GroupLink); ok {
+			if p := d.bySID[sid]; p != nil {
+				name = p.Name
+			}
+		}
+		oidGroups[ip.OID] = name
+	}
+
+	templates := make([]Template, 0, len(pki.Templates))
+	for _, t := range pki.Templates {
+		et := Template{
+			Name: t.Name, DisplayName: t.DisplayName, DistinguishedName: t.DN, OID: t.OID,
+			SchemaVersion: t.SchemaVersion, CertificateNameFlag: t.CertificateNameFlag,
+			EnrollmentFlag: t.EnrollmentFlag, PrivateKeyFlag: t.PrivateKeyFlag, RASignature: t.RASignature,
+			RAApplicationPolicies: nonNil(t.RAApplicationPolicies), EffectiveEKUs: nonNil(t.EffectiveEKUs()),
+			IssuancePolicies:        nonNil(t.IssuancePolicies),
+			EnrolleeSuppliesSubject: t.EnrolleeSuppliesSubject(), ManagerApproval: t.RequiresManagerApproval(),
+			AllowsAuthentication: t.AllowsAuthentication(), EnrollmentAgent: t.IsEnrollmentAgent(),
+			NoSecurityExtension: t.NoSecurityExtension(), ACLRead: t.SecurityDescriptor != nil,
+			PublishedBy: []string{}, LinkedGroups: []string{},
+		}
+		ekus := t.EffectiveEKUs()
+		et.AnyPurpose = len(ekus) == 0 || slices.Contains(ekus, model.EKUAnyPurpose)
+		for _, oid := range t.IssuancePolicies {
+			if g, ok := oidGroups[oid]; ok && !slices.Contains(et.LinkedGroups, g) {
+				et.LinkedGroups = append(et.LinkedGroups, g)
+			}
+		}
+		for _, a := range authorities {
+			if slices.ContainsFunc(a.Templates, func(s string) bool { return strings.EqualFold(s, t.Name) }) {
+				et.PublishedBy = append(et.PublishedBy, a.Name)
+			}
+		}
+		et.Published = len(et.PublishedBy) > 0
+
+		rights, err := d.ObjectRights(t.SecurityDescriptor)
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("modèle %s : %v", t.Name, err))
+			et.ACLRead = false
+		}
+		if rights == nil {
+			rights = []TrusteeRights{}
+		}
+		et.EnrollmentRights = rights
+		for _, r := range rights {
+			if r.IsOwner {
+				et.Owner = r.Principal
+			}
+		}
+		et.LowPrivEnrollers = lowPrivNames(rights, func(r TrusteeRights) bool {
+			return r.Enroll || r.AutoEnroll || r.FullControl
+		})
+		et.LowPrivWriters = lowPrivNames(rights, TrusteeRights.CanModify)
+		templates = append(templates, et)
+	}
+	return templates, authorities, warnings
+}
+
+// lowPrivNames renvoie les noms des principaux ouverts à tous qui vérifient keep.
+func lowPrivNames(rights []TrusteeRights, keep func(TrusteeRights) bool) []string {
+	out := []string{}
+	for _, r := range rights {
+		if r.Principal.LowPrivileged && keep(r) {
+			out = append(out, r.Principal.Name)
+		}
+	}
+	return out
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+// caRegistry renseigne les champs issus du registre de l'autorité.
+func (d *Directory) caRegistry(a *Authority, reg *model.CARegistry) error {
+	a.ActivePolicy = reg.ActivePolicy
+	a.UserSpecifiedSAN = reg.EditFlags&model.EditfAttributeSubjectAltName2 != 0
+	a.AutoIssue = reg.RequestDisposition&model.RequestDispositionPending == 0
+	a.EnforceEncryptRequest = reg.InterfaceFlags&model.InterfaceFlagEnforceEncryptICertRequest != 0
+	for _, oid := range reg.DisableExtensionList {
+		if oid == model.OIDNTDSCASecurityExt {
+			a.SecurityExtensionDisabled = true
+		}
+	}
+	a.AgentRestrictions = len(reg.EnrollmentAgentRights) > 0
+
+	desc, err := winsec.ParseSecurityDescriptor(reg.Security)
+	if err != nil {
+		return fmt.Errorf("descripteur Security illisible : %w", err)
+	}
+	a.RegistryRead = true
+	if desc.DACL == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, ace := range desc.DACL.ACEs {
+		if !ace.Type.IsAllow() || ace.Type.IsCallback() || isPlaceholder(ace.SID) || seen[ace.SID.String()] {
+			continue
+		}
+		seen[ace.SID.String()] = true
+		p := d.Lookup(ace.SID)
+		if p.Privileged || forestTier0(ace.SID) {
+			continue
+		}
+		tok := d.Token(ace.SID)
+		holds := func(s winsec.SID) bool { return tok[s.String()] }
+		has := func(m uint32) bool {
+			ok, _ := desc.DACL.EvaluateTypes(winsec.AccessMask(m), []winsec.GUID{{}}, holds)
+			return ok
+		}
+		if has(model.CAManageCA) {
+			a.LowPrivManagers = append(a.LowPrivManagers, p.Name)
+		}
+		if has(model.CAManageCertificates) {
+			a.LowPrivOfficers = append(a.LowPrivOfficers, p.Name)
+		}
+		if p.LowPrivileged && has(model.CAEnroll) {
+			a.LowPrivEnrollers = append(a.LowPrivEnrollers, p.Name)
+		}
+	}
+	sort.Strings(a.LowPrivManagers)
+	sort.Strings(a.LowPrivOfficers)
+	sort.Strings(a.LowPrivEnrollers)
+	return nil
+}

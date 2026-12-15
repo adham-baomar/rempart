@@ -1,0 +1,407 @@
+// internal/rules/batch_test.go
+//
+// Tests des règles intégrées du lot n°1 : pour chaque règle, un jeu d'objets
+// contient des cas positifs (noms « hit… ») et des cas négatifs proches (noms
+// « ok… »). La règle doit relever exactement les cas positifs, produire un
+// message de preuve sans erreur, et être conforme si l'on retire ces cas.
+package rules
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/adham75/rempart/internal/enrich"
+	"github.com/adham75/rempart/internal/model"
+)
+
+// acct construit un compte actif ordinaire ; les options le modifient.
+func acct(name string, opts ...func(*enrich.Account)) enrich.Account {
+	a := enrich.Account{
+		Kind: enrich.AccountUser, SAMAccountName: name, DistinguishedName: "CN=" + name + ",DC=corp,DC=local",
+		RID: 1200, Enabled: true, PrimaryGroupID: 513, PasswordAgeDays: 30, LastLogonDays: 1, CreatedDays: 400,
+		ServicePrincipalNames: []string{}, PrivilegedVia: []string{}, MemberOf: []string{"Domain Users"},
+		DelegatesTo: []string{}, RBCDPrincipals: []string{},
+	}
+	for _, o := range opts {
+		o(&a)
+	}
+	return a
+}
+
+func priv(a *enrich.Account) {
+	a.Privileged, a.PrivilegedVia, a.AdminCount = true, []string{"Domain Admins"}, true
+}
+func disabled(a *enrich.Account) { a.Enabled = false }
+func computer(a *enrich.Account) { a.Kind, a.PrimaryGroupID = enrich.AccountComputer, 515 }
+func dc(a *enrich.Account)       { computer(a); a.DomainController, a.PrimaryGroupID = true, 516; priv(a) }
+func withSPN(a *enrich.Account)  { a.ServicePrincipalNames = []string{"MSSQLSvc/sql01.corp.local:1433"} }
+func aesOnly(a *enrich.Account)  { a.RC4Allowed = false }
+func rc4(a *enrich.Account)      { a.RC4Allowed = true }
+func pwdAge(d int) func(*enrich.Account) {
+	return func(a *enrich.Account) { a.PasswordAgeDays = d }
+}
+
+func users(as ...enrich.Account) []enrich.User {
+	out := make([]enrich.User, len(as))
+	for i, a := range as {
+		out[i] = enrich.User{Account: a, IsManagedServiceAccount: a.Kind == enrich.AccountMSA}
+	}
+	return out
+}
+
+func msa(a enrich.Account) enrich.Account {
+	a.Kind, a.PrimaryGroupID = enrich.AccountMSA, 515
+	return a
+}
+
+// tpl construit un modèle publié, d'authentification client, ouvert à Domain Users.
+func tpl(name string, opts ...func(*enrich.Template)) enrich.Template {
+	t := enrich.Template{
+		Name: name, DistinguishedName: "CN=" + name, SchemaVersion: 2, Published: true, PublishedBy: []string{"CORP-CA"},
+		EffectiveEKUs: []string{model.EKUClientAuth}, AllowsAuthentication: true,
+		LowPrivEnrollers: []string{"Domain Users"}, LowPrivWriters: []string{}, LinkedGroups: []string{},
+		EnrollmentRights: []enrich.TrusteeRights{}, ACLRead: true,
+	}
+	for _, o := range opts {
+		o(&t)
+	}
+	return t
+}
+
+func domain(opts ...func(*enrich.Domain)) enrich.Domain {
+	d := enrich.Domain{
+		Name: "corp.local", DomainFunctionalLevel: 7, FunctionalLevelLabel: "Windows Server 2016",
+		MinPasswordLength: 14, Complexity: true, PasswordHistory: 24, MaxPasswordAgeDays: 0, LockoutThreshold: 20,
+	}
+	for _, o := range opts {
+		o(&d)
+	}
+	return d
+}
+
+type batchCase struct {
+	id   string
+	er   enrich.Result
+	want []string // objets attendus, triés
+	msg  string   // fragment attendu dans le message du premier objet
+}
+
+func batchCases() []batchCase {
+	// Comptes partagés par plusieurs règles de la collection accounts.
+	accounts := func(as ...enrich.Account) enrich.Result {
+		return enrich.Result{Accounts: as}
+	}
+	// Chemins de contrôle : par défaut, contrôle direct (GenericAll) d'un
+	// groupe Tier 0 par un groupe non privilégié.
+	// Autorité saine dont le registre a été lu.
+	ca := func(name string, f func(*enrich.Authority)) enrich.Authority {
+		a := enrich.Authority{
+			Name: name, DNSHostName: strings.ToLower(name) + ".corp.local", RegistryRead: true,
+			ActivePolicy: "CertificateAuthority_MicrosoftDefault.Policy", AutoIssue: true, EnforceEncryptRequest: true,
+			LowPrivEnrollers: []string{"Authenticated Users"}, LowPrivManagers: []string{}, LowPrivOfficers: []string{},
+		}
+		f(&a)
+		return a
+	}
+	paths := func(ps ...enrich.ControlPath) enrich.Result {
+		return enrich.Result{ControlPaths: ps}
+	}
+	path := func(name string, f func(*enrich.ControlPath)) enrich.ControlPath {
+		p := enrich.ControlPath{
+			Name: name, SourceKind: "group", Enabled: true,
+			Target: "Domain Admins", TargetKind: "group",
+			TargetDN:    "CN=Domain Admins,CN=Users,DC=corp,DC=local",
+			FirstTarget: "Domain Admins", FirstTargetDN: "CN=Domain Admins,CN=Users,DC=corp,DC=local",
+			Length: 1, Direct: true, LastRights: []string{"GenericAll"},
+			Steps:      []string{name + " : GenericAll sur Domain Admins"},
+			Rights:     []string{"GenericAll"},
+			Privileged: true,
+		}
+		f(&p)
+		return p
+	}
+	return []batchCase{
+		{"RMP-PRIV-001", enrich.Result{Users: users(
+			acct("hit_adm", priv, func(a *enrich.Account) { a.PasswordNeverExpires = true }),
+			acct("ok_user", func(a *enrich.Account) { a.PasswordNeverExpires = true }),
+			acct("ok_adm", priv),
+			acct("ok_off", priv, disabled, func(a *enrich.Account) { a.PasswordNeverExpires = true }),
+			msa(acct("ok_gmsa$", priv, func(a *enrich.Account) { a.PasswordNeverExpires = true })),
+		)}, []string{"hit_adm"}, "sans expiration"},
+
+		{"RMP-PRIV-002", enrich.Result{Users: users(
+			acct("hit_old", priv, pwdAge(1200)),
+			acct("ok_recent", priv, pwdAge(1000)),
+			acct("ok_unpriv", pwdAge(4000)),
+			acct("ok_unset", priv, pwdAge(-1)),
+			acct("krbtgt", priv, pwdAge(4000), func(a *enrich.Account) { a.RID = 502 }),
+		)}, []string{"hit_old"}, "1200 jours"},
+
+		{"RMP-PRIV-003", enrich.Result{Users: users(
+			acct("krbtgt", disabled, pwdAge(800), func(a *enrich.Account) { a.RID = 502 }),
+			acct("ok_old_user", pwdAge(800)),
+		)}, []string{"krbtgt"}, "800 jours"},
+
+		{"RMP-PRIV-004", enrich.Result{Users: users(
+			acct("hit_dormant", priv, func(a *enrich.Account) { a.LastLogonDays = 200 }),
+			acct("hit_never", priv, func(a *enrich.Account) { a.LastLogonDays, a.CreatedDays = -1, 365 }),
+			acct("ok_new", priv, func(a *enrich.Account) { a.LastLogonDays, a.CreatedDays = -1, 10 }),
+			acct("ok_active", priv),
+			acct("ok_off", priv, disabled, func(a *enrich.Account) { a.LastLogonDays = 900 }),
+		)}, []string{"hit_dormant", "hit_never"}, "il y a 200 jours"},
+
+		{"RMP-PRIV-005", enrich.Result{Users: users(
+			acct("hit_pg512", func(a *enrich.Account) { a.PrimaryGroupID = 512 }),
+			acct("ok_guest", func(a *enrich.Account) { a.PrimaryGroupID = 514 }),
+			acct("ok_user"),
+			msa(acct("ok_gmsa$")),
+		)}, []string{"hit_pg512"}, "primaryGroupID = 512"},
+
+		{"RMP-PRIV-006", enrich.Result{Groups: []enrich.Group{
+			{SAMAccountName: "DnsAdmins", Members: []string{"jdoe"}},
+			{SAMAccountName: "DnsUpdateProxy", Members: []string{"dhcp$"}},
+		}}, []string{"DnsAdmins"}, "1 membre(s) (jdoe)"},
+
+		{"RMP-PRIV-007", enrich.Result{Users: users(
+			acct("hit_orphan", func(a *enrich.Account) { a.AdminCount = true }),
+			acct("ok_adm", priv),
+			acct("ok_plain"),
+		)}, []string{"hit_orphan"}, "adminCount = 1"},
+
+		{"RMP-KRB-002", accounts(
+			acct("hit_adm", priv, func(a *enrich.Account) { a.PreauthNotRequired = true }),
+			acct("ok_user", func(a *enrich.Account) { a.PreauthNotRequired = true }),
+			acct("ok_adm", priv),
+		), []string{"hit_adm"}, "pré-authentification désactivée"},
+
+		{"RMP-KRB-003", accounts(
+			acct("hit_user", func(a *enrich.Account) { a.PreauthNotRequired = true }),
+			acct("ok_adm", priv, func(a *enrich.Account) { a.PreauthNotRequired = true }),
+			acct("ok_off", disabled, func(a *enrich.Account) { a.PreauthNotRequired = true }),
+		), []string{"hit_user"}, "(user)"},
+
+		{"RMP-KRB-004", accounts(
+			acct("HIT-SRV$", computer, func(a *enrich.Account) { a.UnconstrainedDelegation = true }),
+			acct("DC01$", dc, func(a *enrich.Account) { a.UnconstrainedDelegation = true }),
+			acct("ok_srv$", computer),
+		), []string{"HIT-SRV$"}, "délégation non contrainte"},
+
+		{"RMP-KRB-005", accounts(
+			acct("hit_desonly", func(a *enrich.Account) { a.DESOnly = true }),
+			acct("hit_desenc", func(a *enrich.Account) { a.DESAllowed = true }),
+			acct("ok_aes", aesOnly),
+		), []string{"hit_desenc", "hit_desonly"}, "DES déclaré"},
+
+		{"RMP-KRB-006", accounts(
+			acct("hit_svc", func(a *enrich.Account) {
+				a.DelegatesToDC, a.ProtocolTransition = true, true
+				a.DelegatesTo = []string{"ldap/dc01.corp.local"}
+			}),
+			acct("ok_svc", func(a *enrich.Account) { a.DelegatesTo = []string{"HTTP/web01.corp.local"} }),
+			acct("DC02$", dc, func(a *enrich.Account) { a.DelegatesToDC = true }),
+		), []string{"hit_svc"}, "avec transition de protocole"},
+
+		{"RMP-KRB-007", enrich.Result{Users: users(
+			acct("hit_svc", withSPN, rc4),
+			acct("ok_aes", withSPN, aesOnly),
+			acct("ok_nospn", rc4),
+			msa(acct("ok_gmsa$", withSPN, rc4)),
+		)}, []string{"hit_svc"}, "RC4 accepté"},
+
+		{"RMP-PKI-002", enrich.Result{Templates: []enrich.Template{
+			tpl("HitAny", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{model.EKUAnyPurpose} }),
+			tpl("HitNoEKU", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{} }),
+			tpl("OkApproval", func(t *enrich.Template) { t.AnyPurpose, t.ManagerApproval = true, true }),
+			tpl("OkAdmins", func(t *enrich.Template) { t.AnyPurpose, t.LowPrivEnrollers = true, []string{} }),
+			tpl("OkClient"),
+		}}, []string{"HitAny", "HitNoEKU"}, "inscription ouverte à Domain Users"},
+
+		{"RMP-PKI-003", enrich.Result{Templates: []enrich.Template{
+			tpl("HitAgent", func(t *enrich.Template) { t.EnrollmentAgent = true }),
+			tpl("OkAgentSigned", func(t *enrich.Template) { t.EnrollmentAgent, t.RASignature = true, 1 }),
+			tpl("OkAgentUnpublished", func(t *enrich.Template) { t.EnrollmentAgent, t.Published = true, false }),
+		}}, []string{"HitAgent"}, "agent d'inscription"},
+
+		{"RMP-PKI-004", enrich.Result{Templates: []enrich.Template{
+			tpl("HitWritable", func(t *enrich.Template) { t.LowPrivWriters, t.Published = []string{"Authenticated Users"}, false }),
+			tpl("OkLocked"),
+		}}, []string{"HitWritable"}, "(non publié) : modifiable par Authenticated Users"},
+
+		{"RMP-PKI-005", enrich.Result{Templates: []enrich.Template{
+			tpl("HitNoExt", func(t *enrich.Template) { t.NoSecurityExtension = true }),
+			tpl("OkNoExtServer", func(t *enrich.Template) { t.NoSecurityExtension, t.AllowsAuthentication = true, false }),
+			tpl("OkExt"),
+		}}, []string{"HitNoExt"}, "sans extension de sécurité"},
+
+		{"RMP-PKI-006", enrich.Result{Templates: []enrich.Template{
+			tpl("HitLinked", func(t *enrich.Template) { t.LinkedGroups = []string{"Tier0-Admins"} }),
+			tpl("OkLinkedApproval", func(t *enrich.Template) { t.LinkedGroups, t.ManagerApproval = []string{"Tier0-Admins"}, true }),
+			tpl("OkPlain"),
+		}}, []string{"HitLinked"}, "donne les droits de Tier0-Admins"},
+
+		{"RMP-PKI-007", enrich.Result{Authorities: []enrich.Authority{
+			{Name: "HIT-CA", DNSHostName: "ca1.corp.local", LowPrivWriters: []string{"Domain Users"}},
+			{Name: "OK-CA", DNSHostName: "ca2.corp.local", LowPrivWriters: []string{}},
+		}}, []string{"HIT-CA"}, "modifiable par Domain Users"},
+
+		{"RMP-PKI-009", enrich.Result{Authorities: []enrich.Authority{
+			ca("HIT-CA", func(a *enrich.Authority) { a.UserSpecifiedSAN = true }),
+			ca("OK-PENDING", func(a *enrich.Authority) { a.UserSpecifiedSAN, a.AutoIssue = true, false }),
+			ca("OK-CLOSED", func(a *enrich.Authority) { a.UserSpecifiedSAN, a.LowPrivEnrollers = true, []string{} }),
+			ca("OK-UNREAD", func(a *enrich.Authority) { a.UserSpecifiedSAN, a.RegistryRead = true, false }),
+			ca("OK-CA", func(*enrich.Authority) {}),
+		}}, []string{"HIT-CA"}, "EDITF_ATTRIBUTESUBJECTALTNAME2 actif (CertificateAuthority_MicrosoftDefault.Policy), inscription ouverte à Authenticated Users"},
+		{"RMP-PKI-010", enrich.Result{Authorities: []enrich.Authority{
+			ca("HIT-MANAGER", func(a *enrich.Authority) { a.LowPrivManagers = []string{"PKI Ops"} }),
+			ca("HIT-OFFICER", func(a *enrich.Authority) { a.LowPrivOfficers = []string{"Helpdesk"} }),
+			ca("OK-CA", func(*enrich.Authority) {}),
+		}}, []string{"HIT-MANAGER", "HIT-OFFICER"}, "ManageCA pour [PKI Ops], ManageCertificates pour []"},
+		{"RMP-PKI-011", enrich.Result{Authorities: []enrich.Authority{
+			ca("HIT-CA", func(a *enrich.Authority) { a.EnforceEncryptRequest = false }),
+			ca("OK-CA", func(*enrich.Authority) {}),
+			ca("OK-UNREAD", func(a *enrich.Authority) { a.EnforceEncryptRequest, a.RegistryRead = false, false }),
+		}}, []string{"HIT-CA"}, "IF_ENFORCEENCRYPTICERTREQUEST absent"},
+		{"RMP-PKI-012", enrich.Result{Authorities: []enrich.Authority{
+			ca("HIT-CA", func(a *enrich.Authority) { a.SecurityExtensionDisabled = true }),
+			ca("OK-PENDING", func(a *enrich.Authority) { a.SecurityExtensionDisabled, a.AutoIssue = true, false }),
+			ca("OK-CA", func(*enrich.Authority) {}),
+		}}, []string{"HIT-CA"}, "extension 1.3.6.1.4.1.311.25.2 désactivée"},
+
+		{"RMP-PKI-008", enrich.Result{Authorities: []enrich.Authority{
+			{Name: "HIT-SHA1", CertificateSHA1: "AA", CertificateKeyAlgorithm: "RSA", CertificateKeyBits: 4096, CertificateSignature: "SHA1-RSA"},
+			{Name: "HIT-1024", CertificateSHA1: "BB", CertificateKeyAlgorithm: "RSA", CertificateKeyBits: 1024, CertificateSignature: "SHA256-RSA"},
+			{Name: "HIT-EXPIRED", CertificateSHA1: "CC", CertificateKeyAlgorithm: "RSA", CertificateKeyBits: 2048, CertificateSignature: "SHA256-RSA", CertificateExpired: true},
+			{Name: "OK-ECDSA", CertificateSHA1: "DD", CertificateKeyAlgorithm: "ECDSA", CertificateKeyBits: 256, CertificateSignature: "ECDSA-SHA256"},
+			{Name: "OK-RSA", CertificateSHA1: "EE", CertificateKeyAlgorithm: "RSA", CertificateKeyBits: 2048, CertificateSignature: "SHA256-RSA"},
+			{Name: "OK-NOCERT"},
+		}}, []string{"HIT-1024", "HIT-EXPIRED", "HIT-SHA1"}, "1024 bits"},
+
+		{"RMP-ACL-001", accounts(
+			acct("DC01$", dc, func(a *enrich.Account) { a.HasRBCD, a.RBCDPrincipals = true, []string{"EVIL$"} }),
+			acct("hit_adm", priv, func(a *enrich.Account) { a.HasRBCD, a.RBCDPrincipals = true, []string{"WEB01$"} }),
+			acct("ok_srv$", computer, func(a *enrich.Account) { a.HasRBCD, a.RBCDPrincipals = true, []string{"APP01$"} }),
+		), []string{"DC01$", "hit_adm"}, "(contrôleur de domaine) : RBCD accordée à EVIL$"},
+
+		{"RMP-ACL-002", enrich.Result{Users: users(
+			acct("hit_adm", priv, func(a *enrich.Account) { a.KeyCredentials = 2 }),
+			acct("ok_user", func(a *enrich.Account) { a.KeyCredentials = 1 }),
+			acct("ok_adm", priv),
+		)}, []string{"hit_adm"}, "2 identifiant(s) de clé"},
+
+		{"RMP-ACL-003", paths(
+			path("hit_helpdesk", func(p *enrich.ControlPath) {}),
+			path("ok_dcsync", func(p *enrich.ControlPath) { p.DCSync = true }),
+			path("ok_indirect", func(p *enrich.ControlPath) { p.Direct, p.Length = false, 2 }),
+			path("ok_open", func(p *enrich.ControlPath) { p.OpenToAll = true }),
+		), []string{"hit_helpdesk"}, "hit_helpdesk (group) atteint Domain Admins"},
+		{"RMP-ACL-004", paths(
+			path("hit_sync", func(p *enrich.ControlPath) { p.DCSync = true; p.Target = "corp.local" }),
+			path("ok_direct", func(p *enrich.ControlPath) {}),
+			path("ok_open", func(p *enrich.ControlPath) { p.DCSync, p.OpenToAll = true, true }),
+		), []string{"hit_sync"}, "atteint corp.local"},
+		{"RMP-ACL-005", paths(
+			path("hit_chain", func(p *enrich.ControlPath) {
+				p.Direct, p.Length = false, 2
+				p.Steps = []string{"hit_chain : GenericAll sur svc", "svc : WriteDacl sur Domain Admins"}
+			}),
+			path("ok_direct", func(p *enrich.ControlPath) {}),
+			path("ok_open", func(p *enrich.ControlPath) { p.Direct, p.Length, p.OpenToAll = false, 3, true }),
+		), []string{"hit_chain"}, "GenericAll sur svc ; svc : WriteDacl"},
+		{"RMP-ACL-006", paths(
+			path("hit_everyone", func(p *enrich.ControlPath) { p.OpenToAll = true }),
+			path("ok_direct", func(p *enrich.ControlPath) {}),
+		), []string{"hit_everyone"}, "hit_everyone (group)"},
+
+		{"RMP-PROTO-001", enrich.Result{Domains: []enrich.Domain{domain(func(d *enrich.Domain) { d.MachineAccountQuota = 10 })}},
+			[]string{"corp.local"}, "= 10"},
+		{"RMP-PROTO-002", enrich.Result{Domains: []enrich.Domain{domain(func(d *enrich.Domain) { d.MinPasswordLength = 7 })}},
+			[]string{"corp.local"}, "longueur minimale 7, complexité exigée"},
+		{"RMP-PROTO-003", enrich.Result{Domains: []enrich.Domain{domain(func(d *enrich.Domain) { d.ReversibleEncryption = true })}},
+			[]string{"corp.local"}, "réversible"},
+		{"RMP-PROTO-004", enrich.Result{Domains: []enrich.Domain{domain(func(d *enrich.Domain) { d.LockoutThreshold = 0 })}},
+			[]string{"corp.local"}, "seuil 0"},
+		{"RMP-PROTO-005", enrich.Result{Domains: []enrich.Domain{domain(func(d *enrich.Domain) {
+			d.DomainFunctionalLevel, d.FunctionalLevelLabel = 6, "Windows Server 2012 R2"
+		})}}, []string{"corp.local"}, "Windows Server 2012 R2 (6)"},
+
+		{"RMP-PROTO-006", enrich.Result{Groups: []enrich.Group{
+			{SAMAccountName: "Accès compatible pré-Windows 2000", SID: "S-1-5-32-554",
+				WellKnownMemberSIDs: []string{"S-1-5-11", "S-1-5-7"}, WellKnownMembers: []string{"ANONYMOUS LOGON", "Authenticated Users"}},
+			{SAMAccountName: "Utilisateurs", SID: "S-1-5-32-545", WellKnownMemberSIDs: []string{"S-1-5-7"}},
+		}}, []string{"Accès compatible pré-Windows 2000"}, "ANONYMOUS LOGON"},
+	}
+}
+
+func TestBatchRules(t *testing.T) {
+	rs, err := Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry}}}
+	for _, tc := range batchCases() {
+		t.Run(tc.id, func(t *testing.T) {
+			c, err := Compile(byID(t, rs, tc.id))
+			if err != nil {
+				t.Fatal(err)
+			}
+			er := tc.er
+			f := c.Evaluate(snap, &er)
+			if f.Status != StatusFail {
+				t.Fatalf("statut %s (%s), échec attendu", f.Status, f.Reason)
+			}
+			var got []string
+			for _, m := range f.Matches {
+				got = append(got, m.Object)
+				if m.Message == "" || strings.Contains(m.Message, "<no value>") {
+					t.Errorf("%s : message vide ou incomplet : %q", m.Object, m.Message)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("objets relevés %v, attendus %v", got, tc.want)
+			}
+			if !strings.Contains(f.Matches[0].Message, tc.msg) {
+				t.Errorf("message %q sans %q", f.Matches[0].Message, tc.msg)
+			}
+
+			// Sans les cas positifs, la règle doit être conforme.
+			pass := removeHits(tc.er, tc.want)
+			if f := c.Evaluate(snap, &pass); f.Status != StatusPass {
+				t.Errorf("sans les cas positifs : %s %v", f.Status, f.Matches)
+			}
+		})
+	}
+}
+
+// removeHits retire des collections les objets dont le nom figure dans hits.
+func removeHits(er enrich.Result, hits []string) enrich.Result {
+	in := func(n string) bool { return slices.Contains(hits, n) }
+	er.Users = slices.DeleteFunc(slices.Clone(er.Users), func(u enrich.User) bool { return in(u.SAMAccountName) })
+	er.Accounts = slices.DeleteFunc(slices.Clone(er.Accounts), func(a enrich.Account) bool { return in(a.SAMAccountName) })
+	er.Groups = slices.DeleteFunc(slices.Clone(er.Groups), func(g enrich.Group) bool { return in(g.SAMAccountName) })
+	er.Templates = slices.DeleteFunc(slices.Clone(er.Templates), func(t enrich.Template) bool { return in(t.Name) })
+	er.Authorities = slices.DeleteFunc(slices.Clone(er.Authorities), func(a enrich.Authority) bool { return in(a.Name) })
+	er.Domains = slices.DeleteFunc(slices.Clone(er.Domains), func(d enrich.Domain) bool { return in(d.Name) })
+	er.ControlPaths = slices.DeleteFunc(slices.Clone(er.ControlPaths), func(p enrich.ControlPath) bool { return in(p.Name) })
+	return er
+}
+
+// Chaque règle intégrée doit avoir son cas de test.
+func TestBatchCoverage(t *testing.T) {
+	rs, err := Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tested := map[string]bool{"RMP-KRB-001": true, "RMP-PKI-001": true} // rules_test.go
+	for _, tc := range batchCases() {
+		tested[tc.id] = true
+	}
+	for _, r := range rs {
+		if !tested[r.ID] {
+			t.Errorf("%s n'a pas de cas de test", r.ID)
+		}
+	}
+	if len(rs) != 38 {
+		t.Errorf("%d règles intégrées, 38 attendues", len(rs))
+	}
+}

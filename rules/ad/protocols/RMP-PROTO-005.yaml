@@ -1,0 +1,64 @@
+# rules/ad/protocols/RMP-PROTO-005.yaml
+id: RMP-PROTO-005
+schema_version: 1
+revision: 1
+status: stable
+title: Niveau fonctionnel du domaine inférieur à Windows Server 2016
+description: >
+  Le niveau fonctionnel du domaine est antérieur à Windows Server 2016. Des
+  protections ne sont alors pas disponibles ou pas complètes : rotation
+  automatique des secrets NTLM des comptes « carte à puce obligatoire »,
+  restrictions de Protected Users et des silos d'authentification (2012 R2),
+  ainsi que l'élimination des derniers DC anciens.
+i18n:
+  en:
+    title: Domain functional level below Windows Server 2016
+category: protocols_gpo
+severity: low
+anssi_level: 3
+weight: 2
+saturation: 1
+tiering: any
+tags: [functional-level]
+references:
+  links:
+    - https://learn.microsoft.com/windows-server/identity/ad-ds/active-directory-functional-levels
+target:
+  collection: domains
+  requires: [ldap]
+condition:
+  engine: expr
+  # msDS-Behavior-Version : 7 = Windows Server 2016 (aussi pour 2019 et 2022).
+  where: |
+    obj.domainFunctionalLevel < 7
+evidence:
+  fields:
+    - name
+    - domainFunctionalLevel
+    - functionalLevelLabel
+  message: >-
+    {{ .name }} : niveau fonctionnel {{ .functionalLevelLabel }} ({{ .domainFunctionalLevel }}).
+remediation:
+  summary: >
+    Remplacer les contrôleurs de domaine antérieurs à 2016, puis élever le niveau
+    fonctionnel du domaine et de la forêt. L'opération est irréversible : la
+    préparer (inventaire des DC, sauvegarde) et la valider.
+  effort: 4
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PROTO-005 - Inventaire préalable à l'élévation du niveau fonctionnel.
+    .DESCRIPTION
+        Lecture seule : l'élévation (Set-ADDomainMode) est irréversible et doit
+        être faite à la main une fois tous les DC en 2016 ou plus.
+    #>
+    [CmdletBinding()]
+    param()
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $d = Get-ADDomain
+    "Domaine : $($d.DNSRoot), niveau $($d.DomainMode) ; forêt : $((Get-ADForest).ForestMode)"
+    Get-ADDomainController -Filter * | Sort-Object OperatingSystem |
+        Format-Table HostName, OperatingSystem, OperatingSystemVersion, IsReadOnly -AutoSize

@@ -1,0 +1,67 @@
+# rules/ad/protocols/RMP-PROTO-003.yaml
+id: RMP-PROTO-003
+schema_version: 1
+revision: 1
+status: stable
+title: Stockage des mots de passe avec chiffrement réversible
+description: >
+  La politique de mots de passe du domaine active le stockage réversible
+  (DOMAIN_PASSWORD_STORE_CLEARTEXT). Chaque mot de passe changé est conservé dans
+  l'annuaire sous une forme déchiffrable : quiconque lit la base (DCSync,
+  sauvegarde de DC) obtient les mots de passe en clair, réutilisables ailleurs.
+i18n:
+  en:
+    title: Passwords stored with reversible encryption
+category: protocols_gpo
+severity: high
+anssi_level: 1
+weight: 6
+saturation: 1
+tiering: any
+tags: [password-policy, reversible-encryption]
+references:
+  mitre:
+    - T1003.006
+target:
+  collection: domains
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.reversibleEncryption
+evidence:
+  fields:
+    - name
+  message: >-
+    {{ .name }} : chiffrement réversible des mots de passe activé dans la politique par défaut.
+remediation:
+  summary: >
+    Désactiver le chiffrement réversible dans la Default Domain Policy, puis faire
+    changer le mot de passe des comptes concernés : les valeurs déjà stockées ne
+    disparaissent qu'au changement suivant.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PROTO-003 - Désactive le chiffrement réversible des mots de passe.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Modifier aussi la GPO
+        « Default Domain Policy » si elle définit ce paramètre.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $p = Get-ADDefaultDomainPasswordPolicy -Server $Server
+    if (-not $p.ReversibleEncryptionEnabled) { Write-Host 'Déjà désactivé.'; return }
+    if ($PSCmdlet.ShouldProcess($p.DistinguishedName, 'Désactiver le chiffrement réversible')) {
+        Set-ADDefaultDomainPasswordPolicy -Identity $p.DistinguishedName -Server $Server -ReversibleEncryptionEnabled $false
+    }
+    # Comptes ayant le drapeau individuel ENCRYPTED_TEXT_PWD_ALLOWED (0x80) :
+    Get-ADUser -Server $Server -LDAPFilter '(userAccountControl:1.2.840.113556.1.4.803:=128)' | Select-Object SamAccountName

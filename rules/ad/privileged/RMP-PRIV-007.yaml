@@ -1,0 +1,83 @@
+# rules/ad/privileged/RMP-PRIV-007.yaml
+id: RMP-PRIV-007
+schema_version: 1
+revision: 1
+status: stable
+title: Comptes marqués adminCount sans appartenance privilégiée
+description: >
+  L'attribut adminCount = 1 reste positionné sur un utilisateur actif qui n'est
+  plus membre d'aucun groupe privilégié. SDProp a désactivé l'héritage des ACL
+  sur ce compte quand il était protégé et ne le rétablit pas : le compte garde des
+  permissions figées, hors des délégations de son unité d'organisation, et signale
+  souvent un ancien administrateur dont le compte n'a pas été revu.
+i18n:
+  en:
+    title: Accounts with adminCount set but no privileged membership
+category: privileged_accounts
+severity: low
+anssi_level: 3
+weight: 2
+saturation: 10
+tiering: any
+tags: [admincount, sdprop, hygiene]
+references:
+  anssi:
+    - id: vuln1_permissions_adminsdholder
+      relation: related
+  links:
+    - https://learn.microsoft.com/windows-server/identity/ad-ds/plan/security-best-practices/appendix-c--protected-accounts-and-groups-in-active-directory
+target:
+  collection: users
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.enabled && obj.adminCount && !obj.privileged && obj.rid != 502
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - memberOf
+  message: >-
+    {{ .sAMAccountName }} : adminCount = 1 sans groupe privilégié (membre de : {{ join .memberOf ", " }}).
+remediation:
+  summary: >
+    Vérifier que l'ancien statut privilégié a pris fin, puis remettre adminCount à
+    zéro et réactiver l'héritage des permissions sur le compte.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-007 - Efface adminCount et réactive l'héritage des ACL.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. L'ACL actuelle est sauvegardée
+        en SDDL avant modification.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    Import-Module ActiveDirectory
+    $drive = 'RMPAD'
+    if (-not (Get-PSDrive -Name $drive -ErrorAction SilentlyContinue)) {
+        New-PSDrive -Name $drive -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+    }
+    foreach ($sam in $SamAccountName) {
+        $u = Get-ADUser -Identity $sam -Server $Server -Properties adminCount
+        $path = "${drive}:\$($u.DistinguishedName)"
+        $acl = Get-Acl -Path $path
+        $acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-PRIV-007_${sam}.sddl") -Encoding UTF8 -WhatIf:$false
+        if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'Effacer adminCount et réactiver l''héritage')) {
+            Set-ADUser -Identity $u -Server $Server -Clear adminCount
+            $acl.SetAccessRuleProtection($false, $true)
+            Set-Acl -Path $path -AclObject $acl
+        }
+    }

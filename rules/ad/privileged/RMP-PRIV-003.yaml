@@ -1,0 +1,79 @@
+# rules/ad/privileged/RMP-PRIV-003.yaml
+id: RMP-PRIV-003
+schema_version: 1
+revision: 1
+status: stable
+title: Mot de passe du compte krbtgt non renouvelé depuis plus d'un an
+description: >
+  Le compte krbtgt chiffre et signe tous les tickets Kerberos du domaine. Quiconque
+  a obtenu sa clé (DCSync, sauvegarde de DC, ancien administrateur) peut forger des
+  « Golden Tickets » valides tant que le mot de passe n'a pas été changé deux fois.
+  Un renouvellement régulier limite la durée de vie d'une telle compromission.
+i18n:
+  en:
+    title: krbtgt password not changed for more than a year
+category: privileged_accounts
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 1
+tiering: any
+tags: [krbtgt, golden-ticket, password]
+references:
+  anssi:
+    - id: vuln2_krbtgt
+      relation: related
+  mitre:
+    - T1558.001
+  links:
+    - https://learn.microsoft.com/windows-server/identity/ad-ds/manage/forest-recovery-guide/ad-forest-recovery-reset-the-krbtgt-password
+target:
+  collection: users
+  requires: [ldap]
+condition:
+  engine: expr
+  # RID 502 : krbtgt du domaine. Les comptes krbtgt_NNNNN des RODC ont un autre
+  # RID et sont renouvelés avec leur RODC.
+  where: |
+    obj.rid == 502 && obj.passwordAgeDays > 365
+evidence:
+  fields:
+    - sAMAccountName
+    - passwordAgeDays
+  message: >-
+    {{ .sAMAccountName }} : mot de passe inchangé depuis {{ .passwordAgeDays }} jours.
+remediation:
+  summary: >
+    Renouveler le mot de passe de krbtgt deux fois, en laissant entre les deux au
+    moins la durée de vie maximale d'un ticket (10 heures par défaut) et la fin de
+    la réplication, avec le script officiel New-KrbtgtKeys.ps1. Planifier ensuite
+    une rotation au moins annuelle (semestrielle recommandée).
+  effort: 2
+  references:
+    - https://github.com/microsoftarchive/New-KrbtgtKeys.ps1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-003 - Diagnostic du compte krbtgt avant rotation.
+    .DESCRIPTION
+        Lecture seule. Affiche la date du dernier changement et l'état de réplication
+        de pwdLastSet sur chaque DC. La rotation elle-même doit se faire avec
+        New-KrbtgtKeys.ps1 (mode simulation puis réel), deux fois, à au moins
+        10 heures d'intervalle et après réplication complète.
+    #>
+    [CmdletBinding()]
+    param()
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $domain = Get-ADDomain
+    $sid = "$($domain.DomainSID)-502"
+    foreach ($dc in Get-ADDomainController -Filter *) {
+        try {
+            $k = Get-ADUser -Identity $sid -Server $dc.HostName -Properties PasswordLastSet
+            [pscustomobject]@{ DC = $dc.HostName; PasswordLastSet = $k.PasswordLastSet; AgeDays = [int]((Get-Date) - $k.PasswordLastSet).TotalDays }
+        } catch {
+            [pscustomobject]@{ DC = $dc.HostName; PasswordLastSet = $null; AgeDays = "injoignable : $($_.Exception.Message)" }
+        }
+    }

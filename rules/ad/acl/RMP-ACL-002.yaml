@@ -1,0 +1,78 @@
+# rules/ad/acl/RMP-ACL-002.yaml
+id: RMP-ACL-002
+schema_version: 1
+revision: 1
+status: experimental
+title: Identifiants de clé (msDS-KeyCredentialLink) sur des comptes privilégiés
+description: >
+  Un compte utilisateur privilégié porte des valeurs dans msDS-KeyCredentialLink.
+  Cet attribut sert à Windows Hello Entreprise, mais quiconque peut l'écrire y
+  ajoute sa propre clé et s'authentifie ensuite comme le compte par PKINIT, sans
+  connaître son mot de passe (« Shadow Credentials »). Sur un compte
+  d'administration, qui ne devrait pas utiliser Windows Hello, une valeur est
+  suspecte et doit être expliquée.
+i18n:
+  en:
+    title: Key credentials (msDS-KeyCredentialLink) on privileged accounts
+category: acl_delegation
+severity: medium
+anssi_level: 2
+weight: 5
+saturation: 3
+tiering: any
+tags: [shadow-credentials, persistence, privileged]
+references:
+  mitre:
+    - T1556
+    - T1098
+  links:
+    - https://posts.specterops.io/shadow-credentials-abusing-key-trust-account-mapping-for-takeover-8ee1a53566ab
+target:
+  collection: users
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.enabled && obj.privileged && obj.keyCredentials > 0
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - keyCredentials
+    - privilegedVia
+  message: >-
+    {{ .sAMAccountName }} : {{ .keyCredentials }} identifiant(s) de clé, privilégié via {{ join .privilegedVia ", " }}.
+remediation:
+  summary: >
+    Vérifier l'origine de chaque clé (identifiant d'appareil, date de création),
+    supprimer celles qui ne correspondent pas à un appareil Windows Hello légitime,
+    et restreindre l'écriture de l'attribut aux seuls comptes Tier 0.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-002 - Affiche ou efface msDS-KeyCredentialLink d'un compte.
+    .DESCRIPTION
+        Simulation par défaut. Chaque valeur est sauvegardée avant effacement.
+        Un utilisateur Windows Hello légitime devra réinscrire son appareil.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $SamAccountName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $u = Get-ADUser -Identity $SamAccountName -Server $Server -Properties 'msDS-KeyCredentialLink'
+    $values = @($u.'msDS-KeyCredentialLink')
+    Write-Host "$($values.Count) valeur(s)."
+    if ($values.Count -eq 0) { return }
+    $values | ForEach-Object { $_.ToString() } | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-002_$SamAccountName.txt") -Encoding UTF8 -WhatIf:$false
+    if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'Effacer msDS-KeyCredentialLink')) {
+        Set-ADUser -Identity $u -Server $Server -Clear 'msDS-KeyCredentialLink'
+    }

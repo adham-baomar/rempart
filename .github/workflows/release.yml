@@ -1,0 +1,68 @@
+# .github/workflows/release.yml
+# Publication : à chaque étiquette vX.Y.Z, tests, compilation des binaires pour
+# Windows, Linux et macOS, fichier SHA256SUMS, puis création de la version GitHub.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Compiler et publier
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # création de la version GitHub uniquement
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.x" # dernier correctif de la série
+          check-latest: true
+          cache: false # pas de cache partagé pour une compilation publiée
+
+      - name: Tests
+        run: go test -race -count=1 ./...
+
+      - name: Compilation
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          module="$(go list -m)"
+          date="$(git log -1 --format=%cI)"
+          ldflags="-s -w -X ${module}/internal/cli.version=${VERSION} -X ${module}/internal/cli.commit=${GITHUB_SHA} -X ${module}/internal/cli.date=${date}"
+          mkdir -p dist
+          for target in windows/amd64 linux/amd64 linux/arm64 darwin/arm64; do
+            os="${target%/*}"; arch="${target#*/}"
+            name="rempart_${os}_${arch}"
+            exe="rempart"; [ "$os" = windows ] && exe="rempart.exe"
+            mkdir -p "build/${name}"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+              go build -trimpath -ldflags "$ldflags" -o "build/${name}/${exe}" ./cmd/rempart
+            cp README.md LICENSE SECURITY.md "build/${name}/"
+            if [ "$os" = windows ]; then
+              (cd build && zip -qr "../dist/${name}.zip" "${name}")
+            else
+              tar -C build -czf "dist/${name}.tar.gz" "${name}"
+            fi
+          done
+          (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Vérification du binaire Linux
+        run: ./build/rempart_linux_amd64/rempart version
+
+      - name: Création de la version GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          prerelease=""
+          case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$VERSION" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "Rempart $VERSION" --generate-notes $prerelease

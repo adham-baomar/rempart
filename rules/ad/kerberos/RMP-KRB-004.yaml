@@ -1,0 +1,84 @@
+# rules/ad/kerberos/RMP-KRB-004.yaml
+id: RMP-KRB-004
+schema_version: 1
+revision: 1
+status: stable
+title: Délégation Kerberos non contrainte hors contrôleurs de domaine
+description: >
+  Un compte actif autre qu'un contrôleur de domaine est approuvé pour la
+  délégation non contrainte (TRUSTED_FOR_DELEGATION). Tout utilisateur qui
+  s'authentifie auprès de ce service lui laisse une copie de son TGT. Un attaquant
+  qui compromet ce serveur récupère ces TGT, et peut forcer un DC à s'y
+  authentifier (coercition « PrinterBug », « PetitPotam ») pour obtenir le TGT du
+  DC, donc le contrôle du domaine.
+i18n:
+  en:
+    title: Unconstrained Kerberos delegation outside domain controllers
+category: kerberos
+severity: critical
+anssi_level: 2
+weight: 9
+saturation: 3
+tiering: any
+tags: [delegation, unconstrained, coercion]
+references:
+  anssi:
+    - id: vuln2_delegation_t4d
+      relation: exact
+  mitre:
+    - T1558
+    - T1187
+target:
+  collection: accounts
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.enabled && obj.unconstrainedDelegation && !obj.domainController
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - kind
+    - servicePrincipalNames
+  message: >-
+    {{ .sAMAccountName }} ({{ .kind }}) : délégation non contrainte, {{ len .servicePrincipalNames }} SPN.
+remediation:
+  summary: >
+    Remplacer la délégation non contrainte par une délégation contrainte (vers les
+    seuls services nécessaires) ou par RBCD. En attendant, ajouter les comptes
+    privilégiés au groupe Protected Users ou cocher « Le compte est sensible et ne
+    peut pas être délégué ».
+  effort: 3
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-KRB-004 - Retire la délégation non contrainte d'un compte.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Vérifier auparavant avec
+        l'équipe applicative quels services le compte doit joindre au nom des
+        utilisateurs, et configurer -AllowedTo pour une délégation contrainte.
+    .EXAMPLE
+        .\RMP-KRB-004.ps1 -SamAccountName 'WEB01$' -AllowedTo 'HTTP/intranet.corp.local' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $SamAccountName,
+        [string[]] $AllowedTo = @(),
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $a = Get-ADObject -Server $Server -LDAPFilter "(sAMAccountName=$SamAccountName)" -Properties 'msDS-AllowedToDelegateTo'
+    if (-not $a) { throw "$SamAccountName introuvable." }
+    if ($PSCmdlet.ShouldProcess($a.DistinguishedName, 'Retirer la délégation non contrainte')) {
+        Set-ADAccountControl -Identity $a.DistinguishedName -Server $Server -TrustedForDelegation $false
+        if ($AllowedTo.Count -gt 0) {
+            Set-ADObject -Identity $a -Server $Server -Add @{ 'msDS-AllowedToDelegateTo' = $AllowedTo }
+            Write-Host "Délégation contrainte configurée vers : $($AllowedTo -join ', ')"
+        }
+    }

@@ -1,0 +1,157 @@
+# rules/adcs/templates/RMP-PKI-001.yaml
+id: RMP-PKI-001
+schema_version: 1
+revision: 1
+status: stable
+title: "ESC1 : modèle de certificat permettant l'usurpation d'identité par sujet fourni"
+description: >
+  Un modèle de certificat publié par au moins une autorité de certification
+  autorise le demandeur à fournir lui-même le sujet / SAN
+  (CT_FLAG_ENROLLEE_SUPPLIES_SUBJECT), permet l'authentification client
+  (Client Authentication, PKINIT, Smart Card Logon, Any Purpose ou aucun EKU),
+  ne requiert ni approbation d'un gestionnaire ni signature d'agent, et est
+  ouvert à l'inscription pour un principal peu privilégié (Domain Users,
+  Domain Computers, Authenticated Users, Everyone…). Tout utilisateur concerné
+  peut obtenir un certificat au nom d'un administrateur du domaine et s'authentifier
+  avec via PKINIT ou Schannel.
+i18n:
+  en:
+    title: "ESC1: certificate template allows impersonation through enrollee-supplied subject"
+category: pki_adcs
+severity: critical
+anssi_level: 1
+weight: 10
+saturation: 1
+tiering: any
+tags: [adcs, esc1, certificate-template, impersonation]
+references:
+  anssi:
+    - id: vuln1_adcs_template_control
+      relation: related
+  mitre:
+    - T1649
+  links:
+    - https://specterops.io/wp-content/uploads/sites/3/2022/06/Certified_Pre-Owned.pdf
+    - https://learn.microsoft.com/openspecs/windows_protocols/ms-crtd/1192823c-d839-4bc3-9b6b-fa8c53507ae1
+target:
+  collection: cert_templates
+  requires: [ldap, ldap_sd, ldap_adcs]
+condition:
+  engine: expr
+  # obj = modèle normalisé (internal/model/adcs.go), enrichi par internal/enrich/adcs.go :
+  #  - published        : le cn figure dans certificateTemplates d'au moins un pKIEnrollmentService
+  #  - certificateNameFlag / enrollmentFlag : msPKI-Certificate-Name-Flag / msPKI-Enrollment-Flag
+  #  - raSignature      : msPKI-RA-Signature (nombre de signatures d'agent requises)
+  #  - effectiveEKUs    : msPKI-Certificate-Application-Policy si schéma >= 2, sinon pKIExtendedKeyUsage
+  #  - enrollmentRights : ACE autorisées résolues depuis nTSecurityDescriptor
+  #                       (Enroll 0e10c968-78fb-11d2-90d4-00c04f79dc55,
+  #                        AutoEnroll a05b8cc2-17bc-4802-a710-e7c15ab866a2, GenericAll)
+  where: |
+    let authEKUs = [
+      "1.3.6.1.5.5.7.3.2",
+      "1.3.6.1.5.2.3.4",
+      "1.3.6.1.4.1.311.20.2.2",
+      "2.5.29.37.0"
+    ];
+    obj.published
+    && hasFlag(obj.certificateNameFlag, 0x1)
+    && !hasFlag(obj.enrollmentFlag, 0x2)
+    && obj.raSignature == 0
+    && (len(obj.effectiveEKUs) == 0 || intersects(obj.effectiveEKUs, authEKUs))
+    && any(obj.enrollmentRights, {
+         .principal.lowPrivileged && (.enroll || .autoEnroll || .fullControl)
+       })
+evidence:
+  fields:
+    - name
+    - distinguishedName
+    - schemaVersion
+    - publishedBy
+    - effectiveEKUs
+    - lowPrivEnrollers
+  message: >-
+    Modèle « {{ .name }} » (schéma v{{ .schemaVersion }}) publié par {{ join .publishedBy ", " }} :
+    sujet fourni par le demandeur, EKU {{ if .effectiveEKUs }}{{ join .effectiveEKUs ", " }}{{ else }}aucun (tout usage){{ end }},
+    inscription ouverte à {{ join .lowPrivEnrollers ", " }}.
+remediation:
+  summary: >
+    Retirer l'option « Fournir dans la demande » (sujet construit depuis l'annuaire),
+    ou à défaut exiger l'approbation d'un gestionnaire de certificats, et limiter le
+    droit Enroll à un groupe dédié. Ensuite, auditer et révoquer les certificats déjà
+    émis avec un SAN ne correspondant pas au demandeur.
+  effort: 2
+  references:
+    - https://learn.microsoft.com/windows-server/identity/ad-cs/
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PKI-001 - Corrige un modèle de certificat vulnérable à ESC1.
+    .DESCRIPTION
+        Simulation par défaut. Ajouter -Apply pour modifier l'annuaire.
+        Mode RemoveSuppliedSubject : retire CT_FLAG_ENROLLEE_SUPPLIES_SUBJECT (0x1) et,
+          si aucun mode « construit depuis l'annuaire » n'est défini, ajoute ceux adaptés
+          à -SubjectType (User : DN + UPN ; Computer : DNS en CN + SAN DNS).
+        Mode RequireManagerApproval : ajoute CT_FLAG_PEND_ALL_REQUESTS (0x2).
+        Les valeurs d'origine sont sauvegardées avant modification.
+    .EXAMPLE
+        .\RMP-PKI-001.ps1 -TemplateName VPNUser                    # simulation
+        .\RMP-PKI-001.ps1 -TemplateName VPNUser -Apply             # application
+        .\RMP-PKI-001.ps1 -TemplateName WebSrv -SubjectType Computer -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $TemplateName,   # attribut cn du modèle
+        [ValidateSet('RemoveSuppliedSubject', 'RequireManagerApproval')]
+        [string] $Mode = 'RemoveSuppliedSubject',
+        [ValidateSet('User', 'Computer')] [string] $SubjectType = 'User',
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+
+    # Drapeaux [MS-CRTD] (msPKI-Certificate-Name-Flag est un entier signé 32 bits dans AD)
+    $ENROLLEE_SUPPLIES_SUBJECT = 0x00000001
+    $SUBJECT_ALT_REQUIRE_UPN   = 0x02000000
+    $SUBJECT_ALT_REQUIRE_DNS   = 0x08000000
+    $SUBJECT_REQUIRE_DNS_AS_CN = 0x10000000
+    $SUBJECT_REQUIRE_DIR_PATH  = [int32]::MinValue          # 0x80000000
+    # Tous les drapeaux « construit depuis l'annuaire » (0x00400000 à 0x80000000)
+    $BUILD_FROM_AD_MASK        = [int32]-4194304            # 0xFFC00000
+    $PEND_ALL_REQUESTS = 0x00000002
+
+    $configNC = (Get-ADRootDSE).configurationNamingContext
+    $dn = "CN=$TemplateName,CN=Certificate Templates,CN=Public Key Services,CN=Services,$configNC"
+    $tpl = Get-ADObject -Identity $dn -Properties 'msPKI-Certificate-Name-Flag', 'msPKI-Enrollment-Flag'
+    [int32] $nameFlag   = $tpl.'msPKI-Certificate-Name-Flag'
+    [int32] $enrollFlag = $tpl.'msPKI-Enrollment-Flag'
+
+    $backup = Join-Path $BackupDirectory ("RMP-PKI-001_{0}_{1}.txt" -f $TemplateName, (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    @("dn=$dn", "msPKI-Certificate-Name-Flag=$nameFlag", "msPKI-Enrollment-Flag=$enrollFlag") |
+        Set-Content -Path $backup -Encoding UTF8 -WhatIf:$false
+    Write-Host "Valeurs d'origine sauvegardées dans $backup"
+
+    switch ($Mode) {
+        'RemoveSuppliedSubject' {
+            if (-not ($nameFlag -band $ENROLLEE_SUPPLIES_SUBJECT)) { Write-Host 'Drapeau déjà absent.'; break }
+            [int32] $new = $nameFlag -band (-bnot $ENROLLEE_SUPPLIES_SUBJECT)
+            if (-not ($new -band $BUILD_FROM_AD_MASK)) {
+                if ($SubjectType -eq 'User') { $new = $new -bor $SUBJECT_REQUIRE_DIR_PATH -bor $SUBJECT_ALT_REQUIRE_UPN }
+                else                         { $new = $new -bor $SUBJECT_REQUIRE_DNS_AS_CN -bor $SUBJECT_ALT_REQUIRE_DNS }
+            }
+            if ($PSCmdlet.ShouldProcess($dn, ("msPKI-Certificate-Name-Flag : 0x{0:X8} -> 0x{1:X8}" -f $nameFlag, $new))) {
+                Set-ADObject -Identity $dn -Replace @{ 'msPKI-Certificate-Name-Flag' = $new }
+            }
+        }
+        'RequireManagerApproval' {
+            [int32] $new = $enrollFlag -bor $PEND_ALL_REQUESTS
+            if ($PSCmdlet.ShouldProcess($dn, ("msPKI-Enrollment-Flag : 0x{0:X8} -> 0x{1:X8}" -f $enrollFlag, $new))) {
+                Set-ADObject -Identity $dn -Replace @{ 'msPKI-Enrollment-Flag' = $new }
+            }
+        }
+    }
+    Write-Host 'Étapes suivantes : attendre la réplication vers les CA, puis lister les certificats émis'
+    Write-Host "avec ce modèle (certutil -view -restrict ""CertificateTemplate=<OID du modèle>"") et révoquer ceux dont le SAN ne correspond pas au demandeur."

@@ -1,0 +1,91 @@
+# rules/ad/kerberos/RMP-KRB-006.yaml
+id: RMP-KRB-006
+schema_version: 1
+revision: 1
+status: stable
+title: Délégation contrainte vers un service d'un contrôleur de domaine
+description: >
+  Un compte autre qu'un contrôleur de domaine peut obtenir, par délégation
+  contrainte (msDS-AllowedToDelegateTo), un ticket pour un service hébergé sur un
+  DC au nom de n'importe quel utilisateur non protégé, administrateurs compris.
+  Avec la transition de protocole (TRUSTED_TO_AUTH_FOR_DELEGATION), aucune
+  authentification préalable de l'utilisateur n'est même nécessaire. Le nom de
+  service du SPN peut en outre être remplacé dans le ticket (LDAP, CIFS…) : la
+  compromission du compte donne le contrôle du DC.
+i18n:
+  en:
+    title: Constrained delegation to a domain controller service
+category: kerberos
+severity: critical
+anssi_level: 1
+weight: 9
+saturation: 2
+tiering: any
+tags: [delegation, constrained, protocol-transition]
+references:
+  anssi:
+    - id: vuln1_delegation_a2d2
+      relation: related
+    - id: vuln1_delegation_t2a4d
+      relation: related
+  mitre:
+    - T1558
+    - T1134.001
+target:
+  collection: accounts
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.enabled && obj.delegatesToDc && !obj.domainController
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - kind
+    - delegatesTo
+    - protocolTransition
+  message: >-
+    {{ .sAMAccountName }} ({{ .kind }}) : délégation vers {{ join .delegatesTo ", " }}{{ if .protocolTransition }}, avec transition de protocole{{ end }}.
+remediation:
+  summary: >
+    Retirer de msDS-AllowedToDelegateTo les SPN des contrôleurs de domaine et la
+    transition de protocole si elle n'est pas indispensable. Traiter le compte
+    comme un compte Tier 0 tant que la délégation demeure.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-KRB-006 - Retire les SPN de DC de la délégation contrainte d'un compte.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. La liste actuelle est
+        sauvegardée. Les SPN dont l'hôte est un DC du domaine sont retirés ;
+        -DisableProtocolTransition retire aussi TRUSTED_TO_AUTH_FOR_DELEGATION.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $SamAccountName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $DisableProtocolTransition,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $dcNames = @()
+    foreach ($dc in Get-ADDomainController -Filter * -Server $Server) { $dcNames += $dc.HostName.ToLower(); $dcNames += $dc.Name.ToLower() }
+    $a = Get-ADObject -Server $Server -LDAPFilter "(sAMAccountName=$SamAccountName)" -Properties 'msDS-AllowedToDelegateTo'
+    if (-not $a) { throw "$SamAccountName introuvable." }
+    $spns = @($a.'msDS-AllowedToDelegateTo')
+    $spns | Set-Content -Path (Join-Path $BackupDirectory "RMP-KRB-006_$($SamAccountName.TrimEnd('$')).txt") -Encoding UTF8 -WhatIf:$false
+    $toDc = @($spns | Where-Object { $h = ($_ -split '/')[1]; $h = ($h -split ':')[0].ToLower(); $dcNames -contains $h })
+    Write-Host "SPN vers un DC : $($toDc -join ', ')"
+    if ($toDc.Count -gt 0 -and $PSCmdlet.ShouldProcess($a.DistinguishedName, "Retirer $($toDc.Count) SPN de DC")) {
+        Set-ADObject -Identity $a -Server $Server -Remove @{ 'msDS-AllowedToDelegateTo' = $toDc }
+    }
+    if ($DisableProtocolTransition -and $PSCmdlet.ShouldProcess($a.DistinguishedName, 'Retirer la transition de protocole')) {
+        Set-ADAccountControl -Identity $a.DistinguishedName -Server $Server -TrustedToAuthForDelegation $false
+    }

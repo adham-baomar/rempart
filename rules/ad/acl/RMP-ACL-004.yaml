@@ -1,0 +1,89 @@
+# rules/ad/acl/RMP-ACL-004.yaml
+id: RMP-ACL-004
+schema_version: 1
+revision: 1
+status: stable
+title: Droits de réplication (DCSync) accordés à un principal non privilégié
+description: >
+  Un principal qui n'appartient pas au Tier 0 détient sur l'objet domaine les
+  deux droits étendus DS-Replication-Get-Changes et DS-Replication-Get-Changes-All.
+  Il peut demander à un contrôleur de domaine la réplication des secrets
+  (DCSync) et obtenir l'empreinte de chaque compte, krbtgt compris. Certains
+  produits (synchronisation d'annuaire) ont besoin de ces droits : leur compte
+  de service est alors un compte Tier 0.
+i18n:
+  en:
+    title: Replication rights (DCSync) granted to a non-privileged principal
+category: acl_delegation
+severity: critical
+anssi_level: 1
+weight: 10
+saturation: 2
+tiering: any
+tags: [dcsync, replication, tier0]
+references:
+  mitre:
+    - T1003.006
+target:
+  collection: control_paths
+  requires: [ldap, ldap_sd]
+condition:
+  engine: expr
+  where: |
+    obj.direct && obj.dcsync && !obj.openToAll
+evidence:
+  fields:
+    - name
+    - sourceKind
+    - target
+    - steps
+    - firstTargetDn
+  message: >-
+    {{ .name }} ({{ .sourceKind }}) atteint {{ .target }} : {{ join .steps " ; " }}.
+remediation:
+  summary: >
+    Retirer les droits de réplication du principal sur la racine du domaine, sauf
+    besoin documenté (Entra Connect en synchronisation de hachages, par exemple).
+    Dans ce cas, protéger son compte comme un compte Tier 0 et surveiller les
+    demandes de réplication (événement 4662 avec les GUID de réplication).
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-004 - Liste et retire les droits de réplication d'un principal.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. L'ACL de la racine du
+        domaine est sauvegardée en SDDL. Sans -Trustee, le script liste tous
+        les principaux qui détiennent un droit de réplication.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string] $Trustee,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $repl = @([guid]'1131f6aa-9c07-11d1-f79f-00c04fc2dcd2', [guid]'1131f6ad-9c07-11d1-f79f-00c04fc2dcd2', [guid]'89e95b76-444d-4c62-991a-0facbeda640c')
+    if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+        New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+    }
+    $dn = (Get-ADDomain -Server $Server).DistinguishedName
+    $path = "RMPAD:\$dn"
+    $acl = Get-Acl -Path $path
+    $acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-004_$(Get-Date -Format 'yyyyMMdd-HHmmss').sddl") -Encoding UTF8 -WhatIf:$false
+    $aces = @($acl.Access | Where-Object { $_.AccessControlType -eq 'Allow' -and $repl -contains $_.ObjectType })
+    $aces | Sort-Object IdentityReference | Format-Table IdentityReference, ObjectType, IsInherited -AutoSize
+    if (-not $Trustee) { return }
+    $sid = (New-Object System.Security.Principal.NTAccount($Trustee)).Translate([System.Security.Principal.SecurityIdentifier])
+    $removed = 0
+    foreach ($ace in $aces) {
+        if ($ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) -eq $sid -and -not $ace.IsInherited) {
+            [void]$acl.RemoveAccessRuleSpecific($ace); $removed++
+        }
+    }
+    if ($removed -gt 0 -and $PSCmdlet.ShouldProcess($dn, "Retirer $removed droit(s) de réplication de $Trustee")) { Set-Acl -Path $path -AclObject $acl }

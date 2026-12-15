@@ -1,0 +1,319 @@
+// internal/enrich/accounts.go
+//
+// Utilisateurs, ordinateurs et groupes enrichis (collections users, computers et
+// groups des règles). Les champs reprennent les données brutes utiles aux
+// règles, complétées par l'appartenance transitive (privileged, privilegedVia)
+// et par des valeurs calculées à la date de collecte (passwordAgeDays).
+//
+// La collection accounts réunit utilisateurs et ordinateurs sous leur forme
+// commune (Account) : les règles qui portent sur un drapeau de
+// userAccountControl ou sur la délégation Kerberos s'appliquent aux deux.
+package enrich
+
+import (
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/adham75/rempart/internal/model"
+	"github.com/adham75/rempart/internal/winsec"
+)
+
+// Natures de compte (Account.Kind).
+const (
+	AccountUser     = "user"
+	AccountComputer = "computer"
+	AccountMSA      = "msa" // gMSA, sMSA ou dMSA : mot de passe géré par AD
+)
+
+// Account est la partie commune aux utilisateurs et aux ordinateurs.
+type Account struct {
+	Kind                  string   `json:"kind" expr:"kind"` // user, computer, msa
+	SAMAccountName        string   `json:"sAMAccountName" expr:"sAMAccountName"`
+	DistinguishedName     string   `json:"distinguishedName" expr:"distinguishedName"`
+	SID                   string   `json:"sid" expr:"sid"`
+	RID                   uint32   `json:"rid" expr:"rid"`
+	Enabled               bool     `json:"enabled" expr:"enabled"`
+	UserAccountControl    uint32   `json:"userAccountControl" expr:"userAccountControl"`
+	AdminCount            bool     `json:"adminCount" expr:"adminCount"`
+	ServicePrincipalNames []string `json:"servicePrincipalNames" expr:"servicePrincipalNames"`
+	Privileged            bool     `json:"privileged" expr:"privileged"`
+	// PrivilegedVia contient les groupes privilégiés dont le compte est membre,
+	// directement ou non, groupe principal compris.
+	PrivilegedVia   []string `json:"privilegedVia" expr:"privilegedVia"`
+	MemberOf        []string `json:"memberOf" expr:"memberOf"`               // noms des groupes transitifs
+	PasswordAgeDays int      `json:"passwordAgeDays" expr:"passwordAgeDays"` // -1 si jamais défini
+	LastLogonDays   int      `json:"lastLogonDays" expr:"lastLogonDays"`     // -1 si jamais connecté
+	RC4Allowed      bool     `json:"rc4Allowed" expr:"rc4Allowed"`
+	DESAllowed      bool     `json:"desAllowed" expr:"desAllowed"`
+	DelegatesTo     []string `json:"delegatesTo" expr:"delegatesTo"`         // délégation contrainte
+	HasRBCD         bool     `json:"hasRbcd" expr:"hasRbcd"`                 // msDS-AllowedToActOnBehalfOfOtherIdentity
+	KeyCredentials  int      `json:"keyCredentials" expr:"keyCredentials"`   // msDS-KeyCredentialLink
+	SIDHistoryCount int      `json:"sidHistoryCount" expr:"sidHistoryCount"` // sIDHistory
+
+	PrimaryGroupID uint32 `json:"primaryGroupId" expr:"primaryGroupId"`
+	CreatedDays    int    `json:"createdDays" expr:"createdDays"` // -1 si whenCreated inconnu
+
+	// Drapeaux de userAccountControl, nommés pour la lisibilité des règles.
+	PasswordNeverExpires    bool `json:"passwordNeverExpires" expr:"passwordNeverExpires"`       // DONT_EXPIRE_PASSWORD
+	PasswordNotRequired     bool `json:"passwordNotRequired" expr:"passwordNotRequired"`         // PASSWD_NOTREQD
+	PreauthNotRequired      bool `json:"preauthNotRequired" expr:"preauthNotRequired"`           // DONT_REQ_PREAUTH (AS-REP roasting)
+	DESOnly                 bool `json:"desOnly" expr:"desOnly"`                                 // USE_DES_KEY_ONLY
+	UnconstrainedDelegation bool `json:"unconstrainedDelegation" expr:"unconstrainedDelegation"` // TRUSTED_FOR_DELEGATION
+	ProtocolTransition      bool `json:"protocolTransition" expr:"protocolTransition"`           // TRUSTED_TO_AUTH_FOR_DELEGATION
+	NotDelegated            bool `json:"notDelegated" expr:"notDelegated"`                       // NOT_DELEGATED (« sensible »)
+	ProtectedUsers          bool `json:"protectedUsers" expr:"protectedUsers"`                   // membre de Protected Users
+
+	DomainController bool `json:"domainController" expr:"domainController"`
+	ReadOnlyDC       bool `json:"readOnlyDc" expr:"readOnlyDc"`
+	// DelegatesToDC : au moins un SPN de msDS-AllowedToDelegateTo désigne un
+	// contrôleur de domaine (le compte peut obtenir un ticket pour un service
+	// d'un DC au nom de n'importe quel utilisateur non protégé).
+	DelegatesToDC bool `json:"delegatesToDc" expr:"delegatesToDc"`
+	// RBCDPrincipals : principaux autorisés par
+	// msDS-AllowedToActOnBehalfOfOtherIdentity à agir au nom des utilisateurs
+	// auprès de ce compte (RBCD).
+	RBCDPrincipals []string `json:"rbcdPrincipals" expr:"rbcdPrincipals"`
+}
+
+// User est un utilisateur enrichi.
+type User struct {
+	Account
+	UserPrincipalName       string `json:"userPrincipalName" expr:"userPrincipalName"`
+	IsManagedServiceAccount bool   `json:"isManagedServiceAccount" expr:"isManagedServiceAccount"`
+}
+
+// Computer est un ordinateur enrichi.
+type Computer struct {
+	Account
+	DNSHostName     string `json:"dnsHostName" expr:"dnsHostName"`
+	OperatingSystem string `json:"operatingSystem" expr:"operatingSystem"`
+	LAPS            string `json:"laps" expr:"laps"` // "", "legacy", "windows"
+}
+
+// Group est un groupe enrichi.
+type Group struct {
+	SAMAccountName    string   `json:"sAMAccountName" expr:"sAMAccountName"`
+	DistinguishedName string   `json:"distinguishedName" expr:"distinguishedName"`
+	SID               string   `json:"sid" expr:"sid"`
+	RID               uint32   `json:"rid" expr:"rid"`
+	Scope             string   `json:"scope" expr:"scope"`
+	Security          bool     `json:"security" expr:"security"`
+	Privileged        bool     `json:"privileged" expr:"privileged"`
+	LowPrivileged     bool     `json:"lowPrivileged" expr:"lowPrivileged"`
+	DirectMembers     int      `json:"directMembers" expr:"directMembers"`
+	Members           []string `json:"members" expr:"members"` // noms des membres transitifs (hors principaux implicites)
+	// WellKnownMemberSIDs : principaux bien connus (Everyone, ANONYMOUS LOGON,
+	// Authenticated Users…) membres du groupe, directement ou non.
+	WellKnownMemberSIDs []string `json:"wellKnownMemberSids" expr:"wellKnownMemberSids"`
+	WellKnownMembers    []string `json:"wellKnownMembers" expr:"wellKnownMembers"`
+}
+
+// RID du groupe Protected Users (domaine).
+const ridProtectedUsers = 525
+
+func (d *Directory) account(kind string, p model.Principal, a model.Account, dcs dcNames, now time.Time) Account {
+	sid := p.SID.String()
+	acc := Account{
+		Kind: kind, SAMAccountName: p.SAMAccountName, DistinguishedName: p.DN, SID: sid, RID: p.SID.RID(),
+		Enabled: a.Enabled, UserAccountControl: a.UserAccountControl, AdminCount: p.AdminCount,
+		ServicePrincipalNames: nonNil(a.ServicePrincipalNames),
+		PasswordAgeDays:       a.PasswordAgeDays(now), LastLogonDays: -1,
+		RC4Allowed: model.RC4Allowed(a.SupportedEncryptionTypes), DESAllowed: model.DESAllowed(a.SupportedEncryptionTypes),
+		DelegatesTo: nonNil(a.AllowedToDelegateTo), HasRBCD: len(a.AllowedToActOnBehalf) > 0,
+		KeyCredentials: a.KeyCredentialLinks, SIDHistoryCount: len(p.SIDHistory),
+		PrivilegedVia: []string{}, MemberOf: []string{}, RBCDPrincipals: []string{},
+
+		PrimaryGroupID: a.PrimaryGroupID, CreatedDays: -1,
+		PasswordNeverExpires:    a.HasUAC(model.UACDontExpirePassword),
+		PasswordNotRequired:     a.HasUAC(model.UACPasswdNotReqd),
+		PreauthNotRequired:      a.HasUAC(model.UACDontReqPreauth),
+		DESOnly:                 a.HasUAC(model.UACUseDESKeyOnly),
+		UnconstrainedDelegation: a.HasUAC(model.UACTrustedForDelegation),
+		ProtocolTransition:      a.HasUAC(model.UACTrustedToAuthForDelegation),
+		NotDelegated:            a.HasUAC(model.UACNotDelegated),
+		DomainController:        a.HasUAC(model.UACServerTrustAccount),
+		ReadOnlyDC:              a.HasUAC(model.UACPartialSecretsAccount),
+	}
+	if a.LastLogonTimestamp != nil {
+		acc.LastLogonDays = int(now.Sub(*a.LastLogonTimestamp).Hours() / 24)
+	}
+	if p.WhenCreated != nil {
+		acc.CreatedDays = int(now.Sub(*p.WhenCreated).Hours() / 24)
+	}
+	for _, spn := range a.AllowedToDelegateTo {
+		if dcs.match(spn) {
+			acc.DelegatesToDC = true
+		}
+	}
+	acc.RBCDPrincipals = d.rbcdPrincipals(a.AllowedToActOnBehalf)
+	if pr, ok := d.bySID[sid]; ok {
+		acc.Privileged = pr.Privileged
+	}
+	for _, g := range d.GroupsOf(sid) {
+		gp := d.bySID[g]
+		if gp == nil {
+			continue
+		}
+		acc.MemberOf = append(acc.MemberOf, gp.Name)
+		if d.isDomainRID(gp.sid, ridProtectedUsers) {
+			acc.ProtectedUsers = true
+		}
+		if gp.Privileged {
+			acc.PrivilegedVia = append(acc.PrivilegedVia, gp.Name)
+		}
+	}
+	sort.Strings(acc.MemberOf)
+	sort.Strings(acc.PrivilegedVia)
+	return acc
+}
+
+func enrichAccounts(snap *model.Snapshot, d *Directory, now time.Time) ([]User, []Computer, []Group) {
+	dcs := newDCNames(snap.Computers)
+	users := make([]User, 0, len(snap.Users))
+	for _, u := range snap.Users {
+		kind := AccountUser
+		if u.ManagedServiceAccount != "" {
+			kind = AccountMSA
+		}
+		users = append(users, User{
+			Account:                 d.account(kind, u.Principal, u.Account, dcs, now),
+			UserPrincipalName:       u.UserPrincipalName,
+			IsManagedServiceAccount: u.ManagedServiceAccount != "",
+		})
+	}
+	computers := make([]Computer, 0, len(snap.Computers))
+	for _, c := range snap.Computers {
+		computers = append(computers, Computer{
+			Account:     d.account(AccountComputer, c.Principal, c.Account, dcs, now),
+			DNSHostName: c.DNSHostName, OperatingSystem: c.OperatingSystem, LAPS: c.LAPSKind,
+		})
+	}
+	groups := make([]Group, 0, len(snap.Groups))
+	for _, g := range snap.Groups {
+		sid := g.SID.String()
+		eg := Group{
+			SAMAccountName: g.SAMAccountName, DistinguishedName: g.DN, SID: sid, RID: g.SID.RID(),
+			Scope: g.Scope, Security: g.Security, DirectMembers: len(d.members[sid]), Members: []string{},
+			WellKnownMemberSIDs: []string{}, WellKnownMembers: []string{},
+		}
+		if p, ok := d.bySID[sid]; ok {
+			eg.Privileged, eg.LowPrivileged = p.Privileged, p.LowPrivileged
+		}
+		for _, m := range d.MembersOf(sid) {
+			p := d.bySID[m]
+			switch {
+			case p == nil:
+			case p.Kind == KindWellKnown:
+				eg.WellKnownMemberSIDs = append(eg.WellKnownMemberSIDs, p.SID)
+				eg.WellKnownMembers = append(eg.WellKnownMembers, p.Name)
+			default:
+				eg.Members = append(eg.Members, p.Name)
+			}
+		}
+		sort.Strings(eg.Members)
+		sort.Strings(eg.WellKnownMemberSIDs)
+		sort.Strings(eg.WellKnownMembers)
+		groups = append(groups, eg)
+	}
+	return users, computers, groups
+}
+
+// MembersOf renvoie les membres transitifs d'un groupe (SID).
+func (d *Directory) MembersOf(group string) []string {
+	seen := map[string]bool{group: true}
+	queue := []string{group}
+	var out []string
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, m := range d.members[cur] {
+			if !seen[m] {
+				seen[m] = true
+				out = append(out, m)
+				queue = append(queue, m)
+			}
+		}
+	}
+	return out
+}
+
+// Accounts renvoie utilisateurs et ordinateurs sous leur forme commune
+// (collection accounts), triés par sAMAccountName.
+func Accounts(users []User, computers []Computer) []Account {
+	out := make([]Account, 0, len(users)+len(computers))
+	for _, u := range users {
+		out = append(out, u.Account)
+	}
+	for _, c := range computers {
+		out = append(out, c.Account)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].SAMAccountName < out[j].SAMAccountName })
+	return out
+}
+
+// rbcdPrincipals lit le descripteur de
+// msDS-AllowedToActOnBehalfOfOtherIdentity : chaque ACE d'autorisation désigne
+// un principal autorisé à agir au nom des utilisateurs auprès du compte. Un
+// descripteur illisible est signalé par une entrée explicite plutôt qu'ignoré :
+// sa simple présence justifie l'examen.
+func (d *Directory) rbcdPrincipals(raw []byte) []string {
+	out := []string{}
+	if len(raw) == 0 {
+		return out
+	}
+	sd, err := winsec.ParseSecurityDescriptor(raw)
+	if err != nil {
+		return append(out, "(descripteur illisible : "+err.Error()+")")
+	}
+	if sd.DACL == nil {
+		return out
+	}
+	seen := map[string]bool{}
+	for _, ace := range sd.DACL.ACEs {
+		if !ace.Type.IsAllow() || ace.Raw != nil {
+			continue
+		}
+		name := d.Lookup(ace.SID).Name
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// dcNames contient les noms (FQDN et nom court) des contrôleurs de domaine.
+type dcNames map[string]bool
+
+func newDCNames(computers []model.Computer) dcNames {
+	n := dcNames{}
+	for _, c := range computers {
+		if !c.IsDomainController() {
+			continue
+		}
+		if c.DNSHostName != "" {
+			host := strings.ToLower(c.DNSHostName)
+			n[host] = true
+			n[strings.SplitN(host, ".", 2)[0]] = true
+		}
+		if c.SAMAccountName != "" {
+			n[strings.ToLower(strings.TrimSuffix(c.SAMAccountName, "$"))] = true
+		}
+	}
+	return n
+}
+
+// match indique si un SPN (service/hôte[:port][/nom]) désigne un DC.
+func (n dcNames) match(spn string) bool {
+	parts := strings.SplitN(spn, "/", 3)
+	if len(parts) < 2 {
+		return false
+	}
+	host := strings.ToLower(parts[1])
+	if i := strings.LastIndexByte(host, ':'); i >= 0 {
+		host = host[:i]
+	}
+	return n[host]
+}

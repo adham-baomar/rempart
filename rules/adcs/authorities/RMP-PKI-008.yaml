@@ -1,0 +1,80 @@
+# rules/adcs/authorities/RMP-PKI-008.yaml
+id: RMP-PKI-008
+schema_version: 1
+revision: 1
+status: stable
+title: Certificat d'autorité faible, expiré ou signé en SHA-1/MD5
+description: >
+  Le certificat d'une autorité d'entreprise utilise une clé RSA de moins de 2 048
+  bits, est signé avec SHA-1 ou MD5, ou a expiré. Une clé faible ou une signature
+  à collision permet de forger des certificats reconnus par tout le domaine ; un
+  certificat expiré rend la PKI inutilisable et pousse souvent à des
+  contournements dangereux.
+i18n:
+  en:
+    title: Weak, expired, or SHA-1/MD5-signed CA certificate
+category: pki_adcs
+severity: high
+anssi_level: 2
+weight: 5
+saturation: 2
+tiering: any
+tags: [adcs, crypto, certification-authority]
+references:
+  anssi:
+    - id: vuln2_certificates_vuln
+      relation: related
+  mitre:
+    - T1649
+target:
+  collection: cert_authorities
+  requires: [ldap, ldap_adcs]
+condition:
+  engine: expr
+  # certificateSignature suit la nomenclature Go (x509.SignatureAlgorithm) :
+  # « SHA1-RSA », « MD5-RSA », « ECDSA-SHA1 »…
+  where: |
+    obj.certificateSha1 != ""
+    && (
+      (obj.certificateKeyAlgorithm == "RSA" && obj.certificateKeyBits > 0 && obj.certificateKeyBits < 2048)
+      || obj.certificateSignature matches "(?i)(MD2|MD5|SHA1)"
+      || obj.certificateExpired
+    )
+evidence:
+  fields:
+    - name
+    - certificateSubject
+    - certificateKeyAlgorithm
+    - certificateKeyBits
+    - certificateSignature
+    - certificateExpired
+  message: >-
+    Autorité « {{ .name }} » : clé {{ .certificateKeyAlgorithm }} {{ .certificateKeyBits }} bits, signature {{ .certificateSignature }}{{ if .certificateExpired }}, certificat expiré{{ end }}.
+remediation:
+  summary: >
+    Renouveler le certificat de l'autorité avec une nouvelle clé RSA 3072 bits ou
+    plus (ou ECDSA P-256+) et une signature SHA-256, puis publier le nouveau
+    certificat dans NTAuth et les magasins de confiance.
+  effort: 4
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-PKI-008 - Affiche les caractéristiques du certificat de l'autorité locale.
+    .DESCRIPTION
+        Lecture seule, à exécuter sur le serveur de l'autorité. Le renouvellement
+        avec une nouvelle clé se fait ensuite par :
+            certutil -renewCert ReuseKeys:false
+        après avoir réglé CNGHashAlgorithm=SHA256 et la taille de clé dans
+        CAPolicy.inf, puis redémarrage du service certsvc.
+    #>
+    [CmdletBinding()]
+    param()
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $cfg = 'HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration'
+    $ca = (Get-ItemProperty -Path $cfg).Active
+    $csp = Get-ItemProperty -Path "$cfg\$ca\CSP"
+    [pscustomobject]@{ Autorite = $ca; Hash = $csp.CNGHashAlgorithm; Fournisseur = $csp.Provider }
+    Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.19' -and $_.CertificateAuthority } } |
+        Select-Object Subject, NotAfter, @{ n = 'Signature'; e = { $_.SignatureAlgorithm.FriendlyName } }, @{ n = 'Cle'; e = { $_.PublicKey.Key.KeySize } }

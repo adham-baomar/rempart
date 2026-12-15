@@ -1,0 +1,80 @@
+# rules/ad/kerberos/RMP-KRB-007.yaml
+id: RMP-KRB-007
+schema_version: 1
+revision: 1
+status: stable
+title: Comptes de service (SPN) acceptant RC4
+description: >
+  Un compte utilisateur actif possède un SPN et accepte RC4 (msDS-SupportedEncryptionTypes
+  absent ou incluant RC4). Un attaquant authentifié peut demander un ticket de
+  service chiffré en RC4, dont la clé est l'empreinte NT du mot de passe : le
+  cassage hors ligne (Kerberoasting) est alors des centaines de fois plus rapide
+  qu'avec AES.
+i18n:
+  en:
+    title: Service accounts (SPN) accepting RC4
+category: kerberos
+severity: medium
+anssi_level: 3
+weight: 4
+saturation: 10
+tiering: any
+tags: [rc4, kerberoasting, encryption]
+references:
+  mitre:
+    - T1558.003
+target:
+  collection: users
+  requires: [ldap]
+condition:
+  engine: expr
+  # krbtgt et les comptes de service gérés sont exclus ; les comptes privilégiés
+  # avec SPN relèvent déjà de RMP-KRB-001 (critique) mais restent listés ici pour
+  # que la correction RC4 soit suivie séparément.
+  where: |
+    obj.enabled
+    && len(obj.servicePrincipalNames) > 0
+    && obj.rc4Allowed
+    && !obj.isManagedServiceAccount
+    && obj.rid != 502
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - servicePrincipalNames
+    - passwordAgeDays
+  message: >-
+    {{ .sAMAccountName }} : RC4 accepté, {{ len .servicePrincipalNames }} SPN, mot de passe âgé de {{ .passwordAgeDays }} jours.
+remediation:
+  summary: >
+    Déclarer AES uniquement (msDS-SupportedEncryptionTypes = 24) puis changer le
+    mot de passe du compte pour que ses clés AES existent ; vérifier au préalable
+    que l'application supporte AES. Idéalement, migrer le service vers un gMSA.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-KRB-007 - N'autorise qu'AES sur des comptes de service.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Si le mot de passe date
+        d'avant le niveau fonctionnel 2008, il n'existe pas de clé AES : changer
+        le mot de passe juste après, sinon le service cessera de fonctionner.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    foreach ($sam in $SamAccountName) {
+        $u = Get-ADUser -Identity $sam -Server $Server -Properties 'msDS-SupportedEncryptionTypes', PasswordLastSet
+        Write-Host "[$sam] valeur actuelle : $($u.'msDS-SupportedEncryptionTypes'), mot de passe du $($u.PasswordLastSet)"
+        if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'msDS-SupportedEncryptionTypes = 24 (AES)')) {
+            Set-ADUser -Identity $u -Server $Server -Replace @{ 'msDS-SupportedEncryptionTypes' = 24 }
+        }
+    }

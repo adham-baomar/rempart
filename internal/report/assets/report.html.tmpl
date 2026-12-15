@@ -1,0 +1,163 @@
+{{- /* internal/report/assets/report.html.tmpl : gabarit du rapport HTML autonome. */ -}}
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{{ .CSP }}">
+<meta name="referrer" content="no-referrer">
+<meta name="generator" content="rempart {{ .R.Tool.Version }}">
+<title>Rempart : {{ .R.Domain.DNSName }} ({{ fmtDate .R.Collection.StartedAt }})</title>
+<style>{{ .CSS }}</style>
+</head>
+<body>
+<header>
+  <h1>Audit Active Directory : {{ .R.Domain.DNSName }}</h1>
+  <div class="muted">
+    {{ with .R.Domain.NetBIOSName }}{{ . }} · {{ end }}{{ .R.Domain.SID }}{{ with .R.Domain.FunctionalLevel }} · niveau fonctionnel {{ . }}{{ end }}<br>
+    Collecté le {{ fmtTime .R.Collection.StartedAt }} sur {{ .R.Collection.DC }} ({{ .R.Collection.Transport }}{{ if not .R.Collection.TLSVerified }}, certificat non vérifié{{ end }} ; {{ .R.Collection.AuthMethod }} ; {{ .R.Collection.Identity }}).
+    Rapport généré le {{ fmtTime .R.GeneratedAt }} par Rempart {{ .R.Tool.Version }}.
+  </div>
+</header>
+<main>
+  <h2>Synthèse</h2>
+  <div class="grid">
+    <section class="panel score" aria-label="Score global">
+      <div class="value lvl{{ .R.Score.Level }}">{{ printf "%.0f" .R.Score.Score }}<small>/100</small></div>
+      <div class="level lvl{{ .R.Score.Level }}">Niveau de maturité {{ .R.Score.Level }}/5</div>
+      <div class="muted">couverture {{ pct .R.Score.Coverage }}</div>
+      {{ if .R.Score.Indicative }}<div class="warn">Score indicatif : {{ .R.Score.IndicativeReason }}</div>{{ end }}
+    </section>
+    <section class="panel" aria-label="Score par catégorie">
+      <table>
+        <thead><tr><th>Catégorie</th><th class="num">Score</th><th>Niveau</th><th class="num">Règles</th><th class="num">En défaut</th><th></th></tr></thead>
+        <tbody>
+        {{ range .R.Score.Categories }}
+          <tr>
+            <td>{{ .Label }}</td>
+            {{ if .Evaluated }}
+              <td class="num">{{ printf "%.1f" .Score }}</td>
+              <td class="lvl{{ .Level }}">{{ .Level }}/5</td>
+              <td class="num">{{ .Rules }}</td>
+              <td class="num">{{ .Failing }}</td>
+              <td width="35%"><svg class="bar" viewBox="0 0 100 12" preserveAspectRatio="none" role="img" aria-label="{{ printf "%.0f" .Score }} sur 100"><rect class="track" x="0" y="0" width="100" height="12" rx="3"></rect><rect class="fill lvl{{ .Level }}" x="0" y="0" width="{{ printf "%.1f" .Score }}" height="12" rx="3"></rect></svg></td>
+            {{ else }}
+              <td class="num muted">n/a</td><td class="muted">non évaluée</td><td class="num">0</td><td class="num">0</td><td></td>
+            {{ end }}
+          </tr>
+        {{ end }}
+        </tbody>
+      </table>
+      <div class="counts">
+        <span class="st-fail">{{ index .R.Summary.ByStatus "fail" }} en défaut</span>
+        <span class="st-pass">{{ index .R.Summary.ByStatus "pass" }} conformes</span>
+        <span class="st-not_evaluated">{{ index .R.Summary.ByStatus "not_evaluated" }} non évaluées</span>
+        <span class="st-error">{{ index .R.Summary.ByStatus "error" }} en erreur</span>
+        <span class="muted">sur {{ .R.Summary.Rules }} règles</span>
+        {{ range $s := .Severities }}{{ with index $.R.Summary.BySeverity $s }}<span class="badge sev-{{ $s }}">{{ . }} {{ sevLabel $s }}</span>{{ end }}{{ end }}
+      </div>
+    </section>
+  </div>
+
+  {{ if or .R.Score.Blocking .R.Score.QuickWins }}
+  <h2>Plan d'action</h2>
+  <div class="panel">
+    {{ with .R.Score.Blocking }}
+      <h3>Pour atteindre le niveau {{ add $.R.Score.Level 1 }}</h3>
+      <p>Corriger {{ range $i, $id := .RuleIDs }}{{ if $i }}, {{ end }}<a href="#{{ $id }}">{{ $id }}</a>{{ end }} (+{{ printf "%.1f" .Gain }} points, effort {{ .Effort }}).</p>
+    {{ end }}
+    {{ with .R.Score.QuickWins }}
+      <h3>Gains rapides (gain par unité d'effort)</h3>
+      <ol class="wins">
+      {{ range . }}
+        <li>{{ range $i, $id := .RuleIDs }}{{ if $i }}, {{ end }}<a href="#{{ $id }}">{{ $id }}</a> {{ ruleTitle $id }}{{ end }} : +{{ printf "%.1f" .Gain }} points, effort {{ .Effort }}</li>
+      {{ end }}
+      </ol>
+    {{ end }}
+  </div>
+  {{ end }}
+
+  <h2>Règles</h2>
+  <div id="toolbar" class="toolbar hidden" role="toolbar" aria-label="Filtres">
+    <button type="button" data-filter="status" data-value="fail">En défaut</button>
+    <button type="button" data-filter="status" data-value="">Toutes</button>
+    <span class="muted">|</span>
+    <button type="button" data-filter="severity" data-value="">Toute sévérité</button>
+    {{ range .Severities }}<button type="button" data-filter="severity" data-value="{{ . }}">{{ sevLabel . }}</button>{{ end }}
+    <input type="search" id="search" placeholder="Rechercher (règle, objet, MITRE…)" aria-label="Rechercher">
+    <span class="muted"><span id="shown"></span> affichée(s)</span>
+  </div>
+
+  {{ range $i, $f := .R.Findings }}
+  <details class="finding f-{{ $f.Status }}" id="{{ $f.RuleID }}" data-status="{{ $f.Status }}" data-severity="{{ $f.Severity }}"{{ if eq $f.Status "fail" }} open{{ end }}>
+    <summary>
+      <span class="badge st-{{ $f.Status }}">{{ statusLabel $f.Status }}</span>
+      <span class="badge sev-{{ $f.Severity }}">{{ sevLabel $f.Severity }}</span>
+      <span class="id">{{ $f.RuleID }}</span>
+      <span class="title">{{ $f.Title }}</span>
+      <span class="muted">{{ catLabel $f.Category }}{{ if eq $f.Status "fail" }} · {{ len $f.Matches }} objet(s) sur {{ $f.Checked }}{{ end }}</span>
+    </summary>
+    <div class="body">
+      <p>{{ $f.Description }}</p>
+      {{ with $f.Reason }}<div class="warn">{{ . }}</div>{{ end }}
+      <dl class="meta">
+        <dt>Niveau ANSSI</dt><dd>{{ $f.ANSSILevel }} · poids {{ $f.Weight }}{{ if gt $f.Penalty 0.0 }} · pénalité {{ printf "%.2f" $f.Penalty }}{{ end }}</dd>
+        {{ with $f.References.ANSSI }}<dt>Points de contrôle ANSSI</dt><dd>{{ join . ", " }}</dd>{{ end }}
+        {{ with $f.References.MITRE }}<dt>MITRE ATT&amp;CK</dt><dd>{{ range $j, $t := . }}{{ if $j }}, {{ end }}<a href="{{ mitreURL $t }}" rel="noreferrer">{{ $t }}</a>{{ end }}</dd>{{ end }}
+        {{ with $f.References.CIS }}<dt>CIS</dt><dd>{{ join . ", " }}</dd>{{ end }}
+        {{ with $f.References.Links }}<dt>Références</dt><dd>{{ range $j, $l := . }}{{ if $j }}<br>{{ end }}<a href="{{ $l }}" rel="noreferrer">{{ $l }}</a>{{ end }}</dd>{{ end }}
+        {{ with $f.Tags }}<dt>Étiquettes</dt><dd>{{ join . ", " }}</dd>{{ end }}
+      </dl>
+
+      {{ if $f.Matches }}
+      <h3>Objets en défaut ({{ len $f.Matches }})</h3>
+      <table>
+        <thead><tr><th>Objet</th><th>Constat</th></tr></thead>
+        <tbody>
+        {{ range $f.Matches }}
+          <tr>
+            <td>{{ .Object }}{{ if .Tier0 }} <span class="badge tier0">Tier 0</span>{{ end }}</td>
+            <td>{{ .Message }}
+              <details class="fields"><summary>Preuves</summary>
+                <dl class="meta">{{ range $k, $v := .Fields }}<dt>{{ $k }}</dt><dd>{{ fieldValue $v }}</dd>{{ end }}</dl>
+              </details>
+            </td>
+          </tr>
+        {{ end }}
+        </tbody>
+      </table>
+      {{ end }}
+
+      {{ if eq $f.Status "fail" }}
+      <h3>Remédiation <span class="muted">(effort {{ $f.Remediation.Effort }}/5)</span></h3>
+      <p>{{ $f.Remediation.Summary }}</p>
+      {{ with $f.Remediation.References }}<p>{{ range $j, $l := . }}{{ if $j }}<br>{{ end }}<a href="{{ $l }}" rel="noreferrer">{{ $l }}</a>{{ end }}</p>{{ end }}
+      {{ if $f.Remediation.PowerShell }}
+      <div class="codehead"><span class="muted">Script PowerShell : simulation par défaut, -Apply pour appliquer</span><button type="button" class="copy" data-target="ps-{{ $i }}">Copier</button></div>
+      <pre><code id="ps-{{ $i }}">{{ $f.Remediation.PowerShell }}</code></pre>
+      {{ end }}
+      {{ end }}
+    </div>
+  </details>
+  {{ end }}
+
+  <h2>Collecte</h2>
+  <div class="panel">
+    <dl class="meta">
+      <dt>Contrôleur de domaine</dt><dd>{{ .R.Collection.DC }}</dd>
+      <dt>Connexion</dt><dd>{{ .R.Collection.Transport }}, certificat {{ if .R.Collection.TLSVerified }}vérifié{{ else }}non vérifié{{ end }}, authentification {{ .R.Collection.AuthMethod }}</dd>
+      <dt>Identité</dt><dd>{{ .R.Collection.Identity }}</dd>
+      <dt>Durée</dt><dd>{{ .R.Collection.DurationMS }} ms (Rempart {{ .R.Collection.ToolVersion }})</dd>
+      <dt>Sources</dt><dd>{{ join .R.Collection.Sources ", " }}</dd>
+      {{ with .Stats }}<dt>Objets</dt><dd>{{ range $j, $s := . }}{{ if $j }}, {{ end }}{{ $s.Value }} {{ $s.Key }}{{ end }}</dd>{{ end }}
+    </dl>
+    {{ with .R.Collection.Errors }}<h3>Collections en échec</h3><ul>{{ range . }}<li>{{ .Collection }} : {{ .Message }}</li>{{ end }}</ul>{{ end }}
+    {{ with .R.Collection.Warnings }}<h3>Avertissements</h3><ul>{{ range . }}<li>{{ . }}</li>{{ end }}</ul>{{ end }}
+  </div>
+</main>
+<footer class="muted">
+  Rapport confidentiel : il décrit les faiblesses du domaine. Score selon la méthode de Rempart inspirée des niveaux de maturité ANSSI ; ce n'est pas une évaluation officielle de l'ANSSI.
+</footer>
+<script>{{ .JS }}</script>
+</body>
+</html>

@@ -1,0 +1,81 @@
+# rules/adcs/authorities/RMP-PKI-010.yaml
+id: RMP-PKI-010
+schema_version: 1
+revision: 1
+status: stable
+title: "ESC7 : gestion de l'autorité de certification déléguée hors Tier 0"
+description: >
+  Un principal qui n'appartient pas au Tier 0 détient le droit ManageCA
+  (administrer l'autorité) ou ManageCertificates (approuver et émettre les
+  requêtes) sur une autorité d'entreprise. ManageCA permet d'activer ESC6, de
+  publier n'importe quel modèle ou de se donner ManageCertificates ;
+  ManageCertificates permet d'émettre une requête en attente, par exemple pour
+  le modèle SubCA. Une autorité approuvée par NTAuth fait partie du Tier 0.
+i18n:
+  en:
+    title: "ESC7: certification authority management delegated outside Tier 0"
+category: pki_adcs
+severity: critical
+anssi_level: 1
+weight: 8
+saturation: 1
+tiering: any
+tags: [adcs, esc7, certification-authority, acl]
+references:
+  anssi:
+    - id: vuln1_adcs_control
+      relation: related
+  mitre:
+    - T1649
+target:
+  collection: cert_authorities
+  requires: [ldap, ldap_adcs, rpc_registry]
+condition:
+  engine: expr
+  where: |
+    obj.registryRead && (len(obj.lowPrivManagers) > 0 || len(obj.lowPrivOfficers) > 0)
+evidence:
+  fields:
+    - name
+    - dnsHostName
+    - lowPrivManagers
+    - lowPrivOfficers
+  message: >-
+    Autorité « {{ .name }} » ({{ .dnsHostName }}) : ManageCA pour [{{ join .lowPrivManagers ", " }}], ManageCertificates pour [{{ join .lowPrivOfficers ", " }}].
+remediation:
+  summary: >
+    Réserver ManageCA et ManageCertificates aux administrateurs Tier 0 de la
+    PKI (console certsrv.msc, Propriétés de l'autorité, onglet Sécurité), ou
+    traiter les titulaires comme Tier 0 (comptes dédiés, postes
+    d'administration).
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-PKI-010 - Affiche les droits ManageCA et ManageCertificates d'une autorité.
+    .DESCRIPTION
+        Lecture seule : les permissions d'une autorité se corrigent dans la
+        console certsrv.msc (Propriétés, onglet Sécurité), après revue, sans
+        retirer les droits des administrateurs de la PKI.
+    .EXAMPLE
+        .\RMP-PKI-010.ps1 -CAHost 'ca01.corp.local' -CAName 'CORP-CA'
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)] [string] $CAHost,
+        [Parameter(Mandatory = $true)] [string] $CAName
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $base = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $CAHost)
+    $key = $base.OpenSubKey("SYSTEM\CurrentControlSet\Services\CertSvc\Configuration\$CAName")
+    if (-not $key) { throw "Autorité $CAName introuvable sur $CAHost" }
+    $raw = [byte[]] $key.GetValue('Security')
+    $sd = New-Object System.Security.AccessControl.RawSecurityDescriptor -ArgumentList $raw, 0
+    $rights = @{ 1 = 'ManageCA'; 2 = 'ManageCertificates'; 4 = 'Auditor'; 8 = 'Operator'; 256 = 'Read'; 512 = 'Enroll' }
+    foreach ($ace in $sd.DiscretionaryAcl) {
+        $name = try { $ace.SecurityIdentifier.Translate([System.Security.Principal.NTAccount]).Value } catch { $ace.SecurityIdentifier.Value }
+        $granted = ($rights.Keys | Where-Object { $ace.AccessMask -band $_ } | ForEach-Object { $rights[$_] }) -join ', '
+        [pscustomobject]@{ Principal = $name; Type = $ace.AceType; Droits = $granted }
+    }

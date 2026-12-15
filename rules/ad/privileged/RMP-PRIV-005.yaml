@@ -1,0 +1,82 @@
+# rules/ad/privileged/RMP-PRIV-005.yaml
+id: RMP-PRIV-005
+schema_version: 1
+revision: 1
+status: stable
+title: Utilisateurs dont le groupe principal n'est pas celui par défaut
+description: >
+  L'attribut primaryGroupID d'un utilisateur désigne un autre groupe que Domain
+  Users (513) ou Domain Guests (514). L'appartenance par groupe principal
+  n'apparaît pas dans l'attribut member du groupe : elle échappe à la plupart des
+  outils et revues d'administration, et sert de technique de dissimulation de
+  privilèges (par exemple primaryGroupID = 512, Domain Admins).
+i18n:
+  en:
+    title: Users with a non-default primary group
+category: privileged_accounts
+severity: high
+anssi_level: 1
+weight: 6
+saturation: 3
+tiering: any
+tags: [primary-group, persistence]
+references:
+  anssi:
+    - id: vuln1_primary_group_id_1000
+      relation: related
+  mitre:
+    - T1098
+target:
+  collection: users
+  requires: [ldap]
+condition:
+  engine: expr
+  # Les comptes de service gérés ont Domain Computers (515) pour groupe principal.
+  where: |
+    !(obj.primaryGroupId in [513, 514])
+    && !(obj.isManagedServiceAccount && obj.primaryGroupId == 515)
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - primaryGroupId
+    - enabled
+    - privileged
+  message: >-
+    {{ .sAMAccountName }} : primaryGroupID = {{ .primaryGroupId }}{{ if .privileged }} (privilégié){{ end }}{{ if not .enabled }}, compte désactivé{{ end }}.
+remediation:
+  summary: >
+    Rétablir Domain Users comme groupe principal. Si l'appartenance au groupe
+    actuel est légitime, l'exprimer par l'attribut member du groupe, visible de tous.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-005 - Rétablit Domain Users (513) comme groupe principal.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Le compte est d'abord ajouté
+        à Domain Users (condition requise par AD), puis primaryGroupID est remis à 513.
+        L'ancien groupe principal n'est PAS ajouté en membre explicite : le faire
+        à la main s'il est légitime.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $du = Get-ADGroup -Identity "$((Get-ADDomain -Server $Server).DomainSID)-513" -Server $Server
+    foreach ($sam in $SamAccountName) {
+        $u = Get-ADUser -Identity $sam -Server $Server -Properties primaryGroupID, MemberOf
+        Write-Host "[$sam] primaryGroupID actuel : $($u.primaryGroupID)"
+        if ($u.primaryGroupID -eq 513) { continue }
+        if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'Rétablir primaryGroupID = 513')) {
+            if ($u.MemberOf -notcontains $du.DistinguishedName) { Add-ADGroupMember -Identity $du -Members $u -Server $Server }
+            Set-ADUser -Identity $u -Server $Server -Replace @{ primaryGroupID = 513 }
+        }
+    }

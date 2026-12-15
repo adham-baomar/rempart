@@ -1,0 +1,212 @@
+// internal/cli/analyze.go
+//
+// Commande « rempart analyze <snapshot.json> » : enrichit un snapshot, évalue
+// les règles (intégrées, plus celles de --rules-dir) et affiche les résultats.
+// Aucun accès réseau : l'analyse peut se faire sur un autre poste que la
+// collecte. Le score suit docs/PHASE1-ARCHITECTURE.md §5 ; --output écrit le
+// rapport JSON complet (schemas/report.schema.json) et --html le rapport HTML
+// autonome, --sarif l'export SARIF 2.1.0. --format choisit ce qui est écrit
+// sur la sortie standard.
+package cli
+
+import (
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/adham75/rempart/internal/enrich"
+	"github.com/adham75/rempart/internal/model"
+	"github.com/adham75/rempart/internal/report"
+	"github.com/adham75/rempart/internal/rules"
+	"github.com/adham75/rempart/internal/scoring"
+)
+
+var severityOrder = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
+
+func newAnalyzeCommand(a *app) *cobra.Command {
+	var rulesDir, format, output, htmlOut, sarifOut string
+	cmd := &cobra.Command{
+		Use:   "analyze <snapshot.json>",
+		Short: "Évalue les règles sur un snapshot (sans connexion au domaine)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if format != "text" && format != "json" && format != "html" && format != "sarif" {
+				return newUsageError("--format : text, json, html ou sarif attendu, reçu %q", format)
+			}
+			if sameFile(output, htmlOut) || sameFile(output, sarifOut) || sameFile(htmlOut, sarifOut) {
+				return newUsageError("--output, --html et --sarif doivent désigner des fichiers différents")
+			}
+			f, err := os.Open(args[0])
+			if err != nil {
+				return newUsageError("snapshot illisible : %v", err)
+			}
+			defer f.Close()
+			snap, err := model.ReadSnapshot(f)
+			if err != nil {
+				return err
+			}
+
+			var extra fs.FS
+			if rulesDir != "" {
+				st, err := os.Stat(rulesDir)
+				if err != nil || !st.IsDir() {
+					return newUsageError("--rules-dir : répertoire %q introuvable", rulesDir)
+				}
+				extra = os.DirFS(rulesDir)
+			}
+			loaded, err := rules.Load(extra)
+			if err != nil {
+				return err
+			}
+			engine, err := rules.NewEngine(loaded)
+			if err != nil {
+				return err
+			}
+			er := enrich.Build(snap, snap.Meta.StartedAt)
+			findings := engine.Run(snap, er)
+			sortFindings(findings)
+
+			rep := report.Build(snap, findings, CurrentBuildInfo().Version, time.Now())
+			if output != "" {
+				if err := rep.WriteFile(output); err != nil {
+					return err
+				}
+			}
+			if htmlOut != "" {
+				if err := rep.WriteHTMLFile(htmlOut); err != nil {
+					return err
+				}
+			}
+			if sarifOut != "" {
+				if err := rep.WriteSARIFFile(sarifOut); err != nil {
+					return err
+				}
+			}
+			out := cmd.OutOrStdout()
+			switch format {
+			case "json":
+				return rep.WriteJSON(out)
+			case "html":
+				return rep.WriteHTML(out)
+			case "sarif":
+				return rep.WriteSARIF(out)
+			}
+			printScore(out, rep.Score, findings)
+			printFindings(out, snap, findings, er.Warnings)
+			if output != "" {
+				fmt.Fprintf(out, "\nRapport JSON : %s\n", output)
+			}
+			if htmlOut != "" {
+				fmt.Fprintf(out, "Rapport HTML : %s\n", htmlOut)
+			}
+			if sarifOut != "" {
+				fmt.Fprintf(out, "Export SARIF : %s\n", sarifOut)
+			}
+			return nil
+		},
+	}
+	fl := cmd.Flags()
+	fl.StringVar(&rulesDir, "rules-dir", "", "répertoire de règles YAML supplémentaires (une règle de même identifiant remplace la règle intégrée)")
+	fl.StringVar(&format, "format", "text", "sortie standard : text (lisible), json, html ou sarif (rapport complet)")
+	fl.StringVarP(&output, "output", "o", "", "écrire aussi le rapport JSON complet dans ce fichier (droits 0600)")
+	fl.StringVar(&htmlOut, "html", "", "écrire aussi le rapport HTML autonome dans ce fichier (droits 0600)")
+	fl.StringVar(&sarifOut, "sarif", "", "écrire aussi l'export SARIF 2.1.0 dans ce fichier (droits 0600)")
+	return cmd
+}
+
+// sortFindings : défauts d'abord, par sévérité puis identifiant.
+func sortFindings(fs []rules.Finding) {
+	rank := map[string]int{rules.StatusFail: 0, rules.StatusError: 1, rules.StatusNotEvaluated: 2, rules.StatusPass: 3}
+	sort.SliceStable(fs, func(i, j int) bool {
+		a, b := fs[i], fs[j]
+		if rank[a.Status] != rank[b.Status] {
+			return rank[a.Status] < rank[b.Status]
+		}
+		if severityOrder[a.Rule.Severity] != severityOrder[b.Rule.Severity] {
+			return severityOrder[a.Rule.Severity] < severityOrder[b.Rule.Severity]
+		}
+		return a.RuleID < b.RuleID
+	})
+}
+
+var statusLabels = map[string]string{
+	rules.StatusFail:         "DÉFAUT",
+	rules.StatusPass:         "conforme",
+	rules.StatusNotEvaluated: "non évaluée",
+	rules.StatusError:        "ERREUR",
+}
+
+func printFindings(w io.Writer, snap *model.Snapshot, fs []rules.Finding, warnings []string) {
+	counts := map[string]int{}
+	for _, f := range fs {
+		counts[f.Status]++
+	}
+	fmt.Fprintf(w, "Domaine %s, collecté le %s : %d règles, %d en défaut, %d conformes, %d non évaluées, %d en erreur\n",
+		snap.Domain.DNSName, snap.Meta.StartedAt.Format("2006-01-02 15:04"), len(fs),
+		counts[rules.StatusFail], counts[rules.StatusPass], counts[rules.StatusNotEvaluated], counts[rules.StatusError])
+
+	for _, f := range fs {
+		fmt.Fprintf(w, "\n[%s] %s (%s, %s) : %s\n", statusLabels[f.Status], f.RuleID, f.Rule.Severity,
+			strings.ReplaceAll(f.Rule.Category, "_", " "), f.Rule.Title)
+		switch f.Status {
+		case rules.StatusFail:
+			fmt.Fprintf(w, "  %d objet(s) en défaut sur %d examinés\n", len(f.Matches), f.Checked)
+			for _, m := range f.Matches {
+				fmt.Fprintf(w, "  - %s\n", strings.Join(strings.Fields(m.Message), " "))
+			}
+			fmt.Fprintf(w, "  Correction : %s\n", strings.Join(strings.Fields(f.Rule.Remediation.Summary), " "))
+		case rules.StatusPass:
+			fmt.Fprintf(w, "  %d objet(s) examinés\n", f.Checked)
+		default:
+			fmt.Fprintf(w, "  %s\n", f.Reason)
+		}
+	}
+	for _, msg := range warnings {
+		fmt.Fprintf(w, "avertissement : %s\n", msg)
+	}
+}
+
+// printScore affiche le score global, les catégories et les gains rapides.
+func printScore(w io.Writer, sc scoring.Result, fs []rules.Finding) {
+	note := ""
+	if sc.Indicative {
+		note = " (indicatif : " + sc.IndicativeReason + ")"
+	}
+	fmt.Fprintf(w, "Score %.0f/100, niveau de maturité %d/5%s\n", sc.Score, sc.Level, note)
+	for _, c := range sc.Categories {
+		if !c.Evaluated {
+			fmt.Fprintf(w, "  %-22s non évaluée\n", c.Label)
+			continue
+		}
+		fmt.Fprintf(w, "  %-22s %5.1f/100  niveau %d  (%d règle(s), %d en défaut)\n", c.Label, c.Score, c.Level, c.Rules, c.Failing)
+	}
+	titles := map[string]string{}
+	for _, f := range fs {
+		titles[f.RuleID] = f.Rule.Title
+	}
+	if b := sc.Blocking; b != nil {
+		fmt.Fprintf(w, "Pour passer au niveau %d : corriger %s (+%.1f points)\n", sc.Level+1, strings.Join(b.RuleIDs, ", "), b.Gain)
+	}
+	if len(sc.QuickWins) > 0 {
+		fmt.Fprintln(w, "Gains rapides (gain / effort) :")
+		for i, q := range sc.QuickWins {
+			fmt.Fprintf(w, "  %d. %s, %s : +%.1f points, effort %d\n", i+1, q.RuleIDs[0], titles[q.RuleIDs[0]], q.Gain, q.Effort)
+		}
+	}
+	fmt.Fprintln(w)
+}
+
+// sameFile indique si deux chemins de sortie non vides désignent le même fichier.
+func sameFile(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}

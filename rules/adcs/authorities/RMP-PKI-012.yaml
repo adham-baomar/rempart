@@ -1,0 +1,82 @@
+# rules/adcs/authorities/RMP-PKI-012.yaml
+id: RMP-PKI-012
+schema_version: 1
+revision: 1
+status: stable
+title: "ESC16 : extension de sécurité désactivée sur l'autorité"
+description: >
+  L'autorité n'ajoute plus l'extension de sécurité 1.3.6.1.4.1.311.25.2 (SID
+  du demandeur) à aucun certificat : le mappage fort des certificats est
+  inopérant pour toute l'autorité, comme si tous ses modèles relevaient d'ESC9.
+  Un attaquant qui peut modifier le UPN d'un compte peut obtenir un
+  certificat valable pour un autre compte.
+i18n:
+  en:
+    title: "ESC16: security extension disabled on the CA"
+category: pki_adcs
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 1
+tiering: any
+tags: [adcs, esc16, certification-authority]
+references:
+  mitre:
+    - T1649
+target:
+  collection: cert_authorities
+  requires: [ldap, ldap_adcs, rpc_registry]
+condition:
+  engine: expr
+  where: |
+    obj.registryRead && obj.securityExtensionDisabled && obj.autoIssue && len(obj.lowPrivEnrollers) > 0
+evidence:
+  fields:
+    - name
+    - dnsHostName
+    - lowPrivEnrollers
+  message: >-
+    Autorité « {{ .name }} » ({{ .dnsHostName }}) : extension 1.3.6.1.4.1.311.25.2 désactivée, inscription ouverte à {{ join .lowPrivEnrollers ", " }}.
+remediation:
+  summary: >
+    Retirer l'OID 1.3.6.1.4.1.311.25.2 de DisableExtensionList du module de
+    stratégie puis redémarrer le service de l'autorité.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-PKI-012 - Réactive l'extension de sécurité sur une autorité.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Retire l'OID 1.3.6.1.4.1.311.25.2 de DisableExtensionList.
+        La valeur actuelle est sauvegardée avant la modification, puis le
+        service de l'autorité (certsvc) est redémarré pour l'appliquer.
+    .EXAMPLE
+        .\RMP-PKI-012.ps1 -CAHost 'ca01.corp.local' -CAName 'CORP-CA' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $CAHost,
+        [Parameter(Mandatory = $true)] [string] $CAName,
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $config = "$CAHost\$CAName"
+    $current = & certutil.exe -config $config -getreg policy\DisableExtensionList
+    if ($LASTEXITCODE -ne 0) { throw "Lecture impossible (policy\DisableExtensionList) : $current" }
+    $current
+    if (-not $Apply) {
+        Write-Host "Simulation : relancer avec -Apply pour exécuter : certutil -config `"$config`" -setreg policy\DisableExtensionList -1.3.6.1.4.1.311.25.2"
+        return
+    }
+    $backup = Join-Path $BackupDirectory ("RMP-PKI-012-$CAName-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.txt')
+    $current | Set-Content -Path $backup -Encoding UTF8
+    Write-Host "Sauvegarde : $backup"
+    if ($PSCmdlet.ShouldProcess($config, "policy\DisableExtensionList -1.3.6.1.4.1.311.25.2")) {
+        & certutil.exe -config $config -setreg policy\DisableExtensionList -1.3.6.1.4.1.311.25.2
+        if ($LASTEXITCODE -ne 0) { throw "certutil -setreg a échoué" }
+        Get-Service -ComputerName $CAHost -Name certsvc | Restart-Service -Force
+        Write-Host "Valeur modifiée et service certsvc redémarré sur $CAHost."
+    }

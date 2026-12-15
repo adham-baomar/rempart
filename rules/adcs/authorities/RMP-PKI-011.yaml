@@ -1,0 +1,82 @@
+# rules/adcs/authorities/RMP-PKI-011.yaml
+id: RMP-PKI-011
+schema_version: 1
+revision: 1
+status: stable
+title: "ESC11 : chiffrement des requêtes RPC non exigé par l'autorité"
+description: >
+  Le drapeau IF_ENFORCEENCRYPTICERTREQUEST est absent : l'autorité accepte des
+  requêtes non chiffrées sur l'interface RPC ICertPassage. Un attaquant peut
+  alors relayer une authentification NTLM (contrainte depuis un contrôleur de
+  domaine, par exemple) vers l'autorité et obtenir un certificat au nom de la
+  victime.
+i18n:
+  en:
+    title: "ESC11: CA does not enforce encryption of RPC certificate requests"
+category: pki_adcs
+severity: medium
+anssi_level: 3
+weight: 4
+saturation: 1
+tiering: any
+tags: [adcs, esc11, certification-authority, relay]
+references:
+  mitre:
+    - T1649
+target:
+  collection: cert_authorities
+  requires: [ldap, ldap_adcs, rpc_registry]
+condition:
+  engine: expr
+  where: |
+    obj.registryRead && !obj.enforceEncryptRequest && obj.autoIssue
+evidence:
+  fields:
+    - name
+    - dnsHostName
+  message: >-
+    Autorité « {{ .name }} » ({{ .dnsHostName }}) : IF_ENFORCEENCRYPTICERTREQUEST absent.
+remediation:
+  summary: >
+    Activer IF_ENFORCEENCRYPTICERTREQUEST sur l'autorité puis redémarrer son
+    service. Les clients Windows XP et Windows Server 2003 ne pourront plus
+    soumettre de requêtes.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-PKI-011 - Exige le chiffrement des requêtes RPC sur une autorité.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Ajoute le drapeau IF_ENFORCEENCRYPTICERTREQUEST.
+        La valeur actuelle est sauvegardée avant la modification, puis le
+        service de l'autorité (certsvc) est redémarré pour l'appliquer.
+    .EXAMPLE
+        .\RMP-PKI-011.ps1 -CAHost 'ca01.corp.local' -CAName 'CORP-CA' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $CAHost,
+        [Parameter(Mandatory = $true)] [string] $CAName,
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $config = "$CAHost\$CAName"
+    $current = & certutil.exe -config $config -getreg CA\InterfaceFlags
+    if ($LASTEXITCODE -ne 0) { throw "Lecture impossible (CA\InterfaceFlags) : $current" }
+    $current
+    if (-not $Apply) {
+        Write-Host "Simulation : relancer avec -Apply pour exécuter : certutil -config `"$config`" -setreg CA\InterfaceFlags +IF_ENFORCEENCRYPTICERTREQUEST"
+        return
+    }
+    $backup = Join-Path $BackupDirectory ("RMP-PKI-011-$CAName-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.txt')
+    $current | Set-Content -Path $backup -Encoding UTF8
+    Write-Host "Sauvegarde : $backup"
+    if ($PSCmdlet.ShouldProcess($config, "CA\InterfaceFlags +IF_ENFORCEENCRYPTICERTREQUEST")) {
+        & certutil.exe -config $config -setreg CA\InterfaceFlags +IF_ENFORCEENCRYPTICERTREQUEST
+        if ($LASTEXITCODE -ne 0) { throw "certutil -setreg a échoué" }
+        Get-Service -ComputerName $CAHost -Name certsvc | Restart-Service -Force
+        Write-Host "Valeur modifiée et service certsvc redémarré sur $CAHost."
+    }

@@ -1,0 +1,341 @@
+// internal/collector/collector.go
+//
+// Orchestration d'une collecte : connexion au DC, lecture du RootDSE,
+// authentification, puis collecte des objets, assemblées en un model.Snapshot.
+//
+// Politique d'erreur :
+//   - connexion, RootDSE, authentification, objet domaine : bloquants (sans eux,
+//     le snapshot n'aurait pas de sens) ;
+//   - utilisateurs, groupes, ordinateurs, schéma, AD CS : une collection en échec est tracée
+//     dans Meta.Errors et les autres continuent. L'analyse marquera « non
+//     évaluées » les règles qui en dépendent, au lieu de les croire conformes.
+package collector
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"time"
+
+	"github.com/adham75/rempart/internal/collector/careg"
+	ldapc "github.com/adham75/rempart/internal/collector/ldap"
+	"github.com/adham75/rempart/internal/collector/sysvol"
+	"github.com/adham75/rempart/internal/model"
+)
+
+// Session est ce dont l'orchestration a besoin d'une connexion LDAP.
+// *ldap.Conn l'implémente ; les tests fournissent une session simulée.
+type Session interface {
+	Info() ldapc.ConnInfo
+	ReadRootDSE(ctx context.Context) (*ldapc.RootDSE, error)
+	Bind(ctx context.Context, cred ldapc.Credentials) (ldapc.BindInfo, error)
+	CollectDomain(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (model.Domain, []string, error)
+	CollectUsers(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) ([]model.User, []string, error)
+	CollectGroups(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) ([]model.Group, []string, error)
+	CollectComputers(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) ([]model.Computer, []string, error)
+	CollectSchema(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.Schema, []string, error)
+	CollectADCS(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.ADCS, []string, error)
+	CollectContainers(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.Containers, []string, error)
+	Close() error
+}
+
+// Dialer ouvre une Session.
+type Dialer func(ctx context.Context, opts ldapc.Options) (Session, error)
+
+// DefaultDialer utilise la vraie connexion LDAP.
+func DefaultDialer(ctx context.Context, opts ldapc.Options) (Session, error) {
+	conn, err := ldapc.Dial(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	return conn, nil
+}
+
+// Options paramètre une collecte.
+type Options struct {
+	LDAP        ldapc.Options
+	Credentials ldapc.Credentials
+	Collect     ldapc.CollectOptions
+	// Sysvol : lecture des ACL des dossiers de GPO dans SYSVOL. Reader nil :
+	// lecteur natif du système (Windows uniquement).
+	Sysvol SysvolOptions
+	// CARegistry : lecture du registre des autorités d'entreprise (registre
+	// distant). Reader nil : lecteur natif (Windows uniquement).
+	CARegistry  CARegistryOptions
+	ToolVersion string
+	Logger      *slog.Logger
+	Dialer      Dialer // nil = DefaultDialer
+	now         func() time.Time
+}
+
+// SysvolOptions règle la lecture de SYSVOL.
+type SysvolOptions struct {
+	Enabled bool
+	Reader  sysvol.Reader
+}
+
+// CARegistryOptions règle la lecture du registre des autorités.
+type CARegistryOptions struct {
+	Enabled bool
+	Reader  careg.Reader
+}
+
+// Run exécute une collecte complète et renvoie le snapshot.
+func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
+	log := opts.Logger
+	if log == nil {
+		log = slog.Default()
+	}
+	opts.LDAP.Logger = log
+	now := opts.now
+	if now == nil {
+		now = time.Now
+	}
+	dial := opts.Dialer
+	if dial == nil {
+		dial = DefaultDialer
+	}
+	started := now()
+
+	sess, err := dial(ctx, opts.LDAP)
+	if err != nil {
+		return nil, err
+	}
+	defer sess.Close()
+
+	// Le RootDSE est lisible avant authentification : on vérifie la cible au
+	// plus tôt et on obtient le FQDN du DC (utile à Kerberos si l'on s'est
+	// connecté par adresse IP).
+	rd, err := sess.ReadRootDSE(ctx)
+	if err != nil {
+		return nil, err
+	}
+	warnings, err := rd.Check()
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range warnings {
+		log.Warn(w)
+	}
+
+	cred := opts.Credentials
+	info := sess.Info()
+	if cred.SPN == "" && net.ParseIP(info.Target.Host) != nil && rd.DNSHostName != "" &&
+		(cred.Method == ldapc.AuthKerberos || cred.Method == ldapc.AuthSSPI) {
+		cred.SPN = "ldap/" + rd.DNSHostName
+		log.Info("SPN déduit du RootDSE", "spn", cred.SPN)
+	}
+	bind, err := sess.Bind(ctx, cred)
+	if err != nil {
+		return nil, err
+	}
+
+	snap := &model.Snapshot{
+		SchemaVersion: model.SchemaVersion,
+		Meta: model.Meta{
+			ToolVersion: opts.ToolVersion,
+			StartedAt:   started.UTC(),
+			Warnings:    warnings,
+			Stats:       map[string]int{},
+			Connection: model.Connection{
+				DC:             rd.DNSHostName,
+				Address:        info.RemoteAddr,
+				Transport:      string(info.Transport),
+				TLSVersion:     info.TLSVersion,
+				TLSVerified:    info.TLSVerified,
+				CertSHA256:     info.CertSHA256,
+				CertNotAfter:   info.CertNotAfter,
+				AuthMethod:     string(bind.Method),
+				Identity:       bind.Identity,
+				ChannelBinding: bind.ChannelBinding,
+				ClockSkew:      rd.ClockSkew,
+			},
+		},
+	}
+
+	domain, w, err := sess.CollectDomain(ctx, rd, opts.Collect)
+	if err != nil {
+		return nil, err
+	}
+	snap.Domain = domain
+	snap.Meta.Warnings = append(snap.Meta.Warnings, w...)
+
+	// Collections indépendantes : un échec n'interrompt pas les suivantes,
+	// sauf annulation explicite (Ctrl+C), qui arrête tout.
+	failed := 0
+	record := func(name string, n int, w []string, err error) error {
+		snap.Meta.Warnings = append(snap.Meta.Warnings, w...)
+		if err != nil {
+			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+				return err
+			}
+			failed++
+			log.Error("collection en échec", "collection", name, "erreur", err)
+			snap.Meta.Errors = append(snap.Meta.Errors, model.CollectionError{Collection: name, Message: err.Error()})
+			return nil
+		}
+		snap.Meta.Stats[name] = n
+		return nil
+	}
+
+	users, w, err := sess.CollectUsers(ctx, rd, opts.Collect)
+	if err := record("users", len(users), w, err); err != nil {
+		return nil, err
+	}
+	snap.Users = users
+
+	groups, w, err := sess.CollectGroups(ctx, rd, opts.Collect)
+	if err := record("groups", len(groups), w, err); err != nil {
+		return nil, err
+	}
+	snap.Groups = groups
+
+	computers, w, err := sess.CollectComputers(ctx, rd, opts.Collect)
+	if err := record("computers", len(computers), w, err); err != nil {
+		return nil, err
+	}
+	snap.Computers = computers
+
+	// Le schéma ne compte pas parmi les collections d'objets : sans lui, l'analyse
+	// des ACL perd seulement les jeux de propriétés et les noms des GUID propres
+	// à la forêt (source ldap_schema absente).
+	// Le schéma et AD CS ne comptent pas non plus parmi les collections d'objets.
+	optionalFailed := func(name string, w []string, err error) (bool, error) {
+		snap.Meta.Warnings = append(snap.Meta.Warnings, w...)
+		if err == nil {
+			return false, nil
+		}
+		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+			return true, err
+		}
+		log.Error("collection en échec", "collection", name, "erreur", err)
+		snap.Meta.Errors = append(snap.Meta.Errors, model.CollectionError{Collection: name, Message: err.Error()})
+		return true, nil
+	}
+
+	schema, w, err := sess.CollectSchema(ctx, rd, opts.Collect)
+	schemaFailed, err := optionalFailed("schema", w, err)
+	if err != nil {
+		return nil, err
+	}
+	if !schemaFailed {
+		snap.Schema = schema
+		snap.Meta.Stats["schema_attributes"] = len(schema.Attributes)
+		snap.Meta.Stats["schema_classes"] = len(schema.Classes)
+		snap.Meta.Stats["extended_rights"] = len(schema.ExtendedRights)
+	}
+
+	adcs, w, err := sess.CollectADCS(ctx, rd, opts.Collect)
+	adcsFailed, err := optionalFailed("adcs", w, err)
+	if err != nil {
+		return nil, err
+	}
+	if !adcsFailed {
+		snap.ADCS = adcs
+		snap.Meta.Stats["cert_templates"] = len(adcs.Templates)
+		snap.Meta.Stats["enrollment_services"] = len(adcs.EnrollmentServices)
+	}
+
+	containers, w, err := sess.CollectContainers(ctx, rd, opts.Collect)
+	containersFailed, err := optionalFailed("containers", w, err)
+	if err != nil {
+		return nil, err
+	}
+	if !containersFailed {
+		snap.Containers = containers
+		snap.Meta.Stats["containers"] = len(containers.Items)
+		snap.Meta.Stats["gpos"] = len(containers.GPOs)
+	}
+
+	// SYSVOL : après les GPO, sur le DC interrogé. Non bloquant.
+	sysvolOK := false
+	if opts.Sysvol.Enabled && snap.Containers != nil && len(snap.Containers.GPOs) > 0 {
+		reader := opts.Sysvol.Reader
+		if reader == nil {
+			reader = sysvol.NativeReader()
+		}
+		ok, w, err := sysvol.Collect(ctx, reader, snap.Meta.Connection.DC, snap.Containers.GPOs)
+		switch {
+		case errors.Is(err, sysvol.ErrUnsupported):
+			log.Info("SYSVOL non lu", "raison", err.Error())
+			snap.Meta.Warnings = append(snap.Meta.Warnings, w...)
+		default:
+			sysvolFailed, err := optionalFailed("sysvol", w, err)
+			if err != nil {
+				return nil, err
+			}
+			sysvolOK = ok && !sysvolFailed
+		}
+		if sysvolOK {
+			n := 0
+			for _, g := range snap.Containers.GPOs {
+				if g.Sysvol != nil && g.Sysvol.Error == "" {
+					n++
+				}
+			}
+			snap.Meta.Stats["sysvol_gpos"] = n
+			log.Info("collection terminée", "collection", "SYSVOL", "objets", n, "avertissements", len(w))
+		}
+	}
+
+	// Registre des autorités d'entreprise. Non bloquant.
+	caregOK := false
+	if opts.CARegistry.Enabled && snap.ADCS != nil && len(snap.ADCS.EnrollmentServices) > 0 {
+		reader := opts.CARegistry.Reader
+		if reader == nil {
+			reader = careg.NativeReader()
+		}
+		ok, w, err := careg.Collect(ctx, reader, snap.ADCS.EnrollmentServices)
+		switch {
+		case errors.Is(err, careg.ErrUnsupported):
+			log.Info("registre des autorités non lu", "raison", err.Error())
+			snap.Meta.Warnings = append(snap.Meta.Warnings, w...)
+		default:
+			failed, err := optionalFailed("ca_registry", w, err)
+			if err != nil {
+				return nil, err
+			}
+			caregOK = ok && !failed
+		}
+		if caregOK {
+			n := 0
+			for _, e := range snap.ADCS.EnrollmentServices {
+				if e.Registry != nil && e.Registry.Error == "" {
+					n++
+				}
+			}
+			snap.Meta.Stats["ca_registry"] = n
+			log.Info("collection terminée", "collection", "registre des autorités", "objets", n, "avertissements", len(w))
+		}
+	}
+
+	// Sources : LDAP est acquis ; les ACL ne le sont que si elles ont été
+	// demandées et que toutes les collections ont abouti.
+	snap.Meta.Sources = []string{model.SourceLDAP}
+	if opts.Collect.SecurityDescriptors && failed == 0 && domain.SecurityDescriptor != nil {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPSD)
+	}
+	if !schemaFailed {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPSchema)
+	}
+	if !adcsFailed {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPADCS)
+	}
+	if !containersFailed {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPContainers)
+	}
+	if sysvolOK {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceSMBSysvol)
+	}
+	if caregOK {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceRPCRegistry)
+	}
+	snap.Meta.Duration = now().Sub(started)
+
+	if failed == 3 {
+		return snap, fmt.Errorf("aucune collection d'objets n'a abouti (voir les erreurs)")
+	}
+	return snap, nil
+}

@@ -1,0 +1,96 @@
+# rules/ad/acl/RMP-ACL-006.yaml
+id: RMP-ACL-006
+schema_version: 1
+revision: 1
+status: stable
+title: Chemin vers le Tier 0 ouvert à tous les utilisateurs
+description: >
+  Un principal ouvert à tous (Domain Users, Authenticated Users, Everyone,
+  Domain Computers…) dispose d'un chemin de contrôle vers un objet Tier 0. Tout
+  compte du domaine, y compris un poste de travail compromis ou un compte créé
+  grâce à MachineAccountQuota, peut le suivre et obtenir le contrôle du domaine.
+i18n:
+  en:
+    title: Control path to Tier 0 open to every user
+category: acl_delegation
+severity: critical
+anssi_level: 1
+weight: 10
+saturation: 1
+tiering: any
+tags: [acl, tier0, control-path, everyone]
+references:
+  mitre:
+    - T1222.001
+    - T1098
+target:
+  collection: control_paths
+  requires: [ldap, ldap_sd]
+condition:
+  engine: expr
+  where: |
+    obj.openToAll
+evidence:
+  fields:
+    - name
+    - sourceKind
+    - target
+    - steps
+    - firstTargetDn
+  message: >-
+    {{ .name }} ({{ .sourceKind }}) atteint {{ .target }} : {{ join .steps " ; " }}.
+remediation:
+  summary: >
+    Retirer immédiatement le premier droit du chemin (objet indiqué dans
+    firstTargetDn) accordé au principal ouvert à tous, puis vérifier dans les
+    journaux (événement 5136) que le droit n'a pas déjà été utilisé.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-006 - Affiche puis retire les ACE explicites d'un principal sur un objet.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. L'ACL de l'objet est
+        sauvegardée en SDDL. Seules les ACE explicites (non héritées) accordées à
+        -Trustee sont retirées : une ACE héritée se corrige sur le conteneur
+        parent (ou sur AdminSDHolder pour un compte protégé, adminCount = 1).
+        Si -Trustee est propriétaire de l'objet, -ResetOwner rend la propriété
+        à Domain Admins.
+    .EXAMPLE
+        .\RMP-ACL-006.ps1 -TargetDN 'CN=Domain Admins,CN=Users,DC=corp,DC=local' -Trustee 'CORP\IT Ops' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $TargetDN,
+        [Parameter(Mandatory = $true)] [string] $Trustee,
+        [switch] $ResetOwner,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+        New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+    }
+    $path = "RMPAD:\$TargetDN"
+    $acl = Get-Acl -Path $path
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-006_$stamp.sddl") -Encoding UTF8 -WhatIf:$false
+    $sid = (New-Object System.Security.Principal.NTAccount($Trustee)).Translate([System.Security.Principal.SecurityIdentifier])
+    $mine = @($acl.Access | Where-Object { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) -eq $sid })
+    $mine | Format-Table AccessControlType, ActiveDirectoryRights, ObjectType, IsInherited -AutoSize
+    $changed = $false
+    foreach ($ace in $mine) {
+        if ($ace.IsInherited) { Write-Warning "ACE héritée ($($ace.ActiveDirectoryRights)) : à corriger sur le parent ou AdminSDHolder."; continue }
+        if ($ace.AccessControlType -eq 'Allow') { [void]$acl.RemoveAccessRuleSpecific($ace); $changed = $true }
+    }
+    $owner = (New-Object System.Security.Principal.NTAccount($acl.Owner)).Translate([System.Security.Principal.SecurityIdentifier])
+    if ($ResetOwner -and $owner -eq $sid) {
+        $acl.SetOwner((New-Object System.Security.Principal.SecurityIdentifier("$((Get-ADDomain -Server $Server).DomainSID)-512")))
+        $changed = $true
+    }
+    if ($changed -and $PSCmdlet.ShouldProcess($TargetDN, "Retirer les droits de $Trustee")) { Set-Acl -Path $path -AclObject $acl }

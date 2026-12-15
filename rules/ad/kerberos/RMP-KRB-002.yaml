@@ -1,0 +1,76 @@
+# rules/ad/kerberos/RMP-KRB-002.yaml
+id: RMP-KRB-002
+schema_version: 1
+revision: 1
+status: stable
+title: Comptes privilégiés sans pré-authentification Kerberos (AS-REP roasting)
+description: >
+  Un compte privilégié actif porte le drapeau DONT_REQ_PREAUTH. N'importe qui,
+  sans identifiant, peut demander un TGT à son nom et obtenir une réponse chiffrée
+  avec la clé dérivée de son mot de passe, puis la casser hors ligne. Pour un
+  compte privilégié, le succès donne directement le contrôle du domaine.
+i18n:
+  en:
+    title: Privileged accounts without Kerberos pre-authentication (AS-REP roasting)
+category: kerberos
+severity: critical
+anssi_level: 1
+weight: 9
+saturation: 2
+tiering: any
+tags: [asrep-roasting, preauth, privileged]
+references:
+  anssi:
+    - id: vuln1_kerberos_properties_preauth_priv
+      relation: exact
+  mitre:
+    - T1558.004
+target:
+  collection: accounts
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.enabled && obj.privileged && obj.preauthNotRequired
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - kind
+    - privilegedVia
+    - passwordAgeDays
+  message: >-
+    {{ .sAMAccountName }} ({{ .kind }}) : pré-authentification désactivée, privilégié via {{ join .privilegedVia ", " }},
+    mot de passe âgé de {{ .passwordAgeDays }} jours.
+remediation:
+  summary: >
+    Réactiver la pré-authentification Kerberos, puis changer le mot de passe du
+    compte : il faut le considérer comme potentiellement cassé.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-KRB-002 / RMP-KRB-003 - Réactive la pré-authentification Kerberos.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Fonctionne pour les
+        utilisateurs comme pour les ordinateurs (nom avec $).
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    foreach ($sam in $SamAccountName) {
+        $a = Get-ADObject -Server $Server -LDAPFilter "(sAMAccountName=$sam)" -Properties userAccountControl
+        if (-not $a) { Write-Warning "[$sam] introuvable."; continue }
+        if ($PSCmdlet.ShouldProcess($a.DistinguishedName, 'Exiger la pré-authentification Kerberos')) {
+            Set-ADAccountControl -Identity $a.DistinguishedName -Server $Server -DoesNotRequirePreAuth $false
+            Write-Host "[$sam] pré-authentification exigée. Changez maintenant son mot de passe."
+        }
+    }

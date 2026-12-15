@@ -1,0 +1,78 @@
+# rules/ad/kerberos/RMP-KRB-005.yaml
+id: RMP-KRB-005
+schema_version: 1
+revision: 1
+status: stable
+title: Comptes autorisant le chiffrement DES pour Kerberos
+description: >
+  Un compte actif porte le drapeau USE_DES_KEY_ONLY ou déclare DES dans
+  msDS-SupportedEncryptionTypes. DES (56 bits) se casse en quelques heures : les
+  tickets émis pour ce compte, et le mot de passe dont dérive la clé, ne sont plus
+  protégés. DES est désactivé par défaut depuis Windows Server 2008 R2 ; sa
+  présence signale une configuration héritée.
+i18n:
+  en:
+    title: Accounts allowing DES for Kerberos
+category: kerberos
+severity: high
+anssi_level: 2
+weight: 5
+saturation: 5
+tiering: any
+tags: [des, encryption]
+references:
+  anssi:
+    - id: vuln2_kerberos_properties_deskey
+      relation: exact
+  mitre:
+    - T1558
+target:
+  collection: accounts
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.enabled && (obj.desOnly || obj.desAllowed)
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - kind
+    - desOnly
+    - desAllowed
+  message: >-
+    {{ .sAMAccountName }} ({{ .kind }}) :{{ if .desOnly }} USE_DES_KEY_ONLY{{ end }}{{ if .desAllowed }} DES déclaré dans msDS-SupportedEncryptionTypes{{ end }}.
+remediation:
+  summary: >
+    Retirer USE_DES_KEY_ONLY, déclarer AES uniquement (msDS-SupportedEncryptionTypes
+    = 24) puis changer le mot de passe du compte pour générer les clés AES.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-KRB-005 - Retire DES d'un compte et n'autorise qu'AES.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Le mot de passe doit être
+        changé ensuite (pour un ordinateur : Reset-ComputerMachinePassword sur la machine).
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    foreach ($sam in $SamAccountName) {
+        $a = Get-ADObject -Server $Server -LDAPFilter "(sAMAccountName=$sam)" -Properties 'msDS-SupportedEncryptionTypes'
+        if (-not $a) { Write-Warning "[$sam] introuvable."; continue }
+        Write-Host "[$sam] msDS-SupportedEncryptionTypes actuel : $($a.'msDS-SupportedEncryptionTypes')"
+        if ($PSCmdlet.ShouldProcess($a.DistinguishedName, 'Retirer DES et n''autoriser qu''AES')) {
+            Set-ADAccountControl -Identity $a.DistinguishedName -Server $Server -UseDESKeyOnly $false
+            Set-ADObject -Identity $a -Server $Server -Replace @{ 'msDS-SupportedEncryptionTypes' = 24 }
+            Write-Host "[$sam] AES uniquement. Changez maintenant le mot de passe du compte."
+        }
+    }

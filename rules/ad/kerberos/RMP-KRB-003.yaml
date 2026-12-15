@@ -1,0 +1,75 @@
+# rules/ad/kerberos/RMP-KRB-003.yaml
+id: RMP-KRB-003
+schema_version: 1
+revision: 1
+status: stable
+title: Comptes sans pré-authentification Kerberos (AS-REP roasting)
+description: >
+  Un compte actif non privilégié porte le drapeau DONT_REQ_PREAUTH : son mot de
+  passe peut être attaqué hors ligne par n'importe qui, sans identifiant. Un
+  compte cassé donne un premier accès authentifié au domaine, point de départ de
+  la plupart des escalades de privilèges.
+i18n:
+  en:
+    title: Accounts without Kerberos pre-authentication (AS-REP roasting)
+category: kerberos
+severity: high
+anssi_level: 2
+weight: 5
+saturation: 5
+tiering: any
+tags: [asrep-roasting, preauth]
+references:
+  anssi:
+    - id: vuln2_kerberos_properties_preauth
+      relation: exact
+  mitre:
+    - T1558.004
+target:
+  collection: accounts
+  requires: [ldap]
+condition:
+  engine: expr
+  # Les comptes privilégiés sont traités par RMP-KRB-002.
+  where: |
+    obj.enabled && !obj.privileged && obj.preauthNotRequired
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - kind
+    - passwordAgeDays
+  message: >-
+    {{ .sAMAccountName }} ({{ .kind }}) : pré-authentification désactivée, mot de passe âgé de {{ .passwordAgeDays }} jours.
+remediation:
+  summary: >
+    Réactiver la pré-authentification. Si une application ancienne l'exige
+    réellement, lui imposer un mot de passe aléatoire de 30+ caractères et AES seul.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-KRB-003 - Liste puis corrige les comptes sans pré-authentification.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour réactiver la pré-authentification sur
+        tous les comptes actifs concernés. -Exclude permet d'épargner une
+        application ancienne identifiée.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string[]] $Exclude = @(),
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $filter = '(&(userAccountControl:1.2.840.113556.1.4.803:=4194304)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))'
+    foreach ($a in Get-ADObject -Server $Server -LDAPFilter $filter -Properties sAMAccountName) {
+        if ($Exclude -contains $a.sAMAccountName) { Write-Host "[$($a.sAMAccountName)] exclu."; continue }
+        if ($PSCmdlet.ShouldProcess($a.DistinguishedName, 'Exiger la pré-authentification Kerberos')) {
+            Set-ADAccountControl -Identity $a.DistinguishedName -Server $Server -DoesNotRequirePreAuth $false
+        }
+    }

@@ -1,0 +1,83 @@
+# rules/ad/privileged/RMP-PRIV-004.yaml
+id: RMP-PRIV-004
+schema_version: 1
+revision: 1
+status: stable
+title: Comptes privilégiés actifs mais inutilisés depuis plus de 90 jours
+description: >
+  Un compte utilisateur privilégié est activé alors qu'il ne s'est pas connecté
+  depuis plus de 90 jours (ou jamais, s'il a été créé il y a plus de 90 jours).
+  Un compte d'administration dormant n'est surveillé par personne : son
+  utilisation par un attaquant passe inaperçue. lastLogonTimestamp n'est répliqué
+  qu'avec une précision d'environ 14 jours, d'où le seuil large.
+i18n:
+  en:
+    title: Enabled privileged accounts unused for more than 90 days
+category: privileged_accounts
+severity: medium
+anssi_level: 2
+weight: 4
+saturation: 5
+tiering: any
+tags: [dormant, privileged]
+references:
+  anssi:
+    - id: vuln1_user_accounts_dormant
+      relation: related
+  mitre:
+    - T1078.002
+target:
+  collection: users
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.enabled
+    && obj.privileged
+    && !obj.isManagedServiceAccount
+    && obj.rid != 502
+    && (obj.lastLogonDays > 90 || (obj.lastLogonDays < 0 && obj.createdDays > 90))
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - lastLogonDays
+    - createdDays
+    - privilegedVia
+  message: >-
+    {{ .sAMAccountName }} : {{ if lt .lastLogonDays 0 }}jamais connecté (créé il y a {{ .createdDays }} jours){{ else }}dernière connexion il y a {{ .lastLogonDays }} jours{{ end }},
+    privilégié via {{ join .privilegedVia ", " }}.
+remediation:
+  summary: >
+    Désactiver les comptes privilégiés inutilisés, ou les retirer des groupes
+    privilégiés. Les comptes de secours doivent être exclus par une procédure
+    documentée et surveillés (alerte sur chaque ouverture de session).
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-004 - Désactive les comptes privilégiés dormants indiqués.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour désactiver. La description du compte
+        est complétée avec la date et la raison, pour faciliter la réactivation.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    foreach ($sam in $SamAccountName) {
+        $u = Get-ADUser -Identity $sam -Server $Server -Properties LastLogonDate, Description
+        Write-Host "[$sam] dernière connexion : $($u.LastLogonDate)"
+        if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'Désactiver le compte')) {
+            $note = "Désactivé le $(Get-Date -Format 'yyyy-MM-dd') (RMP-PRIV-004, compte dormant). $($u.Description)"
+            Set-ADUser -Identity $u -Server $Server -Description $note.Trim()
+            Disable-ADAccount -Identity $u -Server $Server
+        }
+    }

@@ -1,0 +1,7 @@
+# .gitattributes
+# Fins de ligne LF partout : la documentation générée (docs/RULES.md) et les
+# fichiers de test sont comparés octet par octet, y compris sous Windows.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.exe binary
+*.zip binary

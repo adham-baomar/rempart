@@ -1,0 +1,109 @@
+# rules/ad/kerberos/RMP-KRB-001.yaml
+id: RMP-KRB-001
+schema_version: 1
+revision: 1
+status: stable
+title: Comptes privilégiés exposés au Kerberoasting (SPN)
+description: >
+  Un compte utilisateur actif, membre direct ou indirect d'un groupe privilégié,
+  possède au moins un servicePrincipalName. N'importe quel utilisateur authentifié
+  peut demander un ticket de service (TGS) pour ce SPN et tenter de casser hors ligne
+  le mot de passe du compte. En cas de succès, l'attaquant obtient directement des
+  privilèges élevés sur le domaine. Le risque est aggravé si le compte accepte RC4
+  ou si son mot de passe n'a pas été changé depuis longtemps.
+i18n:
+  en:
+    title: Privileged accounts exposed to Kerberoasting (SPN)
+category: kerberos
+severity: critical
+anssi_level: 1
+weight: 10
+saturation: 3
+tiering: any
+tags: [kerberoasting, spn, privileged]
+references:
+  anssi:
+    - id: vuln1_spn_priv
+      relation: exact
+  mitre:
+    - T1558.003
+  links:
+    - https://cyber.gouv.fr/publications/points-de-controle-active-directory
+    - https://attack.mitre.org/techniques/T1558/003/
+target:
+  collection: users
+  requires: [ldap]
+condition:
+  engine: expr
+  # obj = utilisateur normalisé et enrichi (cf. internal/model/principal.go)
+  #  - privileged : appartenance transitive (primaryGroupID inclus) à un groupe protégé
+  #  - isManagedServiceAccount : gMSA/sMSA, mot de passe aléatoire de 240 octets → exclu
+  #  - rid 502 : krbtgt (SPN kadmin/changepw par conception) → exclu
+  where: |
+    obj.enabled
+    && len(obj.servicePrincipalNames) > 0
+    && obj.privileged
+    && !obj.isManagedServiceAccount
+    && obj.rid != 502
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - servicePrincipalNames
+    - privilegedVia
+    - passwordAgeDays
+    - rc4Allowed
+  message: >-
+    {{ .sAMAccountName }} : {{ len .servicePrincipalNames }} SPN ({{ join .servicePrincipalNames ", " }}),
+    privilégié via {{ join .privilegedVia ", " }}, mot de passe âgé de {{ .passwordAgeDays }} jours{{ if .rc4Allowed }}, RC4 accepté{{ end }}.
+remediation:
+  summary: >
+    Supprimer les SPN des comptes privilégiés. Si le service est nécessaire, le faire
+    tourner sous un gMSA non privilégié, ou à défaut retirer le compte des groupes
+    privilégiés, imposer un mot de passe aléatoire de 30+ caractères et AES uniquement.
+  effort: 2
+  references:
+    - https://learn.microsoft.com/windows-server/security/group-managed-service-accounts/group-managed-service-accounts-overview
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-KRB-001 - Retire les SPN des comptes privilégiés (Kerberoasting).
+    .DESCRIPTION
+        Simulation par défaut. Ajouter -Apply pour modifier l'annuaire.
+        Les SPN existants sont sauvegardés avant toute modification.
+        À exécuter depuis un poste d'administration Tier 0.
+    .EXAMPLE
+        .\RMP-KRB-001.ps1 -SamAccountName svc_sql_adm            # simulation
+        .\RMP-KRB-001.ps1 -SamAccountName svc_sql_adm -Apply     # application
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+        [string] $Server = (Get-ADDomainController -Discover -Service PrimaryDC).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+
+    foreach ($sam in $SamAccountName) {
+        $user = Get-ADUser -Identity $sam -Server $Server -Properties servicePrincipalName, 'msDS-SupportedEncryptionTypes'
+        $spns = @($user.servicePrincipalName)
+        if ($spns.Count -eq 0) { Write-Verbose "$sam : aucun SPN, rien à faire."; continue }
+
+        $stamp  = Get-Date -Format 'yyyyMMdd-HHmmss'
+        $backup = Join-Path $BackupDirectory "RMP-KRB-001_${sam}_${stamp}.txt"
+        $spns | Set-Content -Path $backup -Encoding UTF8 -WhatIf:$false
+        Write-Host "[$sam] $($spns.Count) SPN sauvegardés dans $backup"
+
+        if ($PSCmdlet.ShouldProcess($user.DistinguishedName, "Supprimer $($spns.Count) SPN")) {
+            Set-ADUser -Identity $user -Server $Server -Clear servicePrincipalName
+            Write-Host "[$sam] SPN supprimés. Restauration : Set-ADUser $sam -ServicePrincipalNames @{Add=(Get-Content '$backup')}"
+        }
+    }
+    # Si le SPN doit être conservé temporairement, durcir le compte (AES128 + AES256 uniquement) :
+    #   Set-ADUser <sam> -Replace @{'msDS-SupportedEncryptionTypes' = 24}
+    # puis changer son mot de passe pour un secret aléatoire de 30+ caractères.

@@ -1,0 +1,22 @@
+# .gitignore
+# Binaires et archives de compilation
+/rempart
+/rempart.exe
+/dist/
+/build/
+*.test
+*.test.exe
+*.out
+
+# Données d'audit : ne jamais les versionner
+rempart-*.json
+rapport*.json
+rapport*.html
+*.sarif
+
+# Éditeurs et systèmes
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db

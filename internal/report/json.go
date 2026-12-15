@@ -1,0 +1,244 @@
+// internal/report/json.go
+//
+// Rapport d'audit au format JSON : contrat stable et versionné entre Rempart et
+// les outils qui le consomment (SIEM, tableaux de bord, mode diff, rapport HTML).
+// Le rapport HTML (html.go) est produit à partir de la même structure.
+// Sa structure est décrite par schemas/report.schema.json ; toute évolution
+// incompatible incrémente ReportVersion.
+//
+// Le rapport ne contient aucun secret ni descripteur brut : uniquement les
+// constats, leurs preuves, le score et le contexte de la collecte.
+package report
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/adham75/rempart/internal/model"
+	"github.com/adham75/rempart/internal/rules"
+	"github.com/adham75/rempart/internal/scoring"
+)
+
+// ReportVersion est la version du format produit.
+const ReportVersion = 1
+
+// Report est le rapport complet.
+type Report struct {
+	ReportVersion int            `json:"report_version"`
+	Tool          Tool           `json:"tool"`
+	GeneratedAt   time.Time      `json:"generated_at"`
+	Domain        Domain         `json:"domain"`
+	Collection    Collection     `json:"collection"`
+	Score         scoring.Result `json:"score"`
+	Summary       Summary        `json:"summary"`
+	Findings      []Finding      `json:"findings"`
+}
+
+// Tool identifie le binaire qui a produit le rapport.
+type Tool struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
+// Domain résume le domaine audité.
+type Domain struct {
+	DNSName               string `json:"dns_name"`
+	NetBIOSName           string `json:"netbios_name,omitempty"`
+	SID                   string `json:"sid"`
+	ForestDNSName         string `json:"forest_dns_name,omitempty"`
+	FunctionalLevel       string `json:"functional_level,omitempty"`
+	DomainFunctionalLevel int    `json:"domain_functional_level"`
+}
+
+// Collection résume la collecte dont provient l'analyse.
+type Collection struct {
+	ToolVersion string                  `json:"tool_version"`
+	StartedAt   time.Time               `json:"started_at"`
+	DurationMS  int64                   `json:"duration_ms"`
+	DC          string                  `json:"dc"`
+	Transport   string                  `json:"transport"`
+	TLSVerified bool                    `json:"tls_verified"`
+	AuthMethod  string                  `json:"auth_method"`
+	Identity    string                  `json:"identity"`
+	Sources     []string                `json:"sources"`
+	Stats       map[string]int          `json:"stats,omitempty"`
+	Warnings    []string                `json:"warnings"`
+	Errors      []model.CollectionError `json:"errors"`
+}
+
+// Summary compte les règles par statut et les constats par sévérité.
+type Summary struct {
+	Rules      int            `json:"rules"`
+	ByStatus   map[string]int `json:"by_status"`
+	BySeverity map[string]int `json:"failing_by_severity"`
+}
+
+// Finding est le résultat d'une règle avec ses métadonnées.
+type Finding struct {
+	RuleID      string        `json:"rule_id"`
+	Revision    int           `json:"revision"`
+	Title       string        `json:"title"`
+	Description string        `json:"description"`
+	Category    string        `json:"category"`
+	Severity    string        `json:"severity"`
+	ANSSILevel  int           `json:"anssi_level"`
+	Weight      int           `json:"weight"`
+	Status      string        `json:"status"`
+	Reason      string        `json:"reason,omitempty"`
+	Checked     int           `json:"checked"`
+	Penalty     float64       `json:"penalty"`
+	Tags        []string      `json:"tags"`
+	References  References    `json:"references"`
+	Remediation Remediation   `json:"remediation"`
+	Matches     []rules.Match `json:"matches"`
+}
+
+// References regroupe les correspondances avec les référentiels.
+type References struct {
+	ANSSI []string `json:"anssi"`
+	MITRE []string `json:"mitre"`
+	CIS   []string `json:"cis"`
+	Links []string `json:"links"`
+}
+
+// Remediation décrit la correction.
+type Remediation struct {
+	Summary    string   `json:"summary"`
+	Effort     int      `json:"effort"`
+	PowerShell string   `json:"powershell"`
+	References []string `json:"references"`
+}
+
+// ScoreInputs convertit les constats en entrées du calcul de score.
+func ScoreInputs(findings []rules.Finding) []scoring.Input {
+	in := make([]scoring.Input, 0, len(findings))
+	for _, f := range findings {
+		r := f.Rule
+		if r.Status == "deprecated" {
+			continue
+		}
+		x := scoring.Input{
+			RuleID: r.ID, Category: r.Category, Severity: r.Severity, ANSSILevel: r.ANSSILevel,
+			Weight: r.Weight, Saturation: r.Saturation, Effort: r.Remediation.Effort,
+			Evaluated: f.Status == rules.StatusPass || f.Status == rules.StatusFail,
+			Failing:   len(f.Matches),
+		}
+		for _, m := range f.Matches {
+			if m.Tier0 {
+				x.Tier0 = true
+				break
+			}
+		}
+		in = append(in, x)
+	}
+	return in
+}
+
+// Build assemble le rapport.
+func Build(snap *model.Snapshot, findings []rules.Finding, toolVersion string, now time.Time) *Report {
+	score := scoring.Compute(ScoreInputs(findings))
+	penalties := map[string]float64{}
+	for _, r := range score.Rules {
+		penalties[r.RuleID] = r.Penalty
+	}
+	m := snap.Meta
+	rep := &Report{
+		ReportVersion: ReportVersion,
+		Tool:          Tool{Name: "rempart", Version: toolVersion},
+		GeneratedAt:   now.UTC(),
+		Domain: Domain{
+			DNSName: snap.Domain.DNSName, NetBIOSName: snap.Domain.NetBIOSName, SID: snap.Domain.SID.String(),
+			ForestDNSName: snap.Domain.ForestDNSName, FunctionalLevel: snap.Domain.FunctionalLevelLabel,
+			DomainFunctionalLevel: snap.Domain.DomainFunctionalLevel,
+		},
+		Collection: Collection{
+			ToolVersion: m.ToolVersion, StartedAt: m.StartedAt, DurationMS: m.Duration.Milliseconds(),
+			DC: m.Connection.DC, Transport: m.Connection.Transport, TLSVerified: m.Connection.TLSVerified,
+			AuthMethod: m.Connection.AuthMethod, Identity: m.Connection.Identity,
+			Sources: nonNil(m.Sources), Stats: m.Stats, Warnings: nonNil(m.Warnings), Errors: m.Errors,
+		},
+		Score:   score,
+		Summary: Summary{Rules: len(findings), ByStatus: map[string]int{}, BySeverity: map[string]int{}},
+	}
+	if rep.Collection.Errors == nil {
+		rep.Collection.Errors = []model.CollectionError{}
+	}
+	for _, f := range findings {
+		r := f.Rule
+		rep.Summary.ByStatus[f.Status]++
+		if f.Status == rules.StatusFail {
+			rep.Summary.BySeverity[r.Severity]++
+		}
+		ff := Finding{
+			RuleID: r.ID, Revision: r.Revision, Title: r.Title, Description: r.Description,
+			Category: r.Category, Severity: r.Severity, ANSSILevel: r.ANSSILevel, Weight: r.Weight,
+			Status: f.Status, Reason: f.Reason, Checked: f.Checked, Penalty: penalties[r.ID],
+			Tags: nonNil(r.Tags),
+			Remediation: Remediation{Summary: r.Remediation.Summary, Effort: r.Remediation.Effort,
+				PowerShell: r.Remediation.PowerShell, References: nonNil(r.Remediation.References)},
+			Matches: f.Matches,
+			References: References{ANSSI: []string{}, MITRE: nonNil(r.References.MITRE), CIS: []string{},
+				Links: nonNil(r.References.Links)},
+		}
+		if ff.Matches == nil {
+			ff.Matches = []rules.Match{}
+		}
+		for _, a := range r.References.ANSSI {
+			ff.References.ANSSI = append(ff.References.ANSSI, a.ID)
+		}
+		for _, c := range r.References.CIS {
+			ff.References.CIS = append(ff.References.CIS, c.Benchmark+" "+c.Control)
+		}
+		rep.Findings = append(rep.Findings, ff)
+	}
+	if rep.Findings == nil {
+		rep.Findings = []Finding{}
+	}
+	return rep
+}
+
+// WriteJSON écrit le rapport, indenté.
+func (r *Report) WriteJSON(w io.Writer) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(r)
+}
+
+// WriteFile écrit le rapport JSON de façon atomique, avec les droits 0600 :
+// il décrit les faiblesses du domaine.
+func (r *Report) WriteFile(path string) error {
+	return writeAtomic(path, ".rempart-report-*.json", r.WriteJSON)
+}
+
+// writeAtomic écrit dans un fichier temporaire du même répertoire (créé en
+// 0600 par os.CreateTemp) puis le renomme : un lecteur ne voit jamais de
+// fichier partiel, et une erreur laisse l'éventuel fichier précédent intact.
+func writeAtomic(path, pattern string, write func(io.Writer) error) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), pattern)
+	if err != nil {
+		return fmt.Errorf("écriture du rapport : %w", err)
+	}
+	defer os.Remove(tmp.Name())
+	if err := write(tmp); err != nil {
+		tmp.Close()
+		return fmt.Errorf("écriture du rapport : %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("écriture du rapport : %w", err)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return fmt.Errorf("écriture du rapport : %w", err)
+	}
+	return nil
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}

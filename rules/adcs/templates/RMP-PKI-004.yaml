@@ -1,0 +1,100 @@
+# rules/adcs/templates/RMP-PKI-004.yaml
+id: RMP-PKI-004
+schema_version: 1
+revision: 1
+status: stable
+title: "ESC4 : modèle de certificat modifiable par des utilisateurs non privilégiés"
+description: >
+  Un principal ouvert à tous (Domain Users, Authenticated Users, Everyone…) peut
+  modifier un modèle de certificat : contrôle total, écriture de la DACL, du
+  propriétaire ou de toutes les propriétés, ou il en est le propriétaire. Il peut
+  alors le rendre vulnérable à ESC1 (sujet fourni, EKU d'authentification), s'y
+  inscrire et usurper n'importe quel compte. Un modèle non publié reste exploitable
+  dès qu'une autorité le publie.
+i18n:
+  en:
+    title: "ESC4: certificate template writable by unprivileged users"
+category: pki_adcs
+severity: critical
+anssi_level: 1
+weight: 9
+saturation: 2
+tiering: any
+tags: [adcs, esc4, acl, certificate-template]
+references:
+  anssi:
+    - id: vuln1_adcs_template_control
+      relation: exact
+  mitre:
+    - T1649
+    - T1222.001
+target:
+  collection: cert_templates
+  requires: [ldap, ldap_sd, ldap_adcs]
+condition:
+  engine: expr
+  where: |
+    len(obj.lowPrivWriters) > 0
+evidence:
+  fields:
+    - name
+    - distinguishedName
+    - published
+    - lowPrivWriters
+  message: >-
+    Modèle « {{ .name }} »{{ if .published }} (publié){{ else }} (non publié){{ end }} : modifiable par {{ join .lowPrivWriters ", " }}.
+remediation:
+  summary: >
+    Retirer les droits d'écriture des principaux ouverts à tous et rendre le
+    propriétaire à Enterprise Admins ; seuls les administrateurs Tier 0 de la PKI
+    doivent pouvoir modifier un modèle.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PKI-004 - Retire les droits d'écriture d'un principal sur un modèle.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. L'ACL est sauvegardée en
+        SDDL. Sont retirées les ACE explicites accordant à -Principal un droit
+        d'écriture (GenericAll, GenericWrite, WriteDacl, WriteOwner, WriteProperty).
+        -ResetOwner rend le propriétaire à Enterprise Admins.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $Template,
+        [Parameter(Mandatory = $true)] [string[]] $Principal,
+        [switch] $ResetOwner,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $config = (Get-ADRootDSE -Server $Server).configurationNamingContext
+    $dn = "CN=$Template,CN=Certificate Templates,CN=Public Key Services,CN=Services,$config"
+    if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+        New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+    }
+    $path = "RMPAD:\$dn"
+    $acl = Get-Acl -Path $path
+    $acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-PKI-004_$Template.sddl") -Encoding UTF8 -WhatIf:$false
+    $R = [System.DirectoryServices.ActiveDirectoryRights]
+    $write = $R::GenericAll -bor $R::GenericWrite -bor $R::WriteDacl -bor $R::WriteOwner -bor $R::WriteProperty
+    $sids = $Principal | ForEach-Object { (New-Object System.Security.Principal.NTAccount($_)).Translate([System.Security.Principal.SecurityIdentifier]) }
+    foreach ($ace in @($acl.Access)) {
+        if ($ace.AccessControlType -ne 'Allow' -or $ace.IsInherited) { continue }
+        if (-not ($ace.ActiveDirectoryRights -band $write)) { continue }
+        $aceSid = $ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier])
+        if ($sids -contains $aceSid) {
+            Write-Host "ACE retirée : $($ace.IdentityReference) $($ace.ActiveDirectoryRights)"
+            [void]$acl.RemoveAccessRuleSpecific($ace)
+        }
+    }
+    if ($ResetOwner) {
+        $ea = New-Object System.Security.Principal.SecurityIdentifier("$((Get-ADDomain -Server $Server).DomainSID)-519")
+        $acl.SetOwner($ea)
+    }
+    if ($PSCmdlet.ShouldProcess($dn, 'Appliquer l''ACL corrigée')) { Set-Acl -Path $path -AclObject $acl }
