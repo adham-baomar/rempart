@@ -211,7 +211,8 @@
             "script_secrets",
             "gpo_user_rights",
             "gpo_local_groups",
-            "dc_hardening"
+            "dc_hardening",
+            "host_hardening"
           ]
         },
         "requires": {

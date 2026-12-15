@@ -78,6 +78,13 @@ func (winReader) Read(host string) (*model.DCRegistry, error) {
 		{model.RegLsa, model.ValLmCompat, &out.LmCompatibilityLevel},
 		{model.RegLanManServer, model.ValSMBRequireSign, &out.SMBRequireSignature},
 		{model.RegSpooler, model.ValServiceStart, &out.SpoolerStart},
+		{model.RegLsa, model.ValNoLMHash, &out.NoLMHash},
+		{model.RegMSV10, model.ValNTLMMinClientSec, &out.NTLMMinClientSec},
+		{model.RegMSV10, model.ValNTLMMinServerSec, &out.NTLMMinServerSec},
+		{model.RegMSV10, model.ValRestrictSendingNTLM, &out.RestrictSendingNTLM},
+		{model.RegMSV10, model.ValAuditReceivingNTLM, &out.AuditReceivingNTLM},
+		{model.RegNetlogonParameters, model.ValAuditNTLMInDomain, &out.AuditNTLMInDomain},
+		{model.RegNetlogonParameters, model.ValRestrictNTLMInDomain, &out.RestrictNTLMInDomain},
 	} {
 		p, err := dword(hklm, v.path, v.name)
 		if err != nil {

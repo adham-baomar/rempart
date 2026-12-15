@@ -1,0 +1,119 @@
+# rules/ad/ntlm/RMP-PROTO-027.yaml
+id: RMP-PROTO-027
+schema_version: 1
+revision: 1
+status: stable
+title: Hachage LM des mots de passe conservé
+description: >
+  Une GPO règle « Sécurité réseau : ne pas stocker de valeur de hachage de
+  niveau LAN Manager lors du prochain changement de mot de passe » (NoLMHash)
+  sur Désactivé (0) pour un ordinateur actif : à chaque changement de mot de
+  passe, le hachage LM (mot de passe en majuscules, coupé en deux moitiés de
+  7 caractères, sans sel) est de nouveau enregistré, dans l'annuaire sur un
+  contrôleur de domaine, dans la base SAM locale ailleurs. Il se casse en
+  quelques minutes. Windows vaut 1 par défaut depuis Vista. Valeur lue dans
+  le registre des DC quand il est collecté, sinon déduite des GPO.
+i18n:
+  en:
+    title: LM password hashes stored
+category: protocols_gpo
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 5
+tiering: any
+tags: [ntlm, lm, password-storage, hardening]
+references:
+  mitre:
+    - T1003
+    - T1110.002
+target:
+  collection: host_hardening
+  requires: [ldap, smb_gpo_content]
+condition:
+  engine: expr
+  where: |
+    obj.storesLmHash
+evidence:
+  fields:
+    - name
+    - roleLabel
+    - noLmHash
+    - noLmHashOrigin
+  message: >-
+    {{ .name }} ({{ .roleLabel }}) conserve le hachage LM des mots de passe (NoLMHash = {{ .noLmHash }}, source : {{ .noLmHashOrigin }}).
+remediation:
+  summary: >
+    Régler la stratégie sur Activé (NoLMHash = 1) dans la GPO concernée, puis
+    faire changer les mots de passe des comptes modifiés depuis la
+    dégradation : l'ancien hachage LM n'est effacé qu'au changement suivant.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory, GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-PROTO-027 - Stockage du hachage LM.
+    .DESCRIPTION
+        Lit HKLM\SYSTEM\CurrentControlSet\Control\Lsa\NoLMHash sur les ordinateurs Windows
+        actifs (connectés depuis 90 jours ; -SearchBase pour limiter à une UO).
+        Par défaut, simulation seulement : lit le registre de chaque ordinateur
+        visé (registre à distance ; un ordinateur injoignable est signalé et
+        ignoré) et indique ceux qui ne sont pas conformes (non configuré ou différent de 0 ; la valeur écrite est 1).
+        Avec -Apply, sauvegarde la GPO indiquée (Backup-GPO) puis y écrit les
+        valeurs attendues (Set-GPRegistryValue, lu par Rempart dans Registry.pol) ;
+        lier cette GPO aux UO concernées si ce n'est pas déjà le cas.
+        Les hachages LM déjà enregistrés ne disparaissent qu'au changement de mot de passe suivant.
+    .EXAMPLE
+        .\RMP-PROTO-027.ps1
+    .EXAMPLE
+        .\RMP-PROTO-027.ps1 -GpoName 'SEC - Durcissement NTLM' -Apply
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Domain = $env:USERDNSDOMAIN,
+        [string] $GpoName,
+        [string] $SearchBase,
+        [switch] $Apply,
+        [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-027')
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $values = @(
+        @{ Key = 'SYSTEM\CurrentControlSet\Control\Lsa'; Name = 'NoLMHash'; Want = 1 }
+    )
+    $limit = (Get-Date).AddDays(-90)
+    $search = @{ Filter = 'Enabled -eq $true -and OperatingSystem -like "Windows*"'; Properties = 'DNSHostName','LastLogonDate','OperatingSystem'; Server = $Domain }
+    if ($SearchBase) { $search.SearchBase = $SearchBase }
+    $targets = Get-ADComputer @search | Where-Object { $_.LastLogonDate -ge $limit -and $_.DNSHostName } | ForEach-Object { $_.DNSHostName }
+    $bad = 0
+    foreach ($h in $targets) {
+        try {
+            $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $h)
+            $read = @{}
+            foreach ($v in $values) {
+                $k = $hklm.OpenSubKey($v.Key)
+                $read[$v.Name] = if ($k) { $k.GetValue($v.Name); $k.Close() } else { $null }
+            }
+            $hklm.Close()
+        } catch { Write-Warning "$h : registre illisible ($($_.Exception.Message))"; continue }
+        $ok = $null -eq $read['NoLMHash'] -or [int]$read['NoLMHash'] -ne 0
+        if (-not $ok) { $bad++ }
+        $state = ($values | ForEach-Object { $x = $read[$_.Name]; '{0}={1}' -f $_.Name, $(if ($null -eq $x) { 'non configuré' } else { $x }) }) -join ', '
+        [pscustomobject]@{ Ordinateur = $h; Valeurs = $state; Conforme = $ok }
+    }
+    if ($bad -eq 0) { Write-Host 'Aucun ordinateur lu n''est en défaut.' }
+    if (-not $Apply) {
+        Write-Host "Simulation : $bad ordinateur(s) non conforme(s). Relancer avec -GpoName <GPO> -Apply pour écrire les valeurs attendues dans une GPO."
+        return
+    }
+    if (-not $GpoName) { throw 'Préciser -GpoName : la GPO (liée aux UO concernées) qui recevra les valeurs.' }
+    $gpo = Get-GPO -Name $GpoName -Domain $Domain
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-027' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+    foreach ($v in $values) {
+        Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$($v.Key)" -ValueName $v.Name -Type DWord -Value $v.Want | Out-Null
+        Write-Host "$($v.Name) = $($v.Want) écrit dans la GPO « $GpoName »."
+    }
+    Write-Host 'Appliqué au prochain rafraîchissement (gpupdate /force sur les ordinateurs, ou au prochain redémarrage).'

@@ -1,0 +1,124 @@
+# rules/ad/ntlm/RMP-PROTO-026.yaml
+id: RMP-PROTO-026
+schema_version: 1
+revision: 1
+status: stable
+title: Ordinateurs qui envoient des réponses NTLMv1 ou LM
+description: >
+  Une GPO règle « Sécurité réseau : niveau d'authentification LAN Manager »
+  (LmCompatibilityLevel) sous 3 sur un serveur membre ou un poste de travail
+  actif : comme client, il répond aux défis NTLM en NTLMv1 (et en LM sous 2).
+  Un attaquant qui provoque une authentification (coercition, empoisonnement
+  LLMNR/NBT-NS, partage piégé) obtient une réponse NTLMv1 qui se ramène au
+  hachage NT du compte, y compris celui de l'ordinateur, par tables
+  précalculées ou cassage de DES. Windows vaut 3 par défaut (NTLMv2
+  seulement) : seule une GPO ou une configuration locale le dégrade. Les
+  contrôleurs de domaine relèvent de RMP-PROTO-023. Valeur déduite des GPO
+  qui s'appliquent à l'ordinateur (GptTmpl.inf et Registry.pol) ; une
+  valeur posée localement n'est pas vue.
+i18n:
+  en:
+    title: Computers sending NTLMv1 or LM responses
+category: protocols_gpo
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 10
+tiering: any
+tags: [ntlm, ntlmv1, lm, member-servers, workstations, hardening]
+references:
+  mitre:
+    - T1557.001
+    - T1110.002
+target:
+  collection: host_hardening
+  requires: [ldap, smb_gpo_content]
+condition:
+  engine: expr
+  where: |
+    obj.role != "dc" && obj.sendsNtlmv1
+evidence:
+  fields:
+    - name
+    - roleLabel
+    - lmCompatibilityLevel
+    - lmCompatibilityOrigin
+    - sendsLm
+  message: >-
+    {{ .name }} ({{ .roleLabel }}) envoie des réponses NTLMv1{{ if .sendsLm }} et LM{{ end }} (LmCompatibilityLevel = {{ .lmCompatibilityLevel }}, source : {{ .lmCompatibilityOrigin }}).
+remediation:
+  summary: >
+    Retirer la GPO qui abaisse le niveau, ou régler « Sécurité réseau : niveau
+    d'authentification LAN Manager » sur « Envoyer uniquement les réponses
+    NTLMv2. Refuser LM et NTLM » (5) dans une GPO liée aux UO des serveurs et
+    des postes, après avoir vérifié qu'aucun ancien équipement n'exige NTLMv1.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory, GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-PROTO-026 - Niveau d'authentification LAN Manager des serveurs et postes.
+    .DESCRIPTION
+        Lit HKLM\SYSTEM\CurrentControlSet\Control\Lsa\LmCompatibilityLevel sur les ordinateurs
+        Windows actifs (connectés depuis 90 jours ; -SearchBase pour limiter à une UO).
+        Par défaut, simulation seulement : lit le registre de chaque ordinateur
+        visé (registre à distance ; un ordinateur injoignable est signalé et
+        ignoré) et indique ceux qui ne sont pas conformes (non configuré ou au moins 3 ; la valeur écrite est 5).
+        Avec -Apply, sauvegarde la GPO indiquée (Backup-GPO) puis y écrit les
+        valeurs attendues (Set-GPRegistryValue, lu par Rempart dans Registry.pol) ;
+        lier cette GPO aux UO concernées si ce n'est pas déjà le cas.
+        Les équipements qui n'acceptent que NTLMv1 ne pourront plus être joints.
+    .EXAMPLE
+        .\RMP-PROTO-026.ps1
+    .EXAMPLE
+        .\RMP-PROTO-026.ps1 -GpoName 'SEC - Durcissement NTLM' -Apply
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Domain = $env:USERDNSDOMAIN,
+        [string] $GpoName,
+        [string] $SearchBase,
+        [switch] $Apply,
+        [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-026')
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $values = @(
+        @{ Key = 'SYSTEM\CurrentControlSet\Control\Lsa'; Name = 'LmCompatibilityLevel'; Want = 5 }
+    )
+    $limit = (Get-Date).AddDays(-90)
+    $search = @{ Filter = 'Enabled -eq $true -and OperatingSystem -like "Windows*"'; Properties = 'DNSHostName','LastLogonDate','OperatingSystem'; Server = $Domain }
+    if ($SearchBase) { $search.SearchBase = $SearchBase }
+    $targets = Get-ADComputer @search | Where-Object { $_.LastLogonDate -ge $limit -and $_.DNSHostName } | ForEach-Object { $_.DNSHostName }
+    $bad = 0
+    foreach ($h in $targets) {
+        try {
+            $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $h)
+            $read = @{}
+            foreach ($v in $values) {
+                $k = $hklm.OpenSubKey($v.Key)
+                $read[$v.Name] = if ($k) { $k.GetValue($v.Name); $k.Close() } else { $null }
+            }
+            $hklm.Close()
+        } catch { Write-Warning "$h : registre illisible ($($_.Exception.Message))"; continue }
+        $ok = $null -eq $read['LmCompatibilityLevel'] -or [int]$read['LmCompatibilityLevel'] -ge 3
+        if (-not $ok) { $bad++ }
+        $state = ($values | ForEach-Object { $x = $read[$_.Name]; '{0}={1}' -f $_.Name, $(if ($null -eq $x) { 'non configuré' } else { $x }) }) -join ', '
+        [pscustomobject]@{ Ordinateur = $h; Valeurs = $state; Conforme = $ok }
+    }
+    if ($bad -eq 0) { Write-Host 'Aucun ordinateur lu n''est en défaut.' }
+    if (-not $Apply) {
+        Write-Host "Simulation : $bad ordinateur(s) non conforme(s). Relancer avec -GpoName <GPO> -Apply pour écrire les valeurs attendues dans une GPO."
+        return
+    }
+    if (-not $GpoName) { throw 'Préciser -GpoName : la GPO (liée aux UO concernées) qui recevra les valeurs.' }
+    $gpo = Get-GPO -Name $GpoName -Domain $Domain
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-026' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+    foreach ($v in $values) {
+        Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$($v.Key)" -ValueName $v.Name -Type DWord -Value $v.Want | Out-Null
+        Write-Host "$($v.Name) = $($v.Want) écrit dans la GPO « $GpoName »."
+    }
+    Write-Host 'Appliqué au prochain rafraîchissement (gpupdate /force sur les ordinateurs, ou au prochain redémarrage).'

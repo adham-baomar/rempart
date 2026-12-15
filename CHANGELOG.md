@@ -3,6 +3,33 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+72 règles. Nouvelle collecte requise (Windows, `--auth sspi`) pour lire `Registry.pol` et les
+nouvelles valeurs NTLM du registre des DC. Le format du snapshot reste en version 1 (champs
+facultatifs).
+
+### Ajouté
+
+- **Registry.pol** : la partie ordinateur des modèles d'administration de chaque GPO
+  (`Machine/Registry.pol`, format PReg) est lue, pour les clés de sécurité suivies (`Lsa`,
+  `MSV1_0`, `Netlogon`, `NTDS`, `LanManServer`, `LanmanWorkstation`). Une valeur écrite par
+  `Set-GPRegistryValue` (scripts de correction de Rempart) est donc désormais vue, y compris
+  pour les règles des contrôleurs de domaine ; dans une même GPO, le modèle de sécurité
+  l'emporte.
+- **Durcissement NTLM des ordinateurs actifs** (DC, serveurs membres et postes connectés
+  depuis 90 jours) : collection `host_hardening`, valeurs déduites des GPO (registre lu pour
+  les DC), bloc « Durcissement NTLM des ordinateurs actifs » dans `rempart inspect`. Le
+  registre des DC lit en plus NoLMHash, NTLMMinClientSec, NTLMMinServerSec,
+  RestrictSendingNTLMTraffic, AuditReceivingNTLMTraffic, AuditNTLMInDomain et
+  RestrictNTLMInDomain.
+- **RMP-PROTO-026** (élevée) : serveur membre ou poste qui envoie des réponses NTLMv1 ou LM
+  (LmCompatibilityLevel < 3).
+- **RMP-PROTO-027** (élevée) : hachage LM des mots de passe conservé (NoLMHash = 0).
+- **RMP-PROTO-028** (moyenne) : sécurité de session NTLM minimale sans NTLMv2 ou sans
+  128 bits.
+- **RMP-PROTO-029** (faible) : contrôleur de domaine sans audit de NTLM.
+
 ## [1.4.0] - 2026-12-15
 
 68 règles (59 en 1.3.0). Nouvelle collecte requise (Windows, `--auth sspi`) pour les groupes

@@ -119,6 +119,31 @@ func dch(name string, opts ...func(*enrich.DCHardening)) enrich.DCHardening {
 
 func dcs(hs ...enrich.DCHardening) enrich.Result { return enrich.Result{DCHardening: hs} }
 
+// hh construit un ordinateur durci (valeurs NTLM conformes) ; rôle déduit du
+// nom : DC* contrôleur de domaine, SRV* serveur, sinon poste.
+func hh(name string, opts ...func(*enrich.HostHardening)) enrich.HostHardening {
+	h := enrich.HostHardening{
+		Name: name, Role: enrich.RoleWorkstation, RoleLabel: "poste de travail", GPOs: []string{},
+		LmCompatibilityLevel: 5, LmCompatibilityOrigin: "GPO « NTLM »",
+		NoLMHash: 1, NoLMHashOrigin: "défaut de Windows (aucune GPO ne le configure)",
+		NTLMMinClientSec: 537395200, NTLMMinClientSecOrigin: "GPO « NTLM »",
+		NTLMMinServerSec: 537395200, NTLMMinServerSecOrigin: "GPO « NTLM »",
+		NTLMSessionSecure: true, NTLMSessionGaps: []string{}, AuditNTLMInDomain: -1,
+	}
+	switch {
+	case strings.HasPrefix(name, "DC"):
+		h.Role, h.RoleLabel, h.AuditNTLMInDomain, h.AuditNTLMInDomainOrigin, h.NTLMAudited = enrich.RoleDC, "contrôleur de domaine", 7, "registre du DC", true
+	case strings.HasPrefix(name, "SRV"):
+		h.Role, h.RoleLabel = enrich.RoleServer, "serveur membre"
+	}
+	for _, o := range opts {
+		o(&h)
+	}
+	return h
+}
+
+func hosts(hs ...enrich.HostHardening) enrich.Result { return enrich.Result{HostHardening: hs} }
+
 func psos(ps ...enrich.PasswordPolicy) enrich.Result { return enrich.Result{PasswordPolicies: ps} }
 
 // pc construit un poste Windows actif, sans LAPS.
@@ -574,6 +599,37 @@ func batchCases() []batchCase {
 			dch("DC02$"),
 		), []string{"DC01$"}, "n'exige pas la signature SMB (source : GPO « Default Domain Controllers Policy »)."},
 
+		{"RMP-PROTO-026", hosts(
+			hh("PC01$", func(h *enrich.HostHardening) {
+				h.LmCompatibilityLevel, h.SendsNTLMv1, h.SendsLM, h.LmCompatibilityOrigin = 1, true, true, "GPO « Legacy »"
+			}),
+			hh("SRV01$", func(h *enrich.HostHardening) { h.LmCompatibilityLevel, h.SendsNTLMv1 = 2, true }),
+			hh("DC01$", func(h *enrich.HostHardening) { h.LmCompatibilityLevel, h.SendsNTLMv1 = 2, true }), // RMP-PROTO-023
+			hh("PC02$", func(h *enrich.HostHardening) { h.LmCompatibilityLevel = 3 }),
+		), []string{"PC01$", "SRV01$"}, "PC01$ (poste de travail) envoie des réponses NTLMv1 et LM (LmCompatibilityLevel = 1, source : GPO « Legacy »)."},
+		{"RMP-PROTO-027", hosts(
+			hh("DC01$", func(h *enrich.HostHardening) {
+				h.NoLMHash, h.StoresLMHash, h.NoLMHashOrigin = 0, true, "registre du DC"
+			}),
+			hh("PC01$"),
+		), []string{"DC01$"}, "DC01$ (contrôleur de domaine) conserve le hachage LM des mots de passe (NoLMHash = 0, source : registre du DC)."},
+		{"RMP-PROTO-028", hosts(
+			hh("SRV01$", func(h *enrich.HostHardening) {
+				h.NTLMMinClientSec, h.NTLMMinServerSec, h.NTLMSessionSecure = 536870912, 536870912, false
+				h.NTLMMinClientSecOrigin, h.NTLMMinServerSecOrigin = "défaut de Windows (aucune GPO ne le configure)", "défaut de Windows (aucune GPO ne le configure)"
+				h.NTLMSessionGaps = []string{"client : sécurité de session NTLMv2 non exigée", "serveur : sécurité de session NTLMv2 non exigée"}
+			}),
+			hh("PC01$"),
+		), []string{"SRV01$"}, "SRV01$ (serveur membre) : client : sécurité de session NTLMv2 non exigée ; serveur : sécurité de session NTLMv2 non exigée (NTLMMinClientSec = 536870912, source : défaut de Windows (aucune GPO ne le configure)"},
+		{"RMP-PROTO-029", hosts(
+			hh("DC01$", func(h *enrich.HostHardening) {
+				h.AuditNTLMInDomain, h.NTLMAudited, h.AuditNTLMInDomainOrigin = 0, false, "registre du DC"
+				h.AuditReceivingNTLMOrigin = "registre du DC"
+			}),
+			hh("DC02$"),
+			hh("PC01$"), // pas un DC
+		), []string{"DC01$"}, "Le contrôleur de domaine DC01$ n'audite pas NTLM (AuditNTLMInDomain = 0, source : registre du DC ; AuditReceivingNTLMTraffic = 0, source : registre du DC)."},
+
 		{"RMP-PKI-002", enrich.Result{Templates: []enrich.Template{
 			tpl("HitAny", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{model.EKUAnyPurpose} }),
 			tpl("HitNoEKU", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{} }),
@@ -755,6 +811,7 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.MemberServers = slices.DeleteFunc(slices.Clone(er.MemberServers), func(m enrich.MemberServer) bool { return in(m.SAMAccountName) })
 	er.GPOUserRights = slices.DeleteFunc(slices.Clone(er.GPOUserRights), func(g enrich.GPOUserRight) bool { return in(g.Name) })
 	er.DCHardening = slices.DeleteFunc(slices.Clone(er.DCHardening), func(h enrich.DCHardening) bool { return in(h.Name) })
+	er.HostHardening = slices.DeleteFunc(slices.Clone(er.HostHardening), func(h enrich.HostHardening) bool { return in(h.Name) })
 	er.GPOLocalGroups = slices.DeleteFunc(slices.Clone(er.GPOLocalGroups), func(g enrich.GPOLocalGroup) bool { return in(g.Name) })
 	er.ScriptSecrets = slices.DeleteFunc(slices.Clone(er.ScriptSecrets), func(g enrich.ScriptSecret) bool { return in(g.Name) })
 	er.GPPPasswords = slices.DeleteFunc(slices.Clone(er.GPPPasswords), func(g enrich.GPPPassword) bool { return in(g.Name) })
@@ -777,7 +834,7 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 68 {
-		t.Errorf("%d règles intégrées, 68 attendues", len(rs))
+	if len(rs) != 72 {
+		t.Errorf("%d règles intégrées, 72 attendues", len(rs))
 	}
 }

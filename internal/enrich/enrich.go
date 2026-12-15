@@ -49,6 +49,9 @@ type Result struct {
 	// DCHardening : signature LDAP et SMB, liaison de canal, NTLMv1 et
 	// Spouleur, par contrôleur de domaine.
 	DCHardening []DCHardening
+	// HostHardening : NTLM (et, plus tard, protection de LSA) sur chaque
+	// ordinateur Windows actif, d'après les GPO (et le registre des DC).
+	HostHardening []HostHardening
 	// Unavailable : collections qui ne peuvent pas être évaluées sur ce
 	// snapshot, avec la raison (les règles qui les lisent sont non évaluées).
 	Unavailable map[string]string
@@ -84,6 +87,10 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	r.DCHardening = enrichDCHardening(snap, r.Computers)
 	if why := dcHardeningUnavailable(snap); why != "" {
 		r.Unavailable["dc_hardening"] = why
+	}
+	r.HostHardening = enrichHostHardening(snap, r.Computers)
+	if why := hostHardeningUnavailable(snap); why != "" {
+		r.Unavailable["host_hardening"] = why
 	}
 	r.GPPPasswords = enrichGPPPasswords(snap, r.Accounts, now)
 	var scripts int

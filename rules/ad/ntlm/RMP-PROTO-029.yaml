@@ -1,0 +1,118 @@
+# rules/ad/ntlm/RMP-PROTO-029.yaml
+id: RMP-PROTO-029
+schema_version: 1
+revision: 1
+status: stable
+title: Contrôleurs de domaine sans audit de NTLM
+description: >
+  Ni « Sécurité réseau : restreindre NTLM : auditer l'authentification NTLM
+  dans ce domaine » (AuditNTLMInDomain) ni « … : auditer le trafic NTLM
+  entrant » (AuditReceivingNTLMTraffic) ne sont activés sur un contrôleur de
+  domaine. Sans ces journaux (Applications et services > Microsoft > Windows >
+  NTLM > Operational), impossible de savoir quels clients et serveurs
+  utilisent encore NTLM, préalable à toute restriction de NTLM et au passage
+  du niveau LAN Manager à 5. Valeurs lues dans le registre des DC quand il
+  est collecté, sinon déduites des GPO.
+i18n:
+  en:
+    title: Domain controllers without NTLM auditing
+category: protocols_gpo
+severity: low
+anssi_level: 4
+weight: 2
+saturation: 2
+tiering: any
+tags: [ntlm, audit, domain-controllers, logging]
+references:
+  mitre:
+    - T1550.002
+target:
+  collection: host_hardening
+  requires: [ldap, smb_gpo_content]
+condition:
+  engine: expr
+  where: |
+    obj.role == "dc" && !obj.ntlmAudited
+evidence:
+  fields:
+    - name
+    - auditNtlmInDomain
+    - auditNtlmInDomainOrigin
+    - auditReceivingNtlm
+    - auditReceivingNtlmOrigin
+  message: >-
+    Le contrôleur de domaine {{ .name }} n'audite pas NTLM (AuditNTLMInDomain = {{ .auditNtlmInDomain }}, source : {{ .auditNtlmInDomainOrigin }} ; AuditReceivingNTLMTraffic = {{ .auditReceivingNtlm }}, source : {{ .auditReceivingNtlmOrigin }}).
+remediation:
+  summary: >
+    Dans la GPO des contrôleurs de domaine, activer « Restreindre NTLM :
+    auditer l'authentification NTLM dans ce domaine » (Activer tout, 7) et
+    « Restreindre NTLM : auditer le trafic NTLM entrant » (pour tous les
+    comptes, 2), puis exploiter le journal NTLM/Operational.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory, GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-PROTO-029 - Audit de NTLM sur les contrôleurs de domaine.
+    .DESCRIPTION
+        Lit HKLM\SYSTEM\CurrentControlSet\Services\Netlogon\Parameters\AuditNTLMInDomain et
+        HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0\AuditReceivingNTLMTraffic sur chaque
+        contrôleur de domaine.
+        Par défaut, simulation seulement : lit le registre de chaque ordinateur
+        visé (registre à distance ; un ordinateur injoignable est signalé et
+        ignoré) et indique ceux qui ne sont pas conformes (au moins l'un des deux audits activé).
+        Avec -Apply, sauvegarde la GPO indiquée (Backup-GPO) puis y écrit les
+        valeurs attendues (Set-GPRegistryValue, lu par Rempart dans Registry.pol) ;
+        lier cette GPO aux UO concernées si ce n'est pas déjà le cas.
+        L'audit ne bloque rien : il remplit le journal NTLM/Operational des DC.
+    .EXAMPLE
+        .\RMP-PROTO-029.ps1
+    .EXAMPLE
+        .\RMP-PROTO-029.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Domain = $env:USERDNSDOMAIN,
+        [string] $GpoName = 'Default Domain Controllers Policy',
+        [switch] $Apply,
+        [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-029')
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $values = @(
+        @{ Key = 'SYSTEM\CurrentControlSet\Services\Netlogon\Parameters'; Name = 'AuditNTLMInDomain'; Want = 7 }
+        @{ Key = 'SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0'; Name = 'AuditReceivingNTLMTraffic'; Want = 2 }
+    )
+    $targets = Get-ADDomainController -Filter * -Server $Domain | ForEach-Object { $_.HostName }
+    $bad = 0
+    foreach ($h in $targets) {
+        try {
+            $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $h)
+            $read = @{}
+            foreach ($v in $values) {
+                $k = $hklm.OpenSubKey($v.Key)
+                $read[$v.Name] = if ($k) { $k.GetValue($v.Name); $k.Close() } else { $null }
+            }
+            $hklm.Close()
+        } catch { Write-Warning "$h : registre illisible ($($_.Exception.Message))"; continue }
+        $ok = @($values | Where-Object { $null -ne $read[$_.Name] -and [int]$read[$_.Name] -gt 0 }).Count -gt 0
+        if (-not $ok) { $bad++ }
+        $state = ($values | ForEach-Object { $x = $read[$_.Name]; '{0}={1}' -f $_.Name, $(if ($null -eq $x) { 'non configuré' } else { $x }) }) -join ', '
+        [pscustomobject]@{ Ordinateur = $h; Valeurs = $state; Conforme = $ok }
+    }
+    if ($bad -eq 0) { Write-Host 'Aucun ordinateur lu n''est en défaut.' }
+    if (-not $Apply) {
+        Write-Host "Simulation : $bad ordinateur(s) non conforme(s). Relancer avec -GpoName <GPO> -Apply pour écrire les valeurs attendues dans une GPO."
+        return
+    }
+    if (-not $GpoName) { throw 'Préciser -GpoName : la GPO (liée aux UO concernées) qui recevra les valeurs.' }
+    $gpo = Get-GPO -Name $GpoName -Domain $Domain
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-029' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+    foreach ($v in $values) {
+        Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$($v.Key)" -ValueName $v.Name -Type DWord -Value $v.Want | Out-Null
+        Write-Host "$($v.Name) = $($v.Want) écrit dans la GPO « $GpoName »."
+    }
+    Write-Host 'Appliqué au prochain rafraîchissement (gpupdate /force sur les DC).'

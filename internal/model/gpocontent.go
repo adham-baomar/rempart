@@ -33,8 +33,11 @@ type GPOContent struct {
 	// RegistryValues et Services : sections [Registry Values] et
 	// [Service General Setting] du modèle de sécurité (options de sécurité,
 	// type de démarrage des services).
+	// Les valeurs de Registry.pol (Source registry.pol) suivent celles du
+	// modèle de sécurité ; PolicyFile : Machine/Registry.pol lu.
 	RegistryValues []RegistryValue  `json:"registry_values,omitempty"`
 	Services       []ServiceSetting `json:"services,omitempty"`
+	PolicyFile     bool             `json:"policy_file,omitempty"`
 	// Truncated : une limite (nombre ou taille de fichiers) a été atteinte.
 	Truncated bool `json:"truncated,omitempty"`
 	// Error : lecture impossible ou partielle de la GPO.

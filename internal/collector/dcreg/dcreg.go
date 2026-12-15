@@ -6,7 +6,12 @@
 //	HKLM\SYSTEM\CurrentControlSet\Services\NTDS\Parameters
 //	    LDAPServerIntegrity (signature LDAP), LdapEnforceChannelBinding
 //	HKLM\SYSTEM\CurrentControlSet\Control\Lsa
-//	    LmCompatibilityLevel (LM et NTLMv1)
+//	    LmCompatibilityLevel (LM et NTLMv1), NoLMHash
+//	HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0
+//	    NTLMMinClientSec, NTLMMinServerSec, RestrictSendingNTLMTraffic,
+//	    AuditReceivingNTLMTraffic
+//	HKLM\SYSTEM\CurrentControlSet\Services\Netlogon\Parameters
+//	    AuditNTLMInDomain, RestrictNTLMInDomain
 //	HKLM\SYSTEM\CurrentControlSet\Services\LanManServer\Parameters
 //	    RequireSecuritySignature (signature SMB)
 //	HKLM\SYSTEM\CurrentControlSet\Services\Spooler

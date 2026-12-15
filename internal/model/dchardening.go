@@ -13,18 +13,28 @@ const SourceRPCDCRegistry = "rpc_dc_registry"
 
 // Clés et valeurs de registre suivies (chemins relatifs à HKLM).
 const (
-	RegNTDSParameters   = `SYSTEM\CurrentControlSet\Services\NTDS\Parameters`
-	RegLsa              = `SYSTEM\CurrentControlSet\Control\Lsa`
-	RegLanManServer     = `SYSTEM\CurrentControlSet\Services\LanManServer\Parameters`
-	RegSpooler          = `SYSTEM\CurrentControlSet\Services\Spooler`
-	ValLDAPIntegrity    = "LDAPServerIntegrity"
-	ValLDAPCBT          = "LdapEnforceChannelBinding"
-	ValLmCompat         = "LmCompatibilityLevel"
-	ValSMBRequireSign   = "RequireSecuritySignature"
-	ValServiceStart     = "Start"
-	SpoolerService      = "Spooler"
-	SpoolerStateRunning = "running"
-	SpoolerStateStopped = "stopped"
+	RegNTDSParameters = `SYSTEM\CurrentControlSet\Services\NTDS\Parameters`
+	RegLsa            = `SYSTEM\CurrentControlSet\Control\Lsa`
+	RegLanManServer   = `SYSTEM\CurrentControlSet\Services\LanManServer\Parameters`
+	RegSpooler        = `SYSTEM\CurrentControlSet\Services\Spooler`
+	ValLDAPIntegrity  = "LDAPServerIntegrity"
+	ValLDAPCBT        = "LdapEnforceChannelBinding"
+	ValLmCompat       = "LmCompatibilityLevel"
+	ValSMBRequireSign = "RequireSecuritySignature"
+	ValServiceStart   = "Start"
+	// NTLM (v1.5) : MSV1_0 et Netlogon.
+	RegMSV10                = `SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0`
+	RegNetlogonParameters   = `SYSTEM\CurrentControlSet\Services\Netlogon\Parameters`
+	ValNoLMHash             = "NoLMHash"
+	ValNTLMMinClientSec     = "NTLMMinClientSec"
+	ValNTLMMinServerSec     = "NTLMMinServerSec"
+	ValRestrictSendingNTLM  = "RestrictSendingNTLMTraffic"
+	ValAuditReceivingNTLM   = "AuditReceivingNTLMTraffic"
+	ValAuditNTLMInDomain    = "AuditNTLMInDomain"
+	ValRestrictNTLMInDomain = "RestrictNTLMInDomain"
+	SpoolerService          = "Spooler"
+	SpoolerStateRunning     = "running"
+	SpoolerStateStopped     = "stopped"
 )
 
 // DCRegistry : valeurs lues sur un contrôleur de domaine. Une valeur absente
@@ -48,18 +58,36 @@ type DCRegistry struct {
 	SpoolerStart *uint32 `json:"spooler_start,omitempty"`
 	SpoolerState string  `json:"spooler_state,omitempty"`
 	SpoolerError string  `json:"spooler_error,omitempty"`
+	// NTLM (v1.5, facultatifs) : NoLMHash (Lsa), NTLMMinClientSec,
+	// NTLMMinServerSec, RestrictSendingNTLMTraffic, AuditReceivingNTLMTraffic
+	// (Lsa\MSV1_0), AuditNTLMInDomain et RestrictNTLMInDomain
+	// (Netlogon\Parameters).
+	NoLMHash             *uint32 `json:"no_lm_hash,omitempty"`
+	NTLMMinClientSec     *uint32 `json:"ntlm_min_client_sec,omitempty"`
+	NTLMMinServerSec     *uint32 `json:"ntlm_min_server_sec,omitempty"`
+	RestrictSendingNTLM  *uint32 `json:"restrict_sending_ntlm,omitempty"`
+	AuditReceivingNTLM   *uint32 `json:"audit_receiving_ntlm,omitempty"`
+	AuditNTLMInDomain    *uint32 `json:"audit_ntlm_in_domain,omitempty"`
+	RestrictNTLMInDomain *uint32 `json:"restrict_ntlm_in_domain,omitempty"`
 	// Error : registre illisible (les champs sont alors vides).
 	Error string `json:"error,omitempty"`
 }
 
 // RegistryValue est une ligne de la section [Registry Values] de GptTmpl.inf :
-// « MACHINE\System\…\LDAPServerIntegrity=4,2 » (type 4 = REG_DWORD).
+// « MACHINE\System\…\LDAPServerIntegrity=4,2 » (type 4 = REG_DWORD), ou une
+// valeur de la partie ordinateur de Registry.pol (modèles d'administration,
+// Set-GPRegistryValue), de même forme : un DWORD est écrit en décimal.
 type RegistryValue struct {
 	// Key : chemin complet sans le préfixe MACHINE\ (casse d'origine).
 	Key   string `json:"key"`
 	Type  int    `json:"type"`
 	Value string `json:"value"`
+	// Source : vide pour GptTmpl.inf, RegistrySourcePol pour Registry.pol.
+	Source string `json:"source,omitempty"`
 }
+
+// RegistrySourcePol : valeur lue dans Machine/Registry.pol.
+const RegistrySourcePol = "registry.pol"
 
 // ServiceSetting est une ligne de la section [Service General Setting] :
 // « "Spooler",4,"" » (2 automatique, 3 manuel, 4 désactivé).

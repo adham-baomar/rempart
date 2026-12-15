@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-68 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+72 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -86,6 +86,8 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-023](#rmp-proto-023) | élevée | NTLMv1 ou LM accepté par un contrôleur de domaine |
 | [RMP-PROTO-024](#rmp-proto-024) | élevée | Service Spouleur d'impression actif sur un contrôleur de domaine |
 | [RMP-PROTO-025](#rmp-proto-025) | élevée | Signature SMB non exigée par un contrôleur de domaine |
+| [RMP-PROTO-026](#rmp-proto-026) | élevée | Ordinateurs qui envoient des réponses NTLMv1 ou LM |
+| [RMP-PROTO-027](#rmp-proto-027) | élevée | Hachage LM des mots de passe conservé |
 | [RMP-PROTO-001](#rmp-proto-001) | moyenne | Tout utilisateur peut joindre des ordinateurs au domaine (MachineAccountQuota) |
 | [RMP-PROTO-002](#rmp-proto-002) | moyenne | Politique de mots de passe du domaine trop faible |
 | [RMP-PROTO-004](#rmp-proto-004) | moyenne | Aucun verrouillage de compte après échecs d'authentification |
@@ -94,8 +96,10 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-010](#rmp-proto-010) | moyenne | Ordinateurs Windows actifs sans LAPS |
 | [RMP-PROTO-019](#rmp-proto-019) | moyenne | Comptes Tier 0 ajoutés par GPO aux administrateurs ou au Bureau à distance de machines hors Tier 0 |
 | [RMP-PROTO-022](#rmp-proto-022) | moyenne | Liaison de canal LDAP (EPA) non exigée par un contrôleur de domaine |
+| [RMP-PROTO-028](#rmp-proto-028) | moyenne | Sécurité de session NTLM minimale insuffisante |
 | [RMP-PROTO-005](#rmp-proto-005) | faible | Niveau fonctionnel du domaine inférieur à Windows Server 2016 |
 | [RMP-PROTO-011](#rmp-proto-011) | faible | Mot de passe LAPS expiré depuis plus de 30 jours sur un ordinateur actif |
+| [RMP-PROTO-029](#rmp-proto-029) | faible | Contrôleurs de domaine sans audit de NTLM |
 
 ## Comptes privilégiés
 
@@ -4409,6 +4413,208 @@ Write-Host "$name = $want écrit dans la GPO « $GpoName » ; appliqué au proch
 
 </details>
 
+### RMP-PROTO-026
+
+**Ordinateurs qui envoient des réponses NTLMv1 ou LM**
+
+*Computers sending NTLMv1 or LM responses*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `host_hardening` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1557.001, T1110.002 |
+
+Une GPO règle « Sécurité réseau : niveau d'authentification LAN Manager » (LmCompatibilityLevel) sous 3 sur un serveur membre ou un poste de travail actif : comme client, il répond aux défis NTLM en NTLMv1 (et en LM sous 2). Un attaquant qui provoque une authentification (coercition, empoisonnement LLMNR/NBT-NS, partage piégé) obtient une réponse NTLMv1 qui se ramène au hachage NT du compte, y compris celui de l'ordinateur, par tables précalculées ou cassage de DES. Windows vaut 3 par défaut (NTLMv2 seulement) : seule une GPO ou une configuration locale le dégrade. Les contrôleurs de domaine relèvent de RMP-PROTO-023. Valeur déduite des GPO qui s'appliquent à l'ordinateur (GptTmpl.inf et Registry.pol) ; une valeur posée localement n'est pas vue.
+
+Condition :
+
+```
+obj.role != "dc" && obj.sendsNtlmv1
+```
+
+**Correction** (effort 2) : Retirer la GPO qui abaisse le niveau, ou régler « Sécurité réseau : niveau d'authentification LAN Manager » sur « Envoyer uniquement les réponses NTLMv2. Refuser LM et NTLM » (5) dans une GPO liée aux UO des serveurs et des postes, après avoir vérifié qu'aucun ancien équipement n'exige NTLMv1.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory, GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-026 - Niveau d'authentification LAN Manager des serveurs et postes.
+.DESCRIPTION
+    Lit HKLM\SYSTEM\CurrentControlSet\Control\Lsa\LmCompatibilityLevel sur les ordinateurs
+    Windows actifs (connectés depuis 90 jours ; -SearchBase pour limiter à une UO).
+    Par défaut, simulation seulement : lit le registre de chaque ordinateur
+    visé (registre à distance ; un ordinateur injoignable est signalé et
+    ignoré) et indique ceux qui ne sont pas conformes (non configuré ou au moins 3 ; la valeur écrite est 5).
+    Avec -Apply, sauvegarde la GPO indiquée (Backup-GPO) puis y écrit les
+    valeurs attendues (Set-GPRegistryValue, lu par Rempart dans Registry.pol) ;
+    lier cette GPO aux UO concernées si ce n'est pas déjà le cas.
+    Les équipements qui n'acceptent que NTLMv1 ne pourront plus être joints.
+.EXAMPLE
+    .\RMP-PROTO-026.ps1
+.EXAMPLE
+    .\RMP-PROTO-026.ps1 -GpoName 'SEC - Durcissement NTLM' -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [string] $GpoName,
+    [string] $SearchBase,
+    [switch] $Apply,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-026')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$values = @(
+    @{ Key = 'SYSTEM\CurrentControlSet\Control\Lsa'; Name = 'LmCompatibilityLevel'; Want = 5 }
+)
+$limit = (Get-Date).AddDays(-90)
+$search = @{ Filter = 'Enabled -eq $true -and OperatingSystem -like "Windows*"'; Properties = 'DNSHostName','LastLogonDate','OperatingSystem'; Server = $Domain }
+if ($SearchBase) { $search.SearchBase = $SearchBase }
+$targets = Get-ADComputer @search | Where-Object { $_.LastLogonDate -ge $limit -and $_.DNSHostName } | ForEach-Object { $_.DNSHostName }
+$bad = 0
+foreach ($h in $targets) {
+    try {
+        $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $h)
+        $read = @{}
+        foreach ($v in $values) {
+            $k = $hklm.OpenSubKey($v.Key)
+            $read[$v.Name] = if ($k) { $k.GetValue($v.Name); $k.Close() } else { $null }
+        }
+        $hklm.Close()
+    } catch { Write-Warning "$h : registre illisible ($($_.Exception.Message))"; continue }
+    $ok = $null -eq $read['LmCompatibilityLevel'] -or [int]$read['LmCompatibilityLevel'] -ge 3
+    if (-not $ok) { $bad++ }
+    $state = ($values | ForEach-Object { $x = $read[$_.Name]; '{0}={1}' -f $_.Name, $(if ($null -eq $x) { 'non configuré' } else { $x }) }) -join ', '
+    [pscustomobject]@{ Ordinateur = $h; Valeurs = $state; Conforme = $ok }
+}
+if ($bad -eq 0) { Write-Host 'Aucun ordinateur lu n''est en défaut.' }
+if (-not $Apply) {
+    Write-Host "Simulation : $bad ordinateur(s) non conforme(s). Relancer avec -GpoName <GPO> -Apply pour écrire les valeurs attendues dans une GPO."
+    return
+}
+if (-not $GpoName) { throw 'Préciser -GpoName : la GPO (liée aux UO concernées) qui recevra les valeurs.' }
+$gpo = Get-GPO -Name $GpoName -Domain $Domain
+New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-026' | Out-Null
+Write-Host "GPO sauvegardée dans $BackupDirectory"
+foreach ($v in $values) {
+    Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$($v.Key)" -ValueName $v.Name -Type DWord -Value $v.Want | Out-Null
+    Write-Host "$($v.Name) = $($v.Want) écrit dans la GPO « $GpoName »."
+}
+Write-Host 'Appliqué au prochain rafraîchissement (gpupdate /force sur les ordinateurs, ou au prochain redémarrage).'
+```
+
+</details>
+
+### RMP-PROTO-027
+
+**Hachage LM des mots de passe conservé**
+
+*LM password hashes stored*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `host_hardening` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1003, T1110.002 |
+
+Une GPO règle « Sécurité réseau : ne pas stocker de valeur de hachage de niveau LAN Manager lors du prochain changement de mot de passe » (NoLMHash) sur Désactivé (0) pour un ordinateur actif : à chaque changement de mot de passe, le hachage LM (mot de passe en majuscules, coupé en deux moitiés de 7 caractères, sans sel) est de nouveau enregistré, dans l'annuaire sur un contrôleur de domaine, dans la base SAM locale ailleurs. Il se casse en quelques minutes. Windows vaut 1 par défaut depuis Vista. Valeur lue dans le registre des DC quand il est collecté, sinon déduite des GPO.
+
+Condition :
+
+```
+obj.storesLmHash
+```
+
+**Correction** (effort 2) : Régler la stratégie sur Activé (NoLMHash = 1) dans la GPO concernée, puis faire changer les mots de passe des comptes modifiés depuis la dégradation : l'ancien hachage LM n'est effacé qu'au changement suivant.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory, GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-027 - Stockage du hachage LM.
+.DESCRIPTION
+    Lit HKLM\SYSTEM\CurrentControlSet\Control\Lsa\NoLMHash sur les ordinateurs Windows
+    actifs (connectés depuis 90 jours ; -SearchBase pour limiter à une UO).
+    Par défaut, simulation seulement : lit le registre de chaque ordinateur
+    visé (registre à distance ; un ordinateur injoignable est signalé et
+    ignoré) et indique ceux qui ne sont pas conformes (non configuré ou différent de 0 ; la valeur écrite est 1).
+    Avec -Apply, sauvegarde la GPO indiquée (Backup-GPO) puis y écrit les
+    valeurs attendues (Set-GPRegistryValue, lu par Rempart dans Registry.pol) ;
+    lier cette GPO aux UO concernées si ce n'est pas déjà le cas.
+    Les hachages LM déjà enregistrés ne disparaissent qu'au changement de mot de passe suivant.
+.EXAMPLE
+    .\RMP-PROTO-027.ps1
+.EXAMPLE
+    .\RMP-PROTO-027.ps1 -GpoName 'SEC - Durcissement NTLM' -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [string] $GpoName,
+    [string] $SearchBase,
+    [switch] $Apply,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-027')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$values = @(
+    @{ Key = 'SYSTEM\CurrentControlSet\Control\Lsa'; Name = 'NoLMHash'; Want = 1 }
+)
+$limit = (Get-Date).AddDays(-90)
+$search = @{ Filter = 'Enabled -eq $true -and OperatingSystem -like "Windows*"'; Properties = 'DNSHostName','LastLogonDate','OperatingSystem'; Server = $Domain }
+if ($SearchBase) { $search.SearchBase = $SearchBase }
+$targets = Get-ADComputer @search | Where-Object { $_.LastLogonDate -ge $limit -and $_.DNSHostName } | ForEach-Object { $_.DNSHostName }
+$bad = 0
+foreach ($h in $targets) {
+    try {
+        $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $h)
+        $read = @{}
+        foreach ($v in $values) {
+            $k = $hklm.OpenSubKey($v.Key)
+            $read[$v.Name] = if ($k) { $k.GetValue($v.Name); $k.Close() } else { $null }
+        }
+        $hklm.Close()
+    } catch { Write-Warning "$h : registre illisible ($($_.Exception.Message))"; continue }
+    $ok = $null -eq $read['NoLMHash'] -or [int]$read['NoLMHash'] -ne 0
+    if (-not $ok) { $bad++ }
+    $state = ($values | ForEach-Object { $x = $read[$_.Name]; '{0}={1}' -f $_.Name, $(if ($null -eq $x) { 'non configuré' } else { $x }) }) -join ', '
+    [pscustomobject]@{ Ordinateur = $h; Valeurs = $state; Conforme = $ok }
+}
+if ($bad -eq 0) { Write-Host 'Aucun ordinateur lu n''est en défaut.' }
+if (-not $Apply) {
+    Write-Host "Simulation : $bad ordinateur(s) non conforme(s). Relancer avec -GpoName <GPO> -Apply pour écrire les valeurs attendues dans une GPO."
+    return
+}
+if (-not $GpoName) { throw 'Préciser -GpoName : la GPO (liée aux UO concernées) qui recevra les valeurs.' }
+$gpo = Get-GPO -Name $GpoName -Domain $Domain
+New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-027' | Out-Null
+Write-Host "GPO sauvegardée dans $BackupDirectory"
+foreach ($v in $values) {
+    Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$($v.Key)" -ValueName $v.Name -Type DWord -Value $v.Want | Out-Null
+    Write-Host "$($v.Name) = $($v.Want) écrit dans la GPO « $GpoName »."
+}
+Write-Host 'Appliqué au prochain rafraîchissement (gpupdate /force sur les ordinateurs, ou au prochain redémarrage).'
+```
+
+</details>
+
 ### RMP-PROTO-001
 
 **Tout utilisateur peut joindre des ordinateurs au domaine (MachineAccountQuota)**
@@ -4961,6 +5167,109 @@ Write-Host "$name = $want écrit dans la GPO « $GpoName » ; appliqué au proch
 
 </details>
 
+### RMP-PROTO-028
+
+**Sécurité de session NTLM minimale insuffisante**
+
+*Weak minimum NTLM session security*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 3 |
+| Statut | stable (révision 1) |
+| Collection | `host_hardening` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1557 |
+
+Les stratégies « Sécurité réseau : sécurité de session minimale pour les clients (et les serveurs) basés sur NTLM SSP » (NTLMMinClientSec, NTLMMinServerSec) n'exigent pas à la fois la sécurité de session NTLMv2 et le chiffrement 128 bits (0x20080000 = 537395200) sur un ordinateur actif. Une session NTLM peut alors être négociée sans la protection d'intégrité de NTLMv2, ce qui facilite le relais et la manipulation des sessions. Windows n'exige par défaut que le chiffrement 128 bits : la règle reste en défaut tant qu'aucune GPO ne règle ces deux options (recommandation CIS et guide de durcissement de l'ANSSI). Valeurs lues dans le registre des DC quand il est collecté, sinon déduites des GPO.
+
+Condition :
+
+```
+!obj.ntlmSessionSecure
+```
+
+**Correction** (effort 1) : Dans une GPO liée à tout le domaine (DC compris), régler les deux stratégies de sécurité de session minimale NTLM sur « Exiger la sécurité de session NTLMv2 » et « Exiger un chiffrement 128 bits » (537395200).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory, GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-028 - Sécurité de session NTLM minimale.
+.DESCRIPTION
+    Lit HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0\NTLMMinClientSec et NTLMMinServerSec
+    sur les ordinateurs Windows actifs (connectés depuis 90 jours ; -SearchBase
+    pour limiter à une UO).
+    Par défaut, simulation seulement : lit le registre de chaque ordinateur
+    visé (registre à distance ; un ordinateur injoignable est signalé et
+    ignoré) et indique ceux qui ne sont pas conformes (les deux valeurs contiennent 0x20080000).
+    Avec -Apply, sauvegarde la GPO indiquée (Backup-GPO) puis y écrit les
+    valeurs attendues (Set-GPRegistryValue, lu par Rempart dans Registry.pol) ;
+    lier cette GPO aux UO concernées si ce n'est pas déjà le cas.
+    Les clients et serveurs NTLM sans NTLMv2 ne pourront plus établir de session.
+.EXAMPLE
+    .\RMP-PROTO-028.ps1
+.EXAMPLE
+    .\RMP-PROTO-028.ps1 -GpoName 'SEC - Durcissement NTLM' -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [string] $GpoName,
+    [string] $SearchBase,
+    [switch] $Apply,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-028')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$values = @(
+    @{ Key = 'SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0'; Name = 'NTLMMinClientSec'; Want = 537395200 }
+    @{ Key = 'SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0'; Name = 'NTLMMinServerSec'; Want = 537395200 }
+)
+$limit = (Get-Date).AddDays(-90)
+$search = @{ Filter = 'Enabled -eq $true -and OperatingSystem -like "Windows*"'; Properties = 'DNSHostName','LastLogonDate','OperatingSystem'; Server = $Domain }
+if ($SearchBase) { $search.SearchBase = $SearchBase }
+$targets = Get-ADComputer @search | Where-Object { $_.LastLogonDate -ge $limit -and $_.DNSHostName } | ForEach-Object { $_.DNSHostName }
+$bad = 0
+foreach ($h in $targets) {
+    try {
+        $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $h)
+        $read = @{}
+        foreach ($v in $values) {
+            $k = $hklm.OpenSubKey($v.Key)
+            $read[$v.Name] = if ($k) { $k.GetValue($v.Name); $k.Close() } else { $null }
+        }
+        $hklm.Close()
+    } catch { Write-Warning "$h : registre illisible ($($_.Exception.Message))"; continue }
+    $ok = @($values | Where-Object { $x = $read[$_.Name]; $null -eq $x -or ([int64]$x -band 0x20080000) -ne 0x20080000 }).Count -eq 0
+    if (-not $ok) { $bad++ }
+    $state = ($values | ForEach-Object { $x = $read[$_.Name]; '{0}={1}' -f $_.Name, $(if ($null -eq $x) { 'non configuré' } else { $x }) }) -join ', '
+    [pscustomobject]@{ Ordinateur = $h; Valeurs = $state; Conforme = $ok }
+}
+if ($bad -eq 0) { Write-Host 'Aucun ordinateur lu n''est en défaut.' }
+if (-not $Apply) {
+    Write-Host "Simulation : $bad ordinateur(s) non conforme(s). Relancer avec -GpoName <GPO> -Apply pour écrire les valeurs attendues dans une GPO."
+    return
+}
+if (-not $GpoName) { throw 'Préciser -GpoName : la GPO (liée aux UO concernées) qui recevra les valeurs.' }
+$gpo = Get-GPO -Name $GpoName -Domain $Domain
+New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-028' | Out-Null
+Write-Host "GPO sauvegardée dans $BackupDirectory"
+foreach ($v in $values) {
+    Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$($v.Key)" -ValueName $v.Name -Type DWord -Value $v.Want | Out-Null
+    Write-Host "$($v.Name) = $($v.Want) écrit dans la GPO « $GpoName »."
+}
+Write-Host 'Appliqué au prochain rafraîchissement (gpupdate /force sur les ordinateurs, ou au prochain redémarrage).'
+```
+
+</details>
+
 ### RMP-PROTO-005
 
 **Niveau fonctionnel du domaine inférieur à Windows Server 2016**
@@ -5066,6 +5375,105 @@ foreach ($attr in 'msLAPS-PasswordExpirationTime', 'ms-Mcs-AdmPwdExpirationTime'
         Select-Object Name, @{ n = 'LAPS'; e = { $attr } }, @{ n = 'Expiration'; e = { [DateTime]::FromFileTimeUtc([Int64]$_.$attr) } }, LastLogonDate |
         Format-Table -AutoSize
 }
+```
+
+</details>
+
+### RMP-PROTO-029
+
+**Contrôleurs de domaine sans audit de NTLM**
+
+*Domain controllers without NTLM auditing*
+
+| | |
+|---|---|
+| Sévérité | faible |
+| Niveau ANSSI | 4 |
+| Poids | 2 |
+| Statut | stable (révision 1) |
+| Collection | `host_hardening` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1550.002 |
+
+Ni « Sécurité réseau : restreindre NTLM : auditer l'authentification NTLM dans ce domaine » (AuditNTLMInDomain) ni « … : auditer le trafic NTLM entrant » (AuditReceivingNTLMTraffic) ne sont activés sur un contrôleur de domaine. Sans ces journaux (Applications et services > Microsoft > Windows > NTLM > Operational), impossible de savoir quels clients et serveurs utilisent encore NTLM, préalable à toute restriction de NTLM et au passage du niveau LAN Manager à 5. Valeurs lues dans le registre des DC quand il est collecté, sinon déduites des GPO.
+
+Condition :
+
+```
+obj.role == "dc" && !obj.ntlmAudited
+```
+
+**Correction** (effort 1) : Dans la GPO des contrôleurs de domaine, activer « Restreindre NTLM : auditer l'authentification NTLM dans ce domaine » (Activer tout, 7) et « Restreindre NTLM : auditer le trafic NTLM entrant » (pour tous les comptes, 2), puis exploiter le journal NTLM/Operational.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory, GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-029 - Audit de NTLM sur les contrôleurs de domaine.
+.DESCRIPTION
+    Lit HKLM\SYSTEM\CurrentControlSet\Services\Netlogon\Parameters\AuditNTLMInDomain et
+    HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0\AuditReceivingNTLMTraffic sur chaque
+    contrôleur de domaine.
+    Par défaut, simulation seulement : lit le registre de chaque ordinateur
+    visé (registre à distance ; un ordinateur injoignable est signalé et
+    ignoré) et indique ceux qui ne sont pas conformes (au moins l'un des deux audits activé).
+    Avec -Apply, sauvegarde la GPO indiquée (Backup-GPO) puis y écrit les
+    valeurs attendues (Set-GPRegistryValue, lu par Rempart dans Registry.pol) ;
+    lier cette GPO aux UO concernées si ce n'est pas déjà le cas.
+    L'audit ne bloque rien : il remplit le journal NTLM/Operational des DC.
+.EXAMPLE
+    .\RMP-PROTO-029.ps1
+.EXAMPLE
+    .\RMP-PROTO-029.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [string] $GpoName = 'Default Domain Controllers Policy',
+    [switch] $Apply,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-029')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$values = @(
+    @{ Key = 'SYSTEM\CurrentControlSet\Services\Netlogon\Parameters'; Name = 'AuditNTLMInDomain'; Want = 7 }
+    @{ Key = 'SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0'; Name = 'AuditReceivingNTLMTraffic'; Want = 2 }
+)
+$targets = Get-ADDomainController -Filter * -Server $Domain | ForEach-Object { $_.HostName }
+$bad = 0
+foreach ($h in $targets) {
+    try {
+        $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $h)
+        $read = @{}
+        foreach ($v in $values) {
+            $k = $hklm.OpenSubKey($v.Key)
+            $read[$v.Name] = if ($k) { $k.GetValue($v.Name); $k.Close() } else { $null }
+        }
+        $hklm.Close()
+    } catch { Write-Warning "$h : registre illisible ($($_.Exception.Message))"; continue }
+    $ok = @($values | Where-Object { $null -ne $read[$_.Name] -and [int]$read[$_.Name] -gt 0 }).Count -gt 0
+    if (-not $ok) { $bad++ }
+    $state = ($values | ForEach-Object { $x = $read[$_.Name]; '{0}={1}' -f $_.Name, $(if ($null -eq $x) { 'non configuré' } else { $x }) }) -join ', '
+    [pscustomobject]@{ Ordinateur = $h; Valeurs = $state; Conforme = $ok }
+}
+if ($bad -eq 0) { Write-Host 'Aucun ordinateur lu n''est en défaut.' }
+if (-not $Apply) {
+    Write-Host "Simulation : $bad ordinateur(s) non conforme(s). Relancer avec -GpoName <GPO> -Apply pour écrire les valeurs attendues dans une GPO."
+    return
+}
+if (-not $GpoName) { throw 'Préciser -GpoName : la GPO (liée aux UO concernées) qui recevra les valeurs.' }
+$gpo = Get-GPO -Name $GpoName -Domain $Domain
+New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-029' | Out-Null
+Write-Host "GPO sauvegardée dans $BackupDirectory"
+foreach ($v in $values) {
+    Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$($v.Key)" -ValueName $v.Name -Type DWord -Value $v.Want | Out-Null
+    Write-Host "$($v.Name) = $($v.Want) écrit dans la GPO « $GpoName »."
+}
+Write-Host 'Appliqué au prochain rafraîchissement (gpupdate /force sur les DC).'
 ```
 
 </details>

@@ -22,7 +22,11 @@
 //	    sécurité ([Registry Values]) et services ([Service General Setting],
 //	    voir secopts.go) ;
 //	Machine/Preferences/Groups/Groups.xml
-//	    également lu pour les groupes locaux des préférences (groups.go).
+//	    également lu pour les groupes locaux des préférences (groups.go) ;
+//	Machine/Registry.pol
+//	    modèles d'administration de la partie ordinateur (et valeurs écrites
+//	    par Set-GPRegistryValue), clés de sécurité suivies seulement
+//	    (regpol.go).
 //
 // Le partage NETLOGON du même DC est analysé de la même façon (CollectNetlogon).
 //
@@ -128,6 +132,8 @@ func fileKind(p string) (kind, part string) {
 	switch {
 	case part == "machine" && rest == "microsoft/windows nt/secedit/gpttmpl.inf":
 		return "secedit", part
+	case part == "machine" && rest == "registry.pol":
+		return "regpol", part
 	case strings.HasPrefix(rest, "preferences/") && strings.HasSuffix(rest, ".xml"):
 		return "gpp", part
 	case strings.HasPrefix(rest, "scripts/") && isScript(rest):
@@ -201,8 +207,16 @@ func readContent(ctx context.Context, fsys fs.FS) (*model.GPOContent, error) {
 			text := decodeText(data)
 			out.UserRights = parsePrivilegeRights(text)
 			out.RestrictedGroups = parseGroupMembership(text)
-			out.RegistryValues = parseRegistryValues(text)
+			// Les valeurs de Registry.pol éventuellement déjà lues restent après.
+			out.RegistryValues = append(parseRegistryValues(text), out.RegistryValues...)
 			out.Services = parseServices(text)
+		case "regpol":
+			vals, err := parseRegistryPol(data)
+			if err != nil {
+				problems = append(problems, fmt.Sprintf("%s : %v", p, err))
+			}
+			out.PolicyFile = true
+			out.RegistryValues = append(out.RegistryValues, vals...)
 		case "script":
 			out.Scripts++
 			out.Secrets = append(out.Secrets, scanScript(decodeText(data), path.Clean(p))...)

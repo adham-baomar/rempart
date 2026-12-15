@@ -97,6 +97,7 @@ func printInspect(w io.Writer, snap *model.Snapshot, r *enrich.Result) {
 
 	printGPOContent(w, snap, r)
 	printDCHardening(w, r)
+	printHostHardening(w, r)
 
 	if snap.ADCS == nil {
 		fmt.Fprintln(w, "\nAD CS : non collecté")
@@ -266,5 +267,35 @@ func printDCHardening(w io.Writer, r *enrich.Result) {
 		fmt.Fprintf(w, "    NTLMv1 refusé              %-3s LmCompatibilityLevel = %d (%s)\n", yes(!h.NTLMv1Accepted), h.LmCompatibilityLevel, h.LmCompatibilityOrigin)
 		fmt.Fprintf(w, "    signature SMB exigée       %-3s (%s)\n", yes(h.SMBSigningRequired), h.SMBSigningOrigin)
 		fmt.Fprintf(w, "    Spouleur inactif           %-3s état %s, démarrage %s (%s)\n", yes(!h.SpoolerActive), h.SpoolerState, h.SpoolerStartLabel, h.SpoolerStartOrigin)
+	}
+}
+
+// maxHostLines borne le détail par ordinateur dans inspect.
+const maxHostLines = 50
+
+// printHostHardening affiche le durcissement NTLM des ordinateurs actifs.
+func printHostHardening(w io.Writer, r *enrich.Result) {
+	if why := r.Unavailable["host_hardening"]; why != "" {
+		fmt.Fprintf(w, "\nDurcissement des ordinateurs : non évalué (%s)\n", why)
+		return
+	}
+	fmt.Fprintf(w, "\nDurcissement NTLM des ordinateurs actifs (%s) :\n", enrich.HostHardeningSummary(r.HostHardening))
+	yes := func(b bool) string {
+		if b {
+			return "oui"
+		}
+		return "non"
+	}
+	for i, h := range r.HostHardening {
+		if i == maxHostLines {
+			fmt.Fprintf(w, "  … et %d autre(s) (voir le rapport JSON)\n", len(r.HostHardening)-maxHostLines)
+			break
+		}
+		tier := h.Tier
+		if tier == "" {
+			tier = "hors tiering"
+		}
+		fmt.Fprintf(w, "  %-20s %-22s %-12s LmCompat %d, hachage LM %s, session NTLMv2+128 %s, audit NTLM %s\n",
+			h.Name, h.RoleLabel, tier, h.LmCompatibilityLevel, yes(h.StoresLMHash), yes(h.NTLMSessionSecure), yes(h.NTLMAudited))
 	}
 }

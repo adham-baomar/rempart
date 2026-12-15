@@ -1,0 +1,125 @@
+# rules/ad/ntlm/RMP-PROTO-028.yaml
+id: RMP-PROTO-028
+schema_version: 1
+revision: 1
+status: stable
+title: Sécurité de session NTLM minimale insuffisante
+description: >
+  Les stratégies « Sécurité réseau : sécurité de session minimale pour les
+  clients (et les serveurs) basés sur NTLM SSP » (NTLMMinClientSec,
+  NTLMMinServerSec) n'exigent pas à la fois la sécurité de session NTLMv2 et
+  le chiffrement 128 bits (0x20080000 = 537395200) sur un ordinateur actif.
+  Une session NTLM peut alors être négociée sans la protection d'intégrité
+  de NTLMv2, ce qui facilite le relais et la manipulation des sessions.
+  Windows n'exige par défaut que le chiffrement 128 bits : la règle reste en
+  défaut tant qu'aucune GPO ne règle ces deux options (recommandation CIS et
+  guide de durcissement de l'ANSSI). Valeurs lues dans le registre des DC
+  quand il est collecté, sinon déduites des GPO.
+i18n:
+  en:
+    title: Weak minimum NTLM session security
+category: protocols_gpo
+severity: medium
+anssi_level: 3
+weight: 3
+saturation: 20
+tiering: any
+tags: [ntlm, session-security, relay, hardening]
+references:
+  mitre:
+    - T1557
+target:
+  collection: host_hardening
+  requires: [ldap, smb_gpo_content]
+condition:
+  engine: expr
+  where: |
+    !obj.ntlmSessionSecure
+evidence:
+  fields:
+    - name
+    - roleLabel
+    - ntlmMinClientSec
+    - ntlmMinServerSec
+    - ntlmSessionGaps
+    - ntlmMinClientSecOrigin
+    - ntlmMinServerSecOrigin
+  message: >-
+    {{ .name }} ({{ .roleLabel }}) : {{ join .ntlmSessionGaps " ; " }} (NTLMMinClientSec = {{ .ntlmMinClientSec }}, source : {{ .ntlmMinClientSecOrigin }} ; NTLMMinServerSec = {{ .ntlmMinServerSec }}, source : {{ .ntlmMinServerSecOrigin }}).
+remediation:
+  summary: >
+    Dans une GPO liée à tout le domaine (DC compris), régler les deux
+    stratégies de sécurité de session minimale NTLM sur « Exiger la sécurité
+    de session NTLMv2 » et « Exiger un chiffrement 128 bits » (537395200).
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory, GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-PROTO-028 - Sécurité de session NTLM minimale.
+    .DESCRIPTION
+        Lit HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0\NTLMMinClientSec et NTLMMinServerSec
+        sur les ordinateurs Windows actifs (connectés depuis 90 jours ; -SearchBase
+        pour limiter à une UO).
+        Par défaut, simulation seulement : lit le registre de chaque ordinateur
+        visé (registre à distance ; un ordinateur injoignable est signalé et
+        ignoré) et indique ceux qui ne sont pas conformes (les deux valeurs contiennent 0x20080000).
+        Avec -Apply, sauvegarde la GPO indiquée (Backup-GPO) puis y écrit les
+        valeurs attendues (Set-GPRegistryValue, lu par Rempart dans Registry.pol) ;
+        lier cette GPO aux UO concernées si ce n'est pas déjà le cas.
+        Les clients et serveurs NTLM sans NTLMv2 ne pourront plus établir de session.
+    .EXAMPLE
+        .\RMP-PROTO-028.ps1
+    .EXAMPLE
+        .\RMP-PROTO-028.ps1 -GpoName 'SEC - Durcissement NTLM' -Apply
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Domain = $env:USERDNSDOMAIN,
+        [string] $GpoName,
+        [string] $SearchBase,
+        [switch] $Apply,
+        [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-028')
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $values = @(
+        @{ Key = 'SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0'; Name = 'NTLMMinClientSec'; Want = 537395200 }
+        @{ Key = 'SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0'; Name = 'NTLMMinServerSec'; Want = 537395200 }
+    )
+    $limit = (Get-Date).AddDays(-90)
+    $search = @{ Filter = 'Enabled -eq $true -and OperatingSystem -like "Windows*"'; Properties = 'DNSHostName','LastLogonDate','OperatingSystem'; Server = $Domain }
+    if ($SearchBase) { $search.SearchBase = $SearchBase }
+    $targets = Get-ADComputer @search | Where-Object { $_.LastLogonDate -ge $limit -and $_.DNSHostName } | ForEach-Object { $_.DNSHostName }
+    $bad = 0
+    foreach ($h in $targets) {
+        try {
+            $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $h)
+            $read = @{}
+            foreach ($v in $values) {
+                $k = $hklm.OpenSubKey($v.Key)
+                $read[$v.Name] = if ($k) { $k.GetValue($v.Name); $k.Close() } else { $null }
+            }
+            $hklm.Close()
+        } catch { Write-Warning "$h : registre illisible ($($_.Exception.Message))"; continue }
+        $ok = @($values | Where-Object { $x = $read[$_.Name]; $null -eq $x -or ([int64]$x -band 0x20080000) -ne 0x20080000 }).Count -eq 0
+        if (-not $ok) { $bad++ }
+        $state = ($values | ForEach-Object { $x = $read[$_.Name]; '{0}={1}' -f $_.Name, $(if ($null -eq $x) { 'non configuré' } else { $x }) }) -join ', '
+        [pscustomobject]@{ Ordinateur = $h; Valeurs = $state; Conforme = $ok }
+    }
+    if ($bad -eq 0) { Write-Host 'Aucun ordinateur lu n''est en défaut.' }
+    if (-not $Apply) {
+        Write-Host "Simulation : $bad ordinateur(s) non conforme(s). Relancer avec -GpoName <GPO> -Apply pour écrire les valeurs attendues dans une GPO."
+        return
+    }
+    if (-not $GpoName) { throw 'Préciser -GpoName : la GPO (liée aux UO concernées) qui recevra les valeurs.' }
+    $gpo = Get-GPO -Name $GpoName -Domain $Domain
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-028' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+    foreach ($v in $values) {
+        Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$($v.Key)" -ValueName $v.Name -Type DWord -Value $v.Want | Out-Null
+        Write-Host "$($v.Name) = $($v.Want) écrit dans la GPO « $GpoName »."
+    }
+    Write-Host 'Appliqué au prochain rafraîchissement (gpupdate /force sur les ordinateurs, ou au prochain redémarrage).'
