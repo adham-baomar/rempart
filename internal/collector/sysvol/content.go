@@ -11,7 +11,13 @@
 //	    préférences de stratégie de groupe (GPP) : l'attribut cpassword
 //	    contient un mot de passe chiffré en AES-256 avec une clé publiée par
 //	    Microsoft ([MS-GPPREF] §2.2.1.1.4), donc déchiffrable par tous
-//	    (MS14-025 a retiré la saisie, pas les fichiers existants).
+//	    (MS14-025 a retiré la saisie, pas les fichiers existants) ;
+//	Machine/Scripts/**, User/Scripts/**
+//	    scripts de démarrage, d'arrêt, d'ouverture et de fermeture de session
+//	    et leurs paramètres (scripts.ini, psscripts.ini) : identifiants écrits
+//	    en clair (voir scripts.go).
+//
+// Le partage NETLOGON du même DC est analysé de la même façon (CollectNetlogon).
 //
 // Le secret n'est jamais conservé : on garde le fichier, l'élément, le compte
 // et le fait que la valeur se déchiffre.
@@ -112,8 +118,11 @@ func fileKind(p string) (kind, part string) {
 		return "", ""
 	}
 	rest := l[len(part)+1:]
-	if strings.HasPrefix(rest, "preferences/") && strings.HasSuffix(rest, ".xml") {
+	switch {
+	case strings.HasPrefix(rest, "preferences/") && strings.HasSuffix(rest, ".xml"):
 		return "gpp", part
+	case strings.HasPrefix(rest, "scripts/") && isScript(rest):
+		return "script", part
 	}
 	return "", part
 }
@@ -171,6 +180,9 @@ func readContent(ctx context.Context, fsys fs.FS) (*model.GPOContent, error) {
 				problems = append(problems, fmt.Sprintf("%s : XML illisible : %v", p, err))
 			}
 			out.Passwords = append(out.Passwords, pw...)
+		case "script":
+			out.Scripts++
+			out.Secrets = append(out.Secrets, scanScript(decodeText(data), path.Clean(p))...)
 		}
 		return nil
 	})
@@ -354,4 +366,83 @@ func decryptGPP(cpw string) (string, error) {
 func decryptable(cpw string) bool {
 	_, err := decryptGPP(cpw)
 	return err == nil
+}
+
+// NetlogonPath renvoie le chemin UNC du partage NETLOGON du DC (ou du domaine).
+func NetlogonPath(dc, domain string) string {
+	host := dc
+	if host == "" {
+		host = domain
+	}
+	return `\\` + host + `\NETLOGON`
+}
+
+// CollectNetlogon analyse les scripts du partage NETLOGON. Une erreur de
+// lecture est rangée dans ScriptShare.Error ; seule l'annulation renvoie err.
+func CollectNetlogon(ctx context.Context, r Reader, dc, domain string) (*model.ScriptShare, error) {
+	if r == nil {
+		return nil, ErrUnsupported
+	}
+	unc := NetlogonPath(dc, domain)
+	out := &model.ScriptShare{Path: unc}
+	if dc == "" && domain == "" {
+		out.Error = "ni DC ni domaine connus"
+		return out, nil
+	}
+	fsys, err := r.Open(unc)
+	if err != nil {
+		out.Error = err.Error()
+		return out, nil
+	}
+	walked := 0
+	errStop := errors.New("stop")
+	var problems []string
+	werr := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if p == "." {
+			return err
+		}
+		if err != nil {
+			if d != nil && d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		walked++
+		if walked > MaxWalk {
+			out.Truncated = true
+			return errStop
+		}
+		if d.IsDir() || !isScript(p) {
+			return nil
+		}
+		if out.Scripts >= MaxContentFiles {
+			out.Truncated = true
+			return errStop
+		}
+		data, err := readLimited(fsys, p)
+		if errors.Is(err, errTooLarge) {
+			out.Truncated = true
+			return nil
+		}
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("%s : %v", p, err))
+			return nil
+		}
+		out.Scripts++
+		out.Secrets = append(out.Secrets, scanScript(decodeText(data), path.Clean(p))...)
+		return nil
+	})
+	if werr != nil && !errors.Is(werr, errStop) {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		problems = append(problems, "parcours interrompu : "+werr.Error())
+	}
+	if len(problems) > 0 {
+		out.Error = strings.Join(problems[:min(len(problems), 3)], " ; ")
+	}
+	return out, nil
 }

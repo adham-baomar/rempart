@@ -5,7 +5,7 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
-55 règles. Nouvelle collecte requise (Windows, `--auth sspi`) pour les règles de contenu des
+56 règles. Nouvelle collecte requise (Windows, `--auth sspi`) pour les règles de contenu des
 GPO.
 
 ### Ajouté
@@ -18,6 +18,17 @@ GPO.
   compris dans une GPO non liée ou un élément désactivé. Le compte est rattaché à
   l'annuaire (privilégié, désactivé, mot de passe changé depuis) ; le mot de passe n'est
   jamais conservé ni affiché.
+- **Scripts des GPO et du partage NETLOGON** : analyse des scripts (`.bat`, `.cmd`, `.ps1`,
+  `.psm1`, `.psd1`, `.vbs`, `.js`, `.wsf`, `.kix`, `scripts.ini`, `psscripts.ini`).
+- **RMP-PROTO-013** (élevée) : identifiants en clair dans ces scripts (`net use`/`net user`
+  avec mot de passe, `psexec -p`, `cmdkey /pass`, `schtasks /rp`, `MapNetworkDrive`,
+  `ConvertTo-SecureString -AsPlainText`, `-Password`, chaînes de connexion, variables de
+  mot de passe). Extrait conservé avec le secret masqué.
+
+### Corrigé
+
+- RMP-PROTO-012 affiche le nombre de GPO lues comme objets examinés (au lieu du nombre de
+  mots de passe trouvés).
 
 ## [1.2.0] - 2026-12-15
 

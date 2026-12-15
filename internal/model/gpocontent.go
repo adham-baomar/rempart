@@ -6,7 +6,8 @@
 // lui-même, seulement l'endroit où il se trouve et le compte concerné.
 package model
 
-// SourceSMBGPOContent : fichiers de paramètres des GPO lus dans SYSVOL.
+// SourceSMBGPOContent : fichiers de paramètres des GPO lus dans SYSVOL (et
+// scripts du partage NETLOGON).
 const SourceSMBGPOContent = "smb_gpo_content"
 
 // GPOContent résume ce qui a été trouvé dans les fichiers d'une GPO.
@@ -16,10 +17,40 @@ type GPOContent struct {
 	// Passwords : mots de passe des préférences de stratégie de groupe
 	// (attribut cpassword, chiffré avec une clé AES publiée par Microsoft).
 	Passwords []GPPPassword `json:"passwords,omitempty"`
+	// Scripts : scripts analysés (Machine/Scripts, User/Scripts, y compris
+	// scripts.ini et psscripts.ini) ; Secrets : identifiants qui y sont écrits.
+	Scripts int            `json:"scripts,omitempty"`
+	Secrets []ScriptSecret `json:"secrets,omitempty"`
 	// Truncated : une limite (nombre ou taille de fichiers) a été atteinte.
 	Truncated bool `json:"truncated,omitempty"`
 	// Error : lecture impossible ou partielle de la GPO.
 	Error string `json:"error,omitempty"`
+}
+
+// ScriptShare : scripts du partage NETLOGON du DC interrogé (scripts
+// d'ouverture de session de l'attribut scriptPath, outils déposés…).
+type ScriptShare struct {
+	Path      string         `json:"path"`              // chemin UNC lu
+	Scripts   int            `json:"scripts"`           // scripts analysés
+	Secrets   []ScriptSecret `json:"secrets,omitempty"` // identifiants relevés
+	Truncated bool           `json:"truncated,omitempty"`
+	Error     string         `json:"error,omitempty"`
+}
+
+// ScriptSecret est un identifiant écrit en clair dans un script. Le secret
+// est masqué (********) dans l'extrait : il n'est jamais conservé.
+type ScriptSecret struct {
+	// File : chemin relatif au dossier de la GPO ou au partage NETLOGON.
+	File string `json:"file"`
+	Line int    `json:"line"`
+	// Kind : forme reconnue (net-use, net-user, securestring, password-param,
+	// assignment, set-variable, connection-string, psexec, cmdkey, schtasks,
+	// mapnetworkdrive).
+	Kind string `json:"kind"`
+	// UserName : compte associé quand la ligne le nomme (/user:, -u, /ru…).
+	UserName string `json:"user_name,omitempty"`
+	// Excerpt : la ligne, secret masqué, tronquée à 160 caractères.
+	Excerpt string `json:"excerpt"`
 }
 
 // GPPPassword est un élément de préférence qui porte un cpassword non vide.

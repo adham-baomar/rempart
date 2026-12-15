@@ -75,6 +75,7 @@ func collections(r *enrich.Result) map[string]any {
 		"tier1_paths":       r.Tier1Paths,
 		"member_servers":    r.MemberServers,
 		"gpp_passwords":     r.GPPPasswords,
+		"script_secrets":    r.ScriptSecrets,
 	}
 }
 

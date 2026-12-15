@@ -429,6 +429,16 @@ func batchCases() []batchCase {
 		}}, []string{"GPO / hit_local", "GPO / hit_priv", "GPO / hit_unlinked"},
 			"La GPO « GPO » stocke dans Machine/Preferences/Groups/Groups.xml (Groups, élément « hit_local ») un mot de passe déchiffrable pour Administrator (built-in) (compte local, GPO appliquée, modifié le 2019-03-04 10:11:12)."},
 
+		{"RMP-PROTO-013", enrich.Result{ScriptSecrets: []enrich.ScriptSecret{
+			{Name: "NETLOGON : logon.bat:2", Location: "NETLOGON", File: "logon.bat", Line: 2, Kind: "net-use", UserName: `CORP\svc`,
+				Excerpt: `net use H: \\srv\home ******** /user:CORP\svc`, Linked: true, PartEnabled: true, PrivilegedVia: []string{},
+				Status: "compte du domaine, partage NETLOGON"},
+			{Name: "Postes : Machine/Scripts/Startup/a.ps1:5", Location: "GPO", GPO: "Postes", File: "Machine/Scripts/Startup/a.ps1", Line: 5,
+				Kind: "securestring", Excerpt: `ConvertTo-SecureString "********" -AsPlainText`, PrivilegedVia: []string{},
+				Status: "compte non nommé, GPO non liée"},
+		}}, []string{"NETLOGON : logon.bat:2", "Postes : Machine/Scripts/Startup/a.ps1:5"},
+			`Le partage NETLOGON contient dans logon.bat, ligne 2, un mot de passe en clair (net-use, compte CORP\svc ; compte du domaine, partage NETLOGON) : net use H: \\srv\home ******** /user:CORP\svc`},
+
 		{"RMP-PKI-002", enrich.Result{Templates: []enrich.Template{
 			tpl("HitAny", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{model.EKUAnyPurpose} }),
 			tpl("HitNoEKU", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{} }),
@@ -608,6 +618,7 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.Trusts = slices.DeleteFunc(slices.Clone(er.Trusts), func(t enrich.Trust) bool { return in(t.Partner) })
 	er.Tier1Paths = slices.DeleteFunc(slices.Clone(er.Tier1Paths), func(p enrich.ControlPath) bool { return in(p.Name) })
 	er.MemberServers = slices.DeleteFunc(slices.Clone(er.MemberServers), func(m enrich.MemberServer) bool { return in(m.SAMAccountName) })
+	er.ScriptSecrets = slices.DeleteFunc(slices.Clone(er.ScriptSecrets), func(g enrich.ScriptSecret) bool { return in(g.Name) })
 	er.GPPPasswords = slices.DeleteFunc(slices.Clone(er.GPPPasswords), func(g enrich.GPPPassword) bool { return in(g.Name) })
 	er.PasswordPolicies = slices.DeleteFunc(slices.Clone(er.PasswordPolicies), func(p enrich.PasswordPolicy) bool { return in(p.Name) })
 	return er
@@ -628,7 +639,7 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 55 {
-		t.Errorf("%d règles intégrées, 55 attendues", len(rs))
+	if len(rs) != 56 {
+		t.Errorf("%d règles intégrées, 56 attendues", len(rs))
 	}
 }

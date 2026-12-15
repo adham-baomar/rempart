@@ -346,6 +346,28 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 			snap.Meta.Stats["gpo_content"] = n
 			snap.Meta.Stats["gpp_passwords"] = pw
 			log.Info("collection terminée", "collection", "contenu des GPO", "objets", n, "avertissements", len(w))
+
+			// NETLOGON : même lecteur, même DC. Un échec n'annule pas la source.
+			nl, err := sysvol.CollectNetlogon(ctx, reader, snap.Meta.Connection.DC, snap.Domain.DNSName)
+			if err != nil {
+				return nil, err
+			}
+			snap.Netlogon = nl
+			if nl.Error != "" {
+				snap.Meta.Warnings = append(snap.Meta.Warnings, "NETLOGON : "+nl.Error)
+			}
+			if nl.Truncated {
+				snap.Meta.Warnings = append(snap.Meta.Warnings, fmt.Sprintf("NETLOGON : parcouru partiellement (limite de %d scripts)", sysvol.MaxContentFiles))
+			}
+			sec := len(nl.Secrets)
+			for _, g := range snap.Containers.GPOs {
+				if g.Content != nil {
+					sec += len(g.Content.Secrets)
+				}
+			}
+			snap.Meta.Stats["netlogon_scripts"] = nl.Scripts
+			snap.Meta.Stats["script_secrets"] = sec
+			log.Info("collection terminée", "collection", "NETLOGON", "objets", nl.Scripts)
 		}
 	}
 

@@ -194,4 +194,15 @@ func printGPOContent(w io.Writer, snap *model.Snapshot, r *enrich.Result) {
 		}
 		fmt.Fprintf(w, "  %s : %s, %s (%s)%s\n", p.Name, p.File, user, p.Status, state)
 	}
+	if nl := snap.Netlogon; nl != nil {
+		state := ""
+		if nl.Error != "" {
+			state = " ; lecture incomplète : " + nl.Error
+		}
+		fmt.Fprintf(w, "NETLOGON : %s, %d script(s) analysé(s)%s\n", nl.Path, nl.Scripts, state)
+	}
+	fmt.Fprintf(w, "Identifiants en clair dans les scripts (%d) :\n", len(r.ScriptSecrets))
+	for _, s := range r.ScriptSecrets {
+		fmt.Fprintf(w, "  %s [%s] %s\n", s.Name, s.Kind, s.Excerpt)
+	}
 }

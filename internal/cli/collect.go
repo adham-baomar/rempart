@@ -280,6 +280,13 @@ func printCollectSummary(w io.Writer, s *model.Snapshot, path string) {
 		fmt.Fprintf(w, "  structure     %d conteneurs et UO, %d GPO%s, AdminSDHolder %s\n", len(c.Items), len(c.GPOs), sysvol, holder)
 		if n, ok := s.Meta.Stats["gpo_content"]; ok {
 			fmt.Fprintf(w, "  contenu GPO   %d GPO lues, %d mot(s) de passe GPP (cpassword)\n", n, s.Meta.Stats["gpp_passwords"])
+			if s.Netlogon != nil {
+				state := ""
+				if s.Netlogon.Error != "" {
+					state = " (lecture incomplète)"
+				}
+				fmt.Fprintf(w, "  scripts       %d dans NETLOGON%s, %d identifiant(s) en clair (GPO et NETLOGON)\n", s.Netlogon.Scripts, state, s.Meta.Stats["script_secrets"])
+			}
 		}
 	}
 	if s.Trusts != nil {

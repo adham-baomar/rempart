@@ -207,7 +207,8 @@
             "control_paths",
             "tier1_paths",
             "member_servers",
-            "gpp_passwords"
+            "gpp_passwords",
+            "script_secrets"
           ]
         },
         "requires": {

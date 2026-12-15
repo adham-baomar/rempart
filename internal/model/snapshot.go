@@ -51,6 +51,9 @@ type Snapshot struct {
 	// PasswordSettings : stratégies de mot de passe affinées (PSO). Nil si la
 	// collecte n'a pas eu lieu, vide si le domaine n'en a aucune.
 	PasswordSettings []PasswordSettings `json:"password_settings,omitempty"`
+	// Netlogon : scripts du partage NETLOGON (source smb_gpo_content). Nil
+	// s'il n'a pas été lu.
+	Netlogon *ScriptShare `json:"netlogon,omitempty"`
 }
 
 // Meta décrit la collecte elle-même (preuves et contexte du rapport).

@@ -296,6 +296,10 @@ func TestRunGPOContent(t *testing.T) {
 	if snap.Meta.HasSource(model.SourceSMBSysvol) {
 		t.Error("ACL SYSVOL lues sans être demandées")
 	}
+	// Le lecteur simulé sert le même arbre pour NETLOGON : aucun script.
+	if nl := snap.Netlogon; nl == nil || nl.Path != `\\dc01.corp.test\NETLOGON` || nl.Scripts != 0 || snap.Meta.Stats["script_secrets"] != 0 {
+		t.Errorf("NETLOGON : %+v, stats %v", nl, snap.Meta.Stats)
+	}
 	snap, err = runWith(t, collectortest.New(), nil)
 	if err != nil || snap.Meta.HasSource(model.SourceSMBGPOContent) {
 		t.Errorf("contenu lu sans être demandé : %v %v", snap.Meta.Sources, err)

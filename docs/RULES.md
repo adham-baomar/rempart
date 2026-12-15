@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-55 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+56 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -75,6 +75,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-003](#rmp-proto-003) | élevée | Stockage des mots de passe avec chiffrement réversible |
 | [RMP-PROTO-006](#rmp-proto-006) | élevée | Accès anonyme via le groupe « Accès compatible pré-Windows 2000 » |
 | [RMP-PROTO-008](#rmp-proto-008) | élevée | Stratégie de mot de passe affinée (PSO) avec chiffrement réversible |
+| [RMP-PROTO-013](#rmp-proto-013) | élevée | Identifiants en clair dans les scripts de GPO ou de NETLOGON |
 | [RMP-PROTO-001](#rmp-proto-001) | moyenne | Tout utilisateur peut joindre des ordinateurs au domaine (MachineAccountQuota) |
 | [RMP-PROTO-002](#rmp-proto-002) | moyenne | Politique de mots de passe du domaine trop faible |
 | [RMP-PROTO-004](#rmp-proto-004) | moyenne | Aucun verrouillage de compte après échecs d'authentification |
@@ -3402,6 +3403,94 @@ if ($PSCmdlet.ShouldProcess($pso.DistinguishedName, 'Chiffrement réversible dé
 }
 Write-Host 'Comptes et groupes visés (forcer ensuite le changement de mot de passe des comptes) :'
 Get-ADFineGrainedPasswordPolicySubject -Identity $pso | Format-Table Name, ObjectClass, DistinguishedName -AutoSize
+```
+
+</details>
+
+### RMP-PROTO-013
+
+**Identifiants en clair dans les scripts de GPO ou de NETLOGON**
+
+*Cleartext credentials in GPO or NETLOGON scripts*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `script_secrets` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1552.001 |
+
+Un script de GPO (démarrage, arrêt, ouverture ou fermeture de session, paramètres de scripts.ini et psscripts.ini) ou un script du partage NETLOGON contient un mot de passe écrit en clair : net use ou net user avec mot de passe, psexec -p, cmdkey /pass, schtasks /rp, MapNetworkDrive, ConvertTo-SecureString -AsPlainText, paramètre -Password, chaîne de connexion ou variable nommée comme un mot de passe. Ces partages sont lisibles par tout utilisateur authentifié du domaine. La détection est heuristique : une valeur qui est une variable ($x, %x%), un joker (*) ou un gabarit (<…>) n'est pas signalée. Le secret est masqué dans le snapshot et dans le rapport.
+
+Condition :
+
+```
+true
+```
+
+**Correction** (effort 2) : Considérer chaque mot de passe relevé comme compromis et le changer, puis retirer l'identifiant du script. Selon l'usage : accès aux partages avec l'identité de l'utilisateur ou de l'ordinateur (sans /user), tâches planifiées et services sous compte de service géré (gMSA), mappage de lecteurs par les préférences de GPO sans mot de passe, secrets dans un coffre (Microsoft.PowerShell.SecretManagement) lisible des seuls comptes qui en ont besoin. Vérifier aussi les copies des scripts (.bak, .old) et l'historique des sauvegardes de SYSVOL.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-PROTO-013 - Recherche les identifiants en clair dans SYSVOL et NETLOGON.
+.DESCRIPTION
+    Diagnostic en lecture seule : un mot de passe exposé doit être changé
+    puis retiré du script à la main. Le script liste les lignes suspectes,
+    secret masqué. -Backup copie les fichiers concernés (avec leurs
+    horodatages) avant leur modification manuelle.
+.EXAMPLE
+    .\RMP-PROTO-013.ps1 -Backup -BackupDirectory C:\Sauvegardes\Scripts
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [switch] $Backup,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-013')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$roots = @("\\$Domain\SYSVOL\$Domain\Policies", "\\$Domain\NETLOGON")
+$ext = '*.bat', '*.cmd', '*.ps1', '*.psm1', '*.psd1', '*.vbs', '*.js', '*.wsf', '*.kix', 'scripts.ini', 'psscripts.ini'
+$patterns = @(
+    '(?i)\bnet(\.exe)?\s+use\b.*\\\\\S+\s+(?!/)(?!\*)\S+',
+    '(?i)\bnet(\.exe)?\s+user\s+\S+\s+(?![/%*])\S+',
+    '(?i)\bpsexec\S*\b.*\s-p\s+(?!\*)\S+',
+    '(?i)\bcmdkey\b.*/pass:\S+',
+    '(?i)\bschtasks\b.*/rp\s+(?!\*)\S+',
+    '(?i)MapNetworkDrive\s*\(?.*,.*,.*,.*,\s*"[^"]+"',
+    '(?i)ConvertTo-SecureString\s+(-String\s+)?["''][^"'']+["''].*-AsPlainText',
+    '(?i)(^|[\s=])-(password|pwd|plainpassword|pass)\s+(?![$(])\S+',
+    '(?i)(password|passwd|pwd|mdp|motdepasse|secret)\d*\s*=\s*["'']?(?![$%(])[^\s"'';]{3,}'
+)
+$found = foreach ($root in $roots) {
+    foreach ($f in Get-ChildItem -Path $root -Recurse -File -Include $ext -ErrorAction SilentlyContinue) {
+        foreach ($m in Select-String -Path $f.FullName -Pattern $patterns -ErrorAction SilentlyContinue) {
+            [pscustomobject]@{
+                Fichier = $f.FullName
+                Ligne   = $m.LineNumber
+                Extrait = ($m.Line.Trim() -replace '(?i)((/pass:|/rp\s+|-p\s+|-password\s+|=\s*)["'']?)[^\s"'';]+', '$1********')
+            }
+        }
+    }
+}
+if (-not $found) { Write-Host 'Aucun identifiant en clair trouvé.'; return }
+$found | Format-Table -AutoSize -Wrap
+Write-Warning 'Changer chaque mot de passe concerné, puis le retirer du script.'
+if ($Backup) {
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    foreach ($file in $found | Select-Object -ExpandProperty Fichier -Unique) {
+        $dest = Join-Path $BackupDirectory (($file -replace '^\\\\', '') -replace '[\\:]', '_')
+        Copy-Item -LiteralPath $file -Destination $dest -Force
+        Write-Host "Copie : $file -> $dest"
+    }
+}
 ```
 
 </details>
