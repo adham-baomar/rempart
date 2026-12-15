@@ -3,10 +3,11 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [1.3.0] - 2026-12-15
 
-59 règles. Nouvelle collecte requise (Windows, `--auth sspi`) pour les règles de contenu des
-GPO.
+59 règles (54 en 1.2.0). Nouvelle collecte requise (Windows, `--auth sspi`) pour les règles
+de contenu des GPO. Le format du snapshot reste en version 1 : `content` (GPO) et
+`netlogon` sont des ajouts facultatifs ; le rapport JSON reste en `report_version` 1.
 
 ### Ajouté
 
@@ -41,6 +42,7 @@ GPO.
 
 - RMP-PROTO-012 affiche le nombre de GPO lues comme objets examinés (au lieu du nombre de
   mots de passe trouvés).
+- `rempart inspect` nomme LOCAL SERVICE, NETWORK SERVICE et SERVICE au lieu de leurs SID.
 
 ## [1.2.0] - 2026-12-15
 
@@ -109,6 +111,7 @@ Kerberos, NTLM), ACL SYSVOL et registre des autorités sous Windows, 38 règles,
 maturité, rapports JSON, HTML et SARIF, comparaison de rapports, scripts de remédiation
 PowerShell.
 
+[1.3.0]: https://github.com/adham75/rempart/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/adham75/rempart/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/adham75/rempart/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/adham75/rempart/releases/tag/v1.0.0
