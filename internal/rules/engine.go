@@ -78,6 +78,7 @@ func collections(r *enrich.Result) map[string]any {
 		"script_secrets":    r.ScriptSecrets,
 		"gpo_user_rights":   r.GPOUserRights,
 		"gpo_local_groups":  r.GPOLocalGroups,
+		"dc_hardening":      r.DCHardening,
 	}
 }
 

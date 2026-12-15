@@ -1,0 +1,107 @@
+# rules/ad/dc/RMP-PROTO-024.yaml
+id: RMP-PROTO-024
+schema_version: 1
+revision: 1
+status: stable
+title: Service Spouleur d'impression actif sur un contrôleur de domaine
+description: >
+    Le service Spouleur d'impression tourne, ou démarre automatiquement,
+    sur le contrôleur de domaine. Tout utilisateur authentifié peut l'obliger
+    à s'authentifier vers une machine de son choix (PrinterBug, MS-RPRN
+    RpcRemoteFindFirstPrinterChangeNotification) : le TGT du compte du DC est
+    alors capturé sur un serveur à délégation non contrainte, ou son
+    authentification relayée vers AD CS (ESC8) ou LDAP, ce qui mène à la
+    compromission du domaine. Le Spouleur a aussi porté PrintNightmare
+    (CVE-2021-34527). Un DC n'a pas à imprimer ni à partager d'imprimante.
+    État lu par le gestionnaire de services du DC quand c'est possible ; sans
+    lui, un démarrage autre que « désactivé » est signalé.
+i18n:
+  en:
+    title: Print Spooler service active on a domain controller
+category: protocols_gpo
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 2
+tiering: any
+tags: [domain-controllers, spooler, coercion, printerbug, hardening]
+references:
+  mitre:
+    - T1187
+    - T1210
+target:
+  collection: dc_hardening
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.spoolerActive
+evidence:
+  fields:
+    - name
+    - spoolerState
+    - spoolerStartLabel
+    - spoolerStartOrigin
+  message: >-
+    Le Spouleur est actif sur le contrôleur de domaine {{ .name }} (état : {{ .spoolerState }}, démarrage : {{ .spoolerStartLabel }}, source : {{ .spoolerStartOrigin }}).
+remediation:
+  summary: >
+    Désactiver le service Spouleur d'impression sur tous les contrôleurs de
+    domaine par la GPO des DC (Paramètres de sécurité > Services système >
+    Spouleur d'impression : Désactivé), puis l'arrêter (Stop-Service Spooler)
+    ou redémarrer les DC.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory, GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-PROTO-024 - Spouleur d'impression des contrôleurs de domaine.
+    .DESCRIPTION
+        Lit HKLM\SYSTEM\CurrentControlSet\Services\Spooler\Start sur chaque contrôleur de domaine (registre à
+        distance) et indique ceux qui ne sont pas à la valeur attendue (4 = désactivé).
+        Par défaut, simulation seulement. Avec -Apply, sauvegarde la GPO
+        indiquée (Backup-GPO) puis y écrit la valeur (Set-GPRegistryValue) ;
+        lier cette GPO à l'UO Domain Controllers si ce n'est pas déjà le cas.
+        Le service reste en cours d'exécution jusqu'à son arrêt ou au redémarrage du DC.
+    .EXAMPLE
+        .\RMP-PROTO-024.ps1
+    .EXAMPLE
+        .\RMP-PROTO-024.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Domain = $env:USERDNSDOMAIN,
+        [string] $GpoName = 'Default Domain Controllers Policy',
+        [switch] $Apply,
+        [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-024')
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $key = 'SYSTEM\CurrentControlSet\Services\Spooler'
+    $name = 'Start'
+    $want = 4
+    $bad = 0
+    foreach ($dc in Get-ADDomainController -Filter * -Server $Domain) {
+        try {
+            $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+            $k = $hklm.OpenSubKey($key)
+            $v = if ($k) { $k.GetValue($name) } else { $null }
+            $hklm.Close()
+        } catch { Write-Warning "$($dc.HostName) : registre illisible ($($_.Exception.Message))"; continue }
+        $state = if ($null -eq $v) { 'non configuré' } else { $v }
+        $ok = $null -eq $v -or [int]$v -eq 4
+        if (-not $ok) { $bad++ }
+        [pscustomobject]@{ DC = $dc.HostName; Valeur = $state; Conforme = $ok }
+    }
+    if ($bad -eq 0) { Write-Host 'Tous les contrôleurs de domaine sont conformes.'; return }
+    if (-not $Apply) {
+        Write-Host "Simulation : $bad DC non conforme(s). Relancer avec -Apply pour écrire $name = $want dans la GPO « $GpoName »."
+        return
+    }
+    $gpo = Get-GPO -Name $GpoName -Domain $Domain
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-024' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+    Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$key" -ValueName $name -Type DWord -Value $want | Out-Null
+    Write-Host "$name = $want écrit dans la GPO « $GpoName » ; appliqué au prochain rafraîchissement (gpupdate /force sur les DC). Arrêter ensuite le service sur chaque DC (Stop-Service -Name Spooler) ou redémarrer les DC."

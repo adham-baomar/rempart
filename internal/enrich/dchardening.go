@@ -1,0 +1,298 @@
+// internal/enrich/dchardening.go
+//
+// Durcissement des contrôleurs de domaine : collection dc_hardening, un objet
+// par DC actif.
+//
+// Chaque paramètre est pris, par ordre de confiance :
+//
+//  1. dans le registre du DC (source rpc_dc_registry) : la valeur réelle ; une
+//     valeur absente signifie « non configuré » et vaut le défaut de Windows ;
+//  2. sinon, dans les GPO qui s'appliquent au DC (GptTmpl.inf, source
+//     smb_gpo_content) : la GPO de plus forte priorité qui définit le
+//     paramètre l'emporte (lien appliqué le plus haut, sinon conteneur le plus
+//     proche du DC). Deux GPO liées au même conteneur qui divergent : la
+//     valeur la moins sûre est retenue et l'origine le signale (l'ordre des
+//     liens n'est pas évalué) ;
+//  3. sinon, le défaut de Windows Server (jusqu'à 2022).
+//
+// Défauts retenus : LDAPServerIntegrity 1 (signature négociée, non exigée),
+// LdapEnforceChannelBinding 0 (jamais), LmCompatibilityLevel 3 (un DC accepte
+// encore NTLMv1 en dessous de 5), RequireSecuritySignature 0, Spouleur en
+// démarrage automatique (2). La Default Domain Controllers Policy exige
+// d'origine la signature SMB : elle est lue comme toute GPO.
+package enrich
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/adham75/rempart/internal/model"
+)
+
+// Valeurs par défaut de Windows Server quand un paramètre n'est pas configuré.
+const (
+	defaultLDAPIntegrity = 1
+	defaultLDAPCBT       = 0
+	defaultLmCompat      = 3
+	defaultSMBRequire    = 0
+	defaultSpoolerStart  = 2
+)
+
+// DCHardening est le durcissement effectif d'un contrôleur de domaine.
+type DCHardening struct {
+	Name        string `json:"name" expr:"name"`
+	DNSHostName string `json:"dnsHostName" expr:"dnsHostName"`
+	// RegistryRead : registre du DC lu (sinon valeurs déduites des GPO).
+	RegistryRead  bool   `json:"registryRead" expr:"registryRead"`
+	RegistryError string `json:"registryError" expr:"registryError"`
+
+	// Signature LDAP : 0 aucune, 1 négociée, 2 exigée.
+	LDAPSigning         int    `json:"ldapSigning" expr:"ldapSigning"`
+	LDAPSigningOrigin   string `json:"ldapSigningOrigin" expr:"ldapSigningOrigin"`
+	LDAPSigningRequired bool   `json:"ldapSigningRequired" expr:"ldapSigningRequired"`
+	// Liaison de canal LDAP (EPA) : 0 jamais, 1 si pris en charge, 2 toujours.
+	ChannelBinding       int    `json:"channelBinding" expr:"channelBinding"`
+	ChannelBindingOrigin string `json:"channelBindingOrigin" expr:"channelBindingOrigin"`
+	ChannelBindingAlways bool   `json:"channelBindingAlways" expr:"channelBindingAlways"`
+	// LmCompatibilityLevel : NTLMv1Accepted sous 5, LMAccepted sous 4.
+	LmCompatibilityLevel  int    `json:"lmCompatibilityLevel" expr:"lmCompatibilityLevel"`
+	LmCompatibilityOrigin string `json:"lmCompatibilityOrigin" expr:"lmCompatibilityOrigin"`
+	NTLMv1Accepted        bool   `json:"ntlmv1Accepted" expr:"ntlmv1Accepted"`
+	LMAccepted            bool   `json:"lmAccepted" expr:"lmAccepted"`
+	// Signature SMB exigée par le serveur.
+	SMBSigningRequired bool   `json:"smbSigningRequired" expr:"smbSigningRequired"`
+	SMBSigningOrigin   string `json:"smbSigningOrigin" expr:"smbSigningOrigin"`
+	// Spouleur : type de démarrage (2 auto, 3 manuel, 4 désactivé), état
+	// (running, stopped ou unknown) ; SpoolerActive : en cours d'exécution, en
+	// démarrage automatique, ou état inconnu et non désactivé.
+	SpoolerStart       int    `json:"spoolerStart" expr:"spoolerStart"`
+	SpoolerStartLabel  string `json:"spoolerStartLabel" expr:"spoolerStartLabel"`
+	SpoolerStartOrigin string `json:"spoolerStartOrigin" expr:"spoolerStartOrigin"`
+	SpoolerState       string `json:"spoolerState" expr:"spoolerState"`
+	SpoolerActive      bool   `json:"spoolerActive" expr:"spoolerActive"`
+}
+
+// appliedGPO est une GPO qui s'applique à un ordinateur, avec sa priorité
+// (plus grand = l'emporte) ; même priorité = liée au même conteneur.
+type appliedGPO struct {
+	gpo  *model.GPO
+	rank int
+}
+
+// gposAppliedTo renvoie les GPO dont la partie ordinateur s'applique à dn :
+// liens non désactivés, blocage d'héritage respecté sauf lien appliqué.
+// Priorité : un lien appliqué l'emporte sur tout lien non appliqué, et entre
+// liens appliqués le conteneur le plus haut l'emporte ; entre liens non
+// appliqués, le conteneur le plus proche de l'objet l'emporte.
+func gposAppliedTo(cs *model.Containers, domainDN, dn string) []appliedGPO {
+	links := map[string][]model.GPOLink{}
+	blocks := map[string]bool{}
+	for _, c := range cs.Items {
+		k := strings.ToLower(c.DN)
+		links[k] = model.ParseGPLink(c.GPLink)
+		blocks[k] = c.BlocksInheritance()
+	}
+	byDN := map[string]*model.GPO{}
+	for i := range cs.GPOs {
+		byDN[strings.ToLower(cs.GPOs[i].DN)] = &cs.GPOs[i]
+	}
+	// Conteneurs de l'objet vers la racine du domaine.
+	var chain []string
+	dom := strings.ToLower(domainDN)
+	for cur := parentDN(dn); cur != ""; cur = parentDN(cur) {
+		chain = append(chain, strings.ToLower(cur))
+		if strings.ToLower(cur) == dom {
+			break
+		}
+	}
+	const enforcedBase = 1 << 16
+	var out []appliedGPO
+	seen := map[string]bool{}
+	blocked := false
+	for i, key := range chain {
+		depth := len(chain) - 1 - i // racine = 0
+		for _, l := range links[key] {
+			lk := strings.ToLower(l.DN)
+			g := byDN[lk]
+			if g == nil || l.Disabled || (blocked && !l.Enforced) || seen[lk] || g.Flags&model.GPOFlagComputerDisabled != 0 {
+				continue
+			}
+			seen[lk] = true
+			rank := depth
+			if l.Enforced {
+				rank = enforcedBase - depth
+			}
+			out = append(out, appliedGPO{gpo: g, rank: rank})
+		}
+		if blocks[key] {
+			blocked = true
+		}
+	}
+	return out
+}
+
+// setting est la valeur retenue d'un paramètre et son origine.
+type setting struct {
+	value  int
+	origin string
+}
+
+func gpoLabel(g *model.GPO) string {
+	if g.DisplayName != "" {
+		return g.DisplayName
+	}
+	return g.Name
+}
+
+// fromGPOs cherche un paramètre dans les GPO appliquées. get renvoie la
+// valeur définie par une GPO ; lessSecure(a, b) dit si a est moins sûre que b.
+func fromGPOs(gpos []appliedGPO, get func(*model.GPOContent) (int, bool), lessSecure func(a, b int) bool) (setting, bool) {
+	best, found, conflict := setting{}, false, false
+	bestRank := 0
+	for _, a := range gpos {
+		if a.gpo.Content == nil {
+			continue
+		}
+		v, ok := get(a.gpo.Content)
+		if !ok {
+			continue
+		}
+		switch {
+		case !found || a.rank > bestRank:
+			best, bestRank, found, conflict = setting{v, "GPO « " + gpoLabel(a.gpo) + " »"}, a.rank, true, false
+		case a.rank == bestRank && v != best.value:
+			conflict = true
+			if lessSecure(v, best.value) {
+				best = setting{v, "GPO « " + gpoLabel(a.gpo) + " »"}
+			}
+		}
+	}
+	if conflict {
+		best.origin += " (GPO concurrentes au même niveau : valeur la moins sûre retenue)"
+	}
+	return best, found
+}
+
+// registryValue lit dans une GPO la valeur DWORD path\name (casse ignorée).
+func registryValue(path, name string) func(*model.GPOContent) (int, bool) {
+	want := strings.ToLower(path + `\` + name)
+	return func(c *model.GPOContent) (int, bool) {
+		for _, rv := range c.RegistryValues {
+			if strings.ToLower(rv.Key) != want || rv.Type != 4 {
+				continue
+			}
+			if v, err := strconv.Atoi(strings.TrimSpace(rv.Value)); err == nil {
+				return v, true
+			}
+		}
+		return 0, false
+	}
+}
+
+func serviceStart(name string) func(*model.GPOContent) (int, bool) {
+	return func(c *model.GPOContent) (int, bool) {
+		for _, s := range c.Services {
+			if strings.EqualFold(s.Name, name) {
+				return s.Start, true
+			}
+		}
+		return 0, false
+	}
+}
+
+func lower(a, b int) bool { return a < b }
+
+// resolveSetting applique l'ordre registre > GPO > défaut.
+func resolveSetting(reg *model.DCRegistry, regVal func(*model.DCRegistry) *uint32, gpos []appliedGPO,
+	get func(*model.GPOContent) (int, bool), lessSecure func(a, b int) bool, def int) setting {
+	if reg != nil && reg.Error == "" {
+		if v := regVal(reg); v != nil {
+			return setting{int(*v), "registre du DC"}
+		}
+		return setting{def, "registre du DC (non configuré : défaut de Windows)"}
+	}
+	if s, ok := fromGPOs(gpos, get, lessSecure); ok {
+		return s
+	}
+	return setting{def, "défaut de Windows (registre non lu, aucune GPO ne le configure)"}
+}
+
+func startLabel(v int) string {
+	switch v {
+	case 2:
+		return "automatique"
+	case 3:
+		return "manuel"
+	case 4:
+		return "désactivé"
+	}
+	return fmt.Sprintf("type %d", v)
+}
+
+// enrichDCHardening construit la collection dc_hardening.
+func enrichDCHardening(snap *model.Snapshot, computers []Computer) []DCHardening {
+	out := []DCHardening{}
+	regs := map[string]*model.DCRegistry{}
+	for i := range snap.DCRegistry {
+		r := &snap.DCRegistry[i]
+		regs[strings.ToLower(r.Account)] = r
+	}
+	for _, c := range computers {
+		if !c.DomainController || !c.Enabled {
+			continue
+		}
+		var gpos []appliedGPO
+		if snap.Containers != nil {
+			gpos = gposAppliedTo(snap.Containers, snap.Domain.DN, c.DistinguishedName)
+		}
+		reg := regs[strings.ToLower(c.SAMAccountName)]
+		h := DCHardening{Name: c.SAMAccountName, DNSHostName: c.DNSHostName, SpoolerState: "unknown"}
+		if reg != nil {
+			h.RegistryRead = reg.Error == ""
+			h.RegistryError = reg.Error
+		}
+		ldap := resolveSetting(reg, func(r *model.DCRegistry) *uint32 { return r.LDAPServerIntegrity }, gpos,
+			registryValue(model.RegNTDSParameters, model.ValLDAPIntegrity), lower, defaultLDAPIntegrity)
+		h.LDAPSigning, h.LDAPSigningOrigin, h.LDAPSigningRequired = ldap.value, ldap.origin, ldap.value >= 2
+		cbt := resolveSetting(reg, func(r *model.DCRegistry) *uint32 { return r.LdapEnforceChannelBinding }, gpos,
+			registryValue(model.RegNTDSParameters, model.ValLDAPCBT), lower, defaultLDAPCBT)
+		h.ChannelBinding, h.ChannelBindingOrigin, h.ChannelBindingAlways = cbt.value, cbt.origin, cbt.value >= 2
+		lm := resolveSetting(reg, func(r *model.DCRegistry) *uint32 { return r.LmCompatibilityLevel }, gpos,
+			registryValue(model.RegLsa, model.ValLmCompat), lower, defaultLmCompat)
+		h.LmCompatibilityLevel, h.LmCompatibilityOrigin = lm.value, lm.origin
+		h.NTLMv1Accepted, h.LMAccepted = lm.value < 5, lm.value < 4
+		smb := resolveSetting(reg, func(r *model.DCRegistry) *uint32 { return r.SMBRequireSignature }, gpos,
+			registryValue(model.RegLanManServer, model.ValSMBRequireSign), lower, defaultSMBRequire)
+		h.SMBSigningRequired, h.SMBSigningOrigin = smb.value != 0, smb.origin
+		// Spouleur : 4 (désactivé) est le plus sûr ; un type inconnu compte comme actif.
+		spoolSecure := func(v int) int {
+			if v == 4 {
+				return 1
+			}
+			return 0
+		}
+		sp := resolveSetting(reg, func(r *model.DCRegistry) *uint32 { return r.SpoolerStart }, gpos,
+			serviceStart(model.SpoolerService), func(a, b int) bool { return spoolSecure(a) < spoolSecure(b) }, defaultSpoolerStart)
+		if reg != nil && reg.Error == "" && reg.SpoolerStart == nil {
+			sp = setting{4, "registre du DC (service absent)"}
+		}
+		h.SpoolerStart, h.SpoolerStartLabel, h.SpoolerStartOrigin = sp.value, startLabel(sp.value), sp.origin
+		if reg != nil && reg.Error == "" && reg.SpoolerState != "" {
+			h.SpoolerState = reg.SpoolerState
+		}
+		h.SpoolerActive = h.SpoolerState == model.SpoolerStateRunning || h.SpoolerStart == 2 ||
+			(h.SpoolerState == "unknown" && h.SpoolerStart != 4)
+		out = append(out, h)
+	}
+	return out
+}
+
+// dcHardeningUnavailable explique pourquoi dc_hardening ne peut pas être
+// évaluée (ni registre des DC ni contenu des GPO), ou renvoie "".
+func dcHardeningUnavailable(snap *model.Snapshot) string {
+	if snap.Meta.HasSource(model.SourceRPCDCRegistry) || snap.Meta.HasSource(model.SourceSMBGPOContent) {
+		return ""
+	}
+	return "ni le registre des contrôleurs de domaine (rpc_dc_registry) ni le contenu des GPO (smb_gpo_content) n'ont été collectés : relancer la collecte sous Windows avec --auth sspi"
+}

@@ -1,0 +1,105 @@
+# rules/ad/dc/RMP-PROTO-022.yaml
+id: RMP-PROTO-022
+schema_version: 1
+revision: 1
+status: stable
+title: Liaison de canal LDAP (EPA) non exigée par un contrôleur de domaine
+description: >
+    Le contrôleur de domaine n'exige pas toujours la liaison de canal sur
+    LDAPS (« Contrôleur de domaine : conditions requises pour le jeton de
+    liaison de canal du serveur LDAP », LdapEnforceChannelBinding différent de
+    2). Sans elle, une authentification NTLM relayée vers LDAPS est acceptée :
+    la signature LDAP ne protège pas LDAPS, puisque le canal TLS est déjà
+    chiffré. La valeur 1 (« si pris en charge ») ne protège que les clients
+    récents qui envoient le jeton. Avant de passer à 2, repérer les clients
+    sans jeton (événement 3039 du journal Directory Service). Valeur lue dans le registre de chaque DC quand la collecte
+    tourne sous Windows avec --auth sspi ; sinon déduite des GPO qui
+    s'appliquent au DC (GptTmpl.inf), à défaut la valeur par défaut de
+    Windows Server. L'origine de la valeur figure dans la preuve.
+i18n:
+  en:
+    title: LDAP channel binding (EPA) not always required by a domain controller
+category: protocols_gpo
+severity: medium
+anssi_level: 3
+weight: 4
+saturation: 2
+tiering: any
+tags: [domain-controllers, ldaps, channel-binding, epa, ntlm-relay, hardening]
+references:
+  mitre:
+    - T1557
+target:
+  collection: dc_hardening
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    !obj.channelBindingAlways
+evidence:
+  fields:
+    - name
+    - channelBinding
+    - channelBindingOrigin
+  message: >-
+    Le contrôleur de domaine {{ .name }} n'exige pas toujours la liaison de canal LDAP (LdapEnforceChannelBinding = {{ .channelBinding }}, source : {{ .channelBindingOrigin }}).
+remediation:
+  summary: >
+    Régler d'abord la liaison de canal sur « Si pris en charge » (1), suivre
+    les événements 3039, corriger ou mettre à jour les clients concernés, puis
+    passer à « Toujours » (2) dans la GPO des contrôleurs de domaine.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory, GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-PROTO-022 - Liaison de canal LDAP des contrôleurs de domaine.
+    .DESCRIPTION
+        Lit HKLM\SYSTEM\CurrentControlSet\Services\NTDS\Parameters\LdapEnforceChannelBinding sur chaque contrôleur de domaine (registre à
+        distance) et indique ceux qui ne sont pas à la valeur attendue (2 = toujours).
+        Par défaut, simulation seulement. Avec -Apply, sauvegarde la GPO
+        indiquée (Backup-GPO) puis y écrit la valeur (Set-GPRegistryValue) ;
+        lier cette GPO à l'UO Domain Controllers si ce n'est pas déjà le cas.
+        Passer d'abord par la valeur 1 et suivre les événements 3039 : les clients sans jeton seront refusés à 2.
+    .EXAMPLE
+        .\RMP-PROTO-022.ps1
+    .EXAMPLE
+        .\RMP-PROTO-022.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Domain = $env:USERDNSDOMAIN,
+        [string] $GpoName = 'Default Domain Controllers Policy',
+        [switch] $Apply,
+        [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-022')
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $key = 'SYSTEM\CurrentControlSet\Services\NTDS\Parameters'
+    $name = 'LdapEnforceChannelBinding'
+    $want = 2
+    $bad = 0
+    foreach ($dc in Get-ADDomainController -Filter * -Server $Domain) {
+        try {
+            $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+            $k = $hklm.OpenSubKey($key)
+            $v = if ($k) { $k.GetValue($name) } else { $null }
+            $hklm.Close()
+        } catch { Write-Warning "$($dc.HostName) : registre illisible ($($_.Exception.Message))"; continue }
+        $state = if ($null -eq $v) { 'non configuré' } else { $v }
+        $ok = $null -ne $v -and [int]$v -ge 2
+        if (-not $ok) { $bad++ }
+        [pscustomobject]@{ DC = $dc.HostName; Valeur = $state; Conforme = $ok }
+    }
+    if ($bad -eq 0) { Write-Host 'Tous les contrôleurs de domaine sont conformes.'; return }
+    if (-not $Apply) {
+        Write-Host "Simulation : $bad DC non conforme(s). Relancer avec -Apply pour écrire $name = $want dans la GPO « $GpoName »."
+        return
+    }
+    $gpo = Get-GPO -Name $GpoName -Domain $Domain
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-022' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+    Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$key" -ValueName $name -Type DWord -Value $want | Out-Null
+    Write-Host "$name = $want écrit dans la GPO « $GpoName » ; appliqué au prochain rafraîchissement (gpupdate /force sur les DC)."

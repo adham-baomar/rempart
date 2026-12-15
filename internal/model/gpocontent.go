@@ -30,6 +30,11 @@ type GPOContent struct {
 	// ordinateur (Machine/Preferences/Groups/Groups.xml).
 	RestrictedGroups []RestrictedGroup `json:"restricted_groups,omitempty"`
 	LocalGroups      []LocalGroupPref  `json:"local_groups,omitempty"`
+	// RegistryValues et Services : sections [Registry Values] et
+	// [Service General Setting] du modèle de sécurité (options de sécurité,
+	// type de démarrage des services).
+	RegistryValues []RegistryValue  `json:"registry_values,omitempty"`
+	Services       []ServiceSetting `json:"services,omitempty"`
 	// Truncated : une limite (nombre ou taille de fichiers) a été atteinte.
 	Truncated bool `json:"truncated,omitempty"`
 	// Error : lecture impossible ou partielle de la GPO.

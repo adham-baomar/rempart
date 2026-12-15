@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-63 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+68 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -82,6 +82,10 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-016](#rmp-proto-016) | élevée | Comptes Tier 0 autorisés à ouvrir une session sur des machines hors Tier 0 |
 | [RMP-PROTO-018](#rmp-proto-018) | élevée | Groupe ouvert à tous ajouté par GPO aux administrateurs ou au Bureau à distance |
 | [RMP-PROTO-020](#rmp-proto-020) | élevée | Principal hors Tier 0 et Tier 1 ajouté par GPO aux administrateurs de serveurs Tier 1 |
+| [RMP-PROTO-021](#rmp-proto-021) | élevée | Signature LDAP non exigée par un contrôleur de domaine |
+| [RMP-PROTO-023](#rmp-proto-023) | élevée | NTLMv1 ou LM accepté par un contrôleur de domaine |
+| [RMP-PROTO-024](#rmp-proto-024) | élevée | Service Spouleur d'impression actif sur un contrôleur de domaine |
+| [RMP-PROTO-025](#rmp-proto-025) | élevée | Signature SMB non exigée par un contrôleur de domaine |
 | [RMP-PROTO-001](#rmp-proto-001) | moyenne | Tout utilisateur peut joindre des ordinateurs au domaine (MachineAccountQuota) |
 | [RMP-PROTO-002](#rmp-proto-002) | moyenne | Politique de mots de passe du domaine trop faible |
 | [RMP-PROTO-004](#rmp-proto-004) | moyenne | Aucun verrouillage de compte après échecs d'authentification |
@@ -89,6 +93,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-009](#rmp-proto-009) | moyenne | Stratégie de mot de passe affinée (PSO) sans verrouillage de compte |
 | [RMP-PROTO-010](#rmp-proto-010) | moyenne | Ordinateurs Windows actifs sans LAPS |
 | [RMP-PROTO-019](#rmp-proto-019) | moyenne | Comptes Tier 0 ajoutés par GPO aux administrateurs ou au Bureau à distance de machines hors Tier 0 |
+| [RMP-PROTO-022](#rmp-proto-022) | moyenne | Liaison de canal LDAP (EPA) non exigée par un contrôleur de domaine |
 | [RMP-PROTO-005](#rmp-proto-005) | faible | Niveau fonctionnel du domaine inférieur à Windows Server 2016 |
 | [RMP-PROTO-011](#rmp-proto-011) | faible | Mot de passe LAPS expiré depuis plus de 30 jours sur un ordinateur actif |
 
@@ -4060,6 +4065,350 @@ if ($Backup) {
 
 </details>
 
+### RMP-PROTO-021
+
+**Signature LDAP non exigée par un contrôleur de domaine**
+
+*LDAP signing not required by a domain controller*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `dc_hardening` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1557, T1187 |
+
+Le contrôleur de domaine n'exige pas la signature des sessions LDAP (« Contrôleur de domaine : conditions requises pour la signature de serveur LDAP », LDAPServerIntegrity différent de 2). Un attaquant en position d'intercepter ou de relayer une authentification NTLM (coercition PetitPotam ou PrinterBug, empoisonnement LLMNR, mitm6) peut la relayer vers LDAP sans signature et modifier l'annuaire avec l'identité relayée : délégation basée sur les ressources, shadow credentials, ajout à un groupe. Avant d'exiger la signature, repérer les clients qui se lient sans signature (événement 2889 du journal Directory Service, niveau de diagnostic 16 LDAP Interface Events à 2). Valeur lue dans le registre de chaque DC quand la collecte tourne sous Windows avec --auth sspi ; sinon déduite des GPO qui s'appliquent au DC (GptTmpl.inf), à défaut la valeur par défaut de Windows Server. L'origine de la valeur figure dans la preuve.
+
+Condition :
+
+```
+!obj.ldapSigningRequired
+```
+
+**Correction** (effort 2) : Après avoir corrigé les clients qui se lient sans signature (événement 2889), régler « Contrôleur de domaine : conditions requises pour la signature de serveur LDAP » sur « Exiger la signature » dans la GPO des contrôleurs de domaine, et côté clients « Sécurité réseau : conditions requises pour la signature de client LDAP » sur « Négocier la signature » au moins.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory, GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-021 - Signature LDAP des contrôleurs de domaine.
+.DESCRIPTION
+    Lit HKLM\SYSTEM\CurrentControlSet\Services\NTDS\Parameters\LDAPServerIntegrity sur chaque contrôleur de domaine (registre à
+    distance) et indique ceux qui ne sont pas à la valeur attendue (2 = exiger la signature).
+    Par défaut, simulation seulement. Avec -Apply, sauvegarde la GPO
+    indiquée (Backup-GPO) puis y écrit la valeur (Set-GPRegistryValue) ;
+    lier cette GPO à l'UO Domain Controllers si ce n'est pas déjà le cas.
+    Repérer d'abord les liaisons LDAP sans signature (événement 2889) : elles seront refusées.
+.EXAMPLE
+    .\RMP-PROTO-021.ps1
+.EXAMPLE
+    .\RMP-PROTO-021.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [string] $GpoName = 'Default Domain Controllers Policy',
+    [switch] $Apply,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-021')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$key = 'SYSTEM\CurrentControlSet\Services\NTDS\Parameters'
+$name = 'LDAPServerIntegrity'
+$want = 2
+$bad = 0
+foreach ($dc in Get-ADDomainController -Filter * -Server $Domain) {
+    try {
+        $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+        $k = $hklm.OpenSubKey($key)
+        $v = if ($k) { $k.GetValue($name) } else { $null }
+        $hklm.Close()
+    } catch { Write-Warning "$($dc.HostName) : registre illisible ($($_.Exception.Message))"; continue }
+    $state = if ($null -eq $v) { 'non configuré' } else { $v }
+    $ok = $null -ne $v -and [int]$v -ge 2
+    if (-not $ok) { $bad++ }
+    [pscustomobject]@{ DC = $dc.HostName; Valeur = $state; Conforme = $ok }
+}
+if ($bad -eq 0) { Write-Host 'Tous les contrôleurs de domaine sont conformes.'; return }
+if (-not $Apply) {
+    Write-Host "Simulation : $bad DC non conforme(s). Relancer avec -Apply pour écrire $name = $want dans la GPO « $GpoName »."
+    return
+}
+$gpo = Get-GPO -Name $GpoName -Domain $Domain
+New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-021' | Out-Null
+Write-Host "GPO sauvegardée dans $BackupDirectory"
+Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$key" -ValueName $name -Type DWord -Value $want | Out-Null
+Write-Host "$name = $want écrit dans la GPO « $GpoName » ; appliqué au prochain rafraîchissement (gpupdate /force sur les DC)."
+```
+
+</details>
+
+### RMP-PROTO-023
+
+**NTLMv1 ou LM accepté par un contrôleur de domaine**
+
+*NTLMv1 or LM accepted by a domain controller*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `dc_hardening` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1557, T1110.002 |
+
+Le niveau d'authentification LAN Manager du contrôleur de domaine (« Sécurité réseau : niveau d'authentification LAN Manager », LmCompatibilityLevel) est inférieur à 5 : le DC accepte encore les réponses NTLMv1 (et LM sous le niveau 4). Une réponse NTLMv1 se ramène au hachage NT du compte (tables précalculées, cassage de DES), y compris pour un compte d'ordinateur de DC obtenu par coercition, ce qui mène à DCSync. Windows vaut 3 par défaut. Avant de passer à 5, repérer les authentifications NTLMv1 (événement 4624, champ « Package name (NTLM only) » = NTLM V1). Valeur lue dans le registre de chaque DC quand la collecte tourne sous Windows avec --auth sspi ; sinon déduite des GPO qui s'appliquent au DC (GptTmpl.inf), à défaut la valeur par défaut de Windows Server. L'origine de la valeur figure dans la preuve.
+
+Condition :
+
+```
+obj.ntlmv1Accepted
+```
+
+**Correction** (effort 2) : Repérer les clients NTLMv1 (événements 4624), les reconfigurer, puis régler « Sécurité réseau : niveau d'authentification LAN Manager » sur « Envoyer uniquement les réponses NTLMv2. Refuser LM et NTLM » (5) dans la GPO des contrôleurs de domaine (et au moins 3 sur tout le domaine).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory, GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-023 - Niveau d'authentification LAN Manager des contrôleurs de domaine.
+.DESCRIPTION
+    Lit HKLM\SYSTEM\CurrentControlSet\Control\Lsa\LmCompatibilityLevel sur chaque contrôleur de domaine (registre à
+    distance) et indique ceux qui ne sont pas à la valeur attendue (5 = refuser LM et NTLMv1).
+    Par défaut, simulation seulement. Avec -Apply, sauvegarde la GPO
+    indiquée (Backup-GPO) puis y écrit la valeur (Set-GPRegistryValue) ;
+    lier cette GPO à l'UO Domain Controllers si ce n'est pas déjà le cas.
+    Repérer d'abord les authentifications NTLMv1 (événement 4624) : elles seront refusées.
+.EXAMPLE
+    .\RMP-PROTO-023.ps1
+.EXAMPLE
+    .\RMP-PROTO-023.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [string] $GpoName = 'Default Domain Controllers Policy',
+    [switch] $Apply,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-023')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$key = 'SYSTEM\CurrentControlSet\Control\Lsa'
+$name = 'LmCompatibilityLevel'
+$want = 5
+$bad = 0
+foreach ($dc in Get-ADDomainController -Filter * -Server $Domain) {
+    try {
+        $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+        $k = $hklm.OpenSubKey($key)
+        $v = if ($k) { $k.GetValue($name) } else { $null }
+        $hklm.Close()
+    } catch { Write-Warning "$($dc.HostName) : registre illisible ($($_.Exception.Message))"; continue }
+    $state = if ($null -eq $v) { 'non configuré' } else { $v }
+    $ok = $null -ne $v -and [int]$v -ge 5
+    if (-not $ok) { $bad++ }
+    [pscustomobject]@{ DC = $dc.HostName; Valeur = $state; Conforme = $ok }
+}
+if ($bad -eq 0) { Write-Host 'Tous les contrôleurs de domaine sont conformes.'; return }
+if (-not $Apply) {
+    Write-Host "Simulation : $bad DC non conforme(s). Relancer avec -Apply pour écrire $name = $want dans la GPO « $GpoName »."
+    return
+}
+$gpo = Get-GPO -Name $GpoName -Domain $Domain
+New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-023' | Out-Null
+Write-Host "GPO sauvegardée dans $BackupDirectory"
+Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$key" -ValueName $name -Type DWord -Value $want | Out-Null
+Write-Host "$name = $want écrit dans la GPO « $GpoName » ; appliqué au prochain rafraîchissement (gpupdate /force sur les DC)."
+```
+
+</details>
+
+### RMP-PROTO-024
+
+**Service Spouleur d'impression actif sur un contrôleur de domaine**
+
+*Print Spooler service active on a domain controller*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `dc_hardening` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1187, T1210 |
+
+Le service Spouleur d'impression tourne, ou démarre automatiquement, sur le contrôleur de domaine. Tout utilisateur authentifié peut l'obliger à s'authentifier vers une machine de son choix (PrinterBug, MS-RPRN RpcRemoteFindFirstPrinterChangeNotification) : le TGT du compte du DC est alors capturé sur un serveur à délégation non contrainte, ou son authentification relayée vers AD CS (ESC8) ou LDAP, ce qui mène à la compromission du domaine. Le Spouleur a aussi porté PrintNightmare (CVE-2021-34527). Un DC n'a pas à imprimer ni à partager d'imprimante. État lu par le gestionnaire de services du DC quand c'est possible ; sans lui, un démarrage autre que « désactivé » est signalé.
+
+Condition :
+
+```
+obj.spoolerActive
+```
+
+**Correction** (effort 1) : Désactiver le service Spouleur d'impression sur tous les contrôleurs de domaine par la GPO des DC (Paramètres de sécurité > Services système > Spouleur d'impression : Désactivé), puis l'arrêter (Stop-Service Spooler) ou redémarrer les DC.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory, GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-024 - Spouleur d'impression des contrôleurs de domaine.
+.DESCRIPTION
+    Lit HKLM\SYSTEM\CurrentControlSet\Services\Spooler\Start sur chaque contrôleur de domaine (registre à
+    distance) et indique ceux qui ne sont pas à la valeur attendue (4 = désactivé).
+    Par défaut, simulation seulement. Avec -Apply, sauvegarde la GPO
+    indiquée (Backup-GPO) puis y écrit la valeur (Set-GPRegistryValue) ;
+    lier cette GPO à l'UO Domain Controllers si ce n'est pas déjà le cas.
+    Le service reste en cours d'exécution jusqu'à son arrêt ou au redémarrage du DC.
+.EXAMPLE
+    .\RMP-PROTO-024.ps1
+.EXAMPLE
+    .\RMP-PROTO-024.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [string] $GpoName = 'Default Domain Controllers Policy',
+    [switch] $Apply,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-024')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$key = 'SYSTEM\CurrentControlSet\Services\Spooler'
+$name = 'Start'
+$want = 4
+$bad = 0
+foreach ($dc in Get-ADDomainController -Filter * -Server $Domain) {
+    try {
+        $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+        $k = $hklm.OpenSubKey($key)
+        $v = if ($k) { $k.GetValue($name) } else { $null }
+        $hklm.Close()
+    } catch { Write-Warning "$($dc.HostName) : registre illisible ($($_.Exception.Message))"; continue }
+    $state = if ($null -eq $v) { 'non configuré' } else { $v }
+    $ok = $null -eq $v -or [int]$v -eq 4
+    if (-not $ok) { $bad++ }
+    [pscustomobject]@{ DC = $dc.HostName; Valeur = $state; Conforme = $ok }
+}
+if ($bad -eq 0) { Write-Host 'Tous les contrôleurs de domaine sont conformes.'; return }
+if (-not $Apply) {
+    Write-Host "Simulation : $bad DC non conforme(s). Relancer avec -Apply pour écrire $name = $want dans la GPO « $GpoName »."
+    return
+}
+$gpo = Get-GPO -Name $GpoName -Domain $Domain
+New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-024' | Out-Null
+Write-Host "GPO sauvegardée dans $BackupDirectory"
+Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$key" -ValueName $name -Type DWord -Value $want | Out-Null
+Write-Host "$name = $want écrit dans la GPO « $GpoName » ; appliqué au prochain rafraîchissement (gpupdate /force sur les DC). Arrêter ensuite le service sur chaque DC (Stop-Service -Name Spooler) ou redémarrer les DC."
+```
+
+</details>
+
+### RMP-PROTO-025
+
+**Signature SMB non exigée par un contrôleur de domaine**
+
+*SMB signing not required by a domain controller*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `dc_hardening` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1557 |
+
+Le serveur SMB du contrôleur de domaine n'exige pas la signature (« Serveur réseau Microsoft : communications signées numériquement (toujours) », RequireSecuritySignature à 0). Une authentification relayée vers SMB sur le DC donne alors accès à ses partages (SYSVOL, NETLOGON) et à ses services RPC avec l'identité relayée, et les fichiers de GPO ou les scripts lus par les clients peuvent être altérés en transit. La Default Domain Controllers Policy l'exige d'origine : un écart vient d'une modification de cette GPO ou d'une GPO concurrente. Valeur lue dans le registre de chaque DC quand la collecte tourne sous Windows avec --auth sspi ; sinon déduite des GPO qui s'appliquent au DC (GptTmpl.inf), à défaut la valeur par défaut de Windows Server. L'origine de la valeur figure dans la preuve.
+
+Condition :
+
+```
+!obj.smbSigningRequired
+```
+
+**Correction** (effort 1) : Activer « Serveur réseau Microsoft : communications signées numériquement (toujours) » dans la GPO des contrôleurs de domaine (valeur d'origine de la Default Domain Controllers Policy).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory, GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-025 - Signature SMB des contrôleurs de domaine.
+.DESCRIPTION
+    Lit HKLM\SYSTEM\CurrentControlSet\Services\LanManServer\Parameters\RequireSecuritySignature sur chaque contrôleur de domaine (registre à
+    distance) et indique ceux qui ne sont pas à la valeur attendue (1 = exiger la signature).
+    Par défaut, simulation seulement. Avec -Apply, sauvegarde la GPO
+    indiquée (Backup-GPO) puis y écrit la valeur (Set-GPRegistryValue) ;
+    lier cette GPO à l'UO Domain Controllers si ce n'est pas déjà le cas.
+    Les clients SMB très anciens sans signature seront refusés.
+.EXAMPLE
+    .\RMP-PROTO-025.ps1
+.EXAMPLE
+    .\RMP-PROTO-025.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [string] $GpoName = 'Default Domain Controllers Policy',
+    [switch] $Apply,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-025')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$key = 'SYSTEM\CurrentControlSet\Services\LanManServer\Parameters'
+$name = 'RequireSecuritySignature'
+$want = 1
+$bad = 0
+foreach ($dc in Get-ADDomainController -Filter * -Server $Domain) {
+    try {
+        $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+        $k = $hklm.OpenSubKey($key)
+        $v = if ($k) { $k.GetValue($name) } else { $null }
+        $hklm.Close()
+    } catch { Write-Warning "$($dc.HostName) : registre illisible ($($_.Exception.Message))"; continue }
+    $state = if ($null -eq $v) { 'non configuré' } else { $v }
+    $ok = $null -ne $v -and [int]$v -eq 1
+    if (-not $ok) { $bad++ }
+    [pscustomobject]@{ DC = $dc.HostName; Valeur = $state; Conforme = $ok }
+}
+if ($bad -eq 0) { Write-Host 'Tous les contrôleurs de domaine sont conformes.'; return }
+if (-not $Apply) {
+    Write-Host "Simulation : $bad DC non conforme(s). Relancer avec -Apply pour écrire $name = $want dans la GPO « $GpoName »."
+    return
+}
+$gpo = Get-GPO -Name $GpoName -Domain $Domain
+New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-025' | Out-Null
+Write-Host "GPO sauvegardée dans $BackupDirectory"
+Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$key" -ValueName $name -Type DWord -Value $want | Out-Null
+Write-Host "$name = $want écrit dans la GPO « $GpoName » ; appliqué au prochain rafraîchissement (gpupdate /force sur les DC)."
+```
+
+</details>
+
 ### RMP-PROTO-001
 
 **Tout utilisateur peut joindre des ordinateurs au domaine (MachineAccountQuota)**
@@ -4522,6 +4871,92 @@ if ($Backup) {
     Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant modification des groupes locaux (RMP-PROTO-019)' | Out-Null
     Write-Host "GPO sauvegardée dans $BackupDirectory"
 }
+```
+
+</details>
+
+### RMP-PROTO-022
+
+**Liaison de canal LDAP (EPA) non exigée par un contrôleur de domaine**
+
+*LDAP channel binding (EPA) not always required by a domain controller*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `dc_hardening` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1557 |
+
+Le contrôleur de domaine n'exige pas toujours la liaison de canal sur LDAPS (« Contrôleur de domaine : conditions requises pour le jeton de liaison de canal du serveur LDAP », LdapEnforceChannelBinding différent de 2). Sans elle, une authentification NTLM relayée vers LDAPS est acceptée : la signature LDAP ne protège pas LDAPS, puisque le canal TLS est déjà chiffré. La valeur 1 (« si pris en charge ») ne protège que les clients récents qui envoient le jeton. Avant de passer à 2, repérer les clients sans jeton (événement 3039 du journal Directory Service). Valeur lue dans le registre de chaque DC quand la collecte tourne sous Windows avec --auth sspi ; sinon déduite des GPO qui s'appliquent au DC (GptTmpl.inf), à défaut la valeur par défaut de Windows Server. L'origine de la valeur figure dans la preuve.
+
+Condition :
+
+```
+!obj.channelBindingAlways
+```
+
+**Correction** (effort 2) : Régler d'abord la liaison de canal sur « Si pris en charge » (1), suivre les événements 3039, corriger ou mettre à jour les clients concernés, puis passer à « Toujours » (2) dans la GPO des contrôleurs de domaine.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory, GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-022 - Liaison de canal LDAP des contrôleurs de domaine.
+.DESCRIPTION
+    Lit HKLM\SYSTEM\CurrentControlSet\Services\NTDS\Parameters\LdapEnforceChannelBinding sur chaque contrôleur de domaine (registre à
+    distance) et indique ceux qui ne sont pas à la valeur attendue (2 = toujours).
+    Par défaut, simulation seulement. Avec -Apply, sauvegarde la GPO
+    indiquée (Backup-GPO) puis y écrit la valeur (Set-GPRegistryValue) ;
+    lier cette GPO à l'UO Domain Controllers si ce n'est pas déjà le cas.
+    Passer d'abord par la valeur 1 et suivre les événements 3039 : les clients sans jeton seront refusés à 2.
+.EXAMPLE
+    .\RMP-PROTO-022.ps1
+.EXAMPLE
+    .\RMP-PROTO-022.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [string] $GpoName = 'Default Domain Controllers Policy',
+    [switch] $Apply,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-022')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$key = 'SYSTEM\CurrentControlSet\Services\NTDS\Parameters'
+$name = 'LdapEnforceChannelBinding'
+$want = 2
+$bad = 0
+foreach ($dc in Get-ADDomainController -Filter * -Server $Domain) {
+    try {
+        $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+        $k = $hklm.OpenSubKey($key)
+        $v = if ($k) { $k.GetValue($name) } else { $null }
+        $hklm.Close()
+    } catch { Write-Warning "$($dc.HostName) : registre illisible ($($_.Exception.Message))"; continue }
+    $state = if ($null -eq $v) { 'non configuré' } else { $v }
+    $ok = $null -ne $v -and [int]$v -ge 2
+    if (-not $ok) { $bad++ }
+    [pscustomobject]@{ DC = $dc.HostName; Valeur = $state; Conforme = $ok }
+}
+if ($bad -eq 0) { Write-Host 'Tous les contrôleurs de domaine sont conformes.'; return }
+if (-not $Apply) {
+    Write-Host "Simulation : $bad DC non conforme(s). Relancer avec -Apply pour écrire $name = $want dans la GPO « $GpoName »."
+    return
+}
+$gpo = Get-GPO -Name $GpoName -Domain $Domain
+New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-022' | Out-Null
+Write-Host "GPO sauvegardée dans $BackupDirectory"
+Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$key" -ValueName $name -Type DWord -Value $want | Out-Null
+Write-Host "$name = $want écrit dans la GPO « $GpoName » ; appliqué au prochain rafraîchissement (gpupdate /force sur les DC)."
 ```
 
 </details>

@@ -326,3 +326,25 @@ func TestRunCARegistry(t *testing.T) {
 		t.Errorf("registre lu sans être demandé : %v %v", snap.Meta.Sources, err)
 	}
 }
+
+type dcRegReader struct{}
+
+func (dcRegReader) Read(host string) (*model.DCRegistry, error) {
+	two := uint32(2)
+	return &model.DCRegistry{LDAPServerIntegrity: &two, SpoolerStart: &two, SpoolerState: model.SpoolerStateRunning}, nil
+}
+
+func TestRunDCRegistry(t *testing.T) {
+	snap, err := runWith(t, collectortest.New(), func(o *Options) { o.DCRegistry = DCRegistryOptions{Enabled: true, Reader: dcRegReader{}} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !snap.Meta.HasSource(model.SourceRPCDCRegistry) || snap.Meta.Stats["dc_registry"] != 1 || len(snap.DCRegistry) != 1 ||
+		snap.DCRegistry[0].Host != "dc01.corp.test" || snap.DCRegistry[0].Account != "DC01$" {
+		t.Errorf("sources %v, stats %v, registre %+v", snap.Meta.Sources, snap.Meta.Stats, snap.DCRegistry)
+	}
+	snap, err = runWith(t, collectortest.New(), nil)
+	if err != nil || snap.Meta.HasSource(model.SourceRPCDCRegistry) || snap.DCRegistry != nil {
+		t.Errorf("registre des DC lu sans être demandé : %v %v", snap.Meta.Sources, err)
+	}
+}

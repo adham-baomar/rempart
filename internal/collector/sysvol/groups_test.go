@@ -104,3 +104,25 @@ func TestReadContentGroups(t *testing.T) {
 		t.Errorf("contenu : %+v", c)
 	}
 }
+
+const gptTmplOptions = "[Unicode]\r\nUnicode=yes\r\n" +
+	"[Registry Values]\r\n" +
+	"MACHINE\\System\\CurrentControlSet\\Services\\NTDS\\Parameters\\LDAPServerIntegrity=4,2\r\n" +
+	"MACHINE\\System\\CurrentControlSet\\Control\\Lsa\\LmCompatibilityLevel = 4, 5\r\n" +
+	"MACHINE\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\LegalNoticeText=7,Ligne 1,Ligne 2\r\n" +
+	"USER\\x=4,1\r\nMACHINE\\Bad=x,1\r\n" +
+	"[Service General Setting]\r\n" +
+	"\"Spooler\",4,\"D:AR(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)\"\r\n" +
+	"\"RemoteRegistry\", 2, \"\"\r\nmal formé\r\n"
+
+func TestParseSecurityOptions(t *testing.T) {
+	rv := parseRegistryValues(gptTmplOptions)
+	if len(rv) != 3 || rv[0].Key != `System\CurrentControlSet\Services\NTDS\Parameters\LDAPServerIntegrity` || rv[0].Type != 4 || rv[0].Value != "2" ||
+		rv[1].Value != "5" || rv[2].Type != 7 || rv[2].Value != "Ligne 1,Ligne 2" {
+		t.Errorf("valeurs de registre : %+v", rv)
+	}
+	sv := parseServices(gptTmplOptions)
+	if len(sv) != 2 || sv[0].Name != "Spooler" || sv[0].Start != 4 || sv[1].Name != "RemoteRegistry" || sv[1].Start != 2 {
+		t.Errorf("services : %+v", sv)
+	}
+}

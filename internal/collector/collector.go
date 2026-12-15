@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/adham75/rempart/internal/collector/careg"
+	"github.com/adham75/rempart/internal/collector/dcreg"
 	ldapc "github.com/adham75/rempart/internal/collector/ldap"
 	"github.com/adham75/rempart/internal/collector/sysvol"
 	"github.com/adham75/rempart/internal/model"
@@ -68,7 +69,10 @@ type Options struct {
 	GPOContent SysvolOptions
 	// CARegistry : lecture du registre des autorités d'entreprise (registre
 	// distant). Reader nil : lecteur natif (Windows uniquement).
-	CARegistry  CARegistryOptions
+	CARegistry CARegistryOptions
+	// DCRegistry : lecture du registre et de l'état du Spouleur sur chaque
+	// contrôleur de domaine. Reader nil : lecteur natif (Windows uniquement).
+	DCRegistry  DCRegistryOptions
 	ToolVersion string
 	Logger      *slog.Logger
 	Dialer      Dialer // nil = DefaultDialer
@@ -85,6 +89,12 @@ type SysvolOptions struct {
 type CARegistryOptions struct {
 	Enabled bool
 	Reader  careg.Reader
+}
+
+// DCRegistryOptions règle la lecture du registre des contrôleurs de domaine.
+type DCRegistryOptions struct {
+	Enabled bool
+	Reader  dcreg.Reader
 }
 
 // Run exécute une collecte complète et renvoie le snapshot.
@@ -410,6 +420,38 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		}
 	}
 
+	// Registre des contrôleurs de domaine. Non bloquant.
+	dcregOK := false
+	if opts.DCRegistry.Enabled && !computersFailed(snap) {
+		reader := opts.DCRegistry.Reader
+		if reader == nil {
+			reader = dcreg.NativeReader()
+		}
+		regs, ok, w, err := dcreg.Collect(ctx, reader, snap.Computers)
+		switch {
+		case errors.Is(err, dcreg.ErrUnsupported):
+			log.Info("registre des contrôleurs de domaine non lu", "raison", err.Error())
+			snap.Meta.Warnings = append(snap.Meta.Warnings, w...)
+		default:
+			failed, err := optionalFailed("dc_registry", w, err)
+			if err != nil {
+				return nil, err
+			}
+			dcregOK = ok && !failed
+		}
+		if dcregOK {
+			snap.DCRegistry = regs
+			n := 0
+			for _, r := range regs {
+				if r.Error == "" {
+					n++
+				}
+			}
+			snap.Meta.Stats["dc_registry"] = n
+			log.Info("collection terminée", "collection", "registre des contrôleurs de domaine", "objets", n, "avertissements", len(w))
+		}
+	}
+
 	// Sources : LDAP est acquis ; les ACL ne le sont que si elles ont été
 	// demandées et que toutes les collections ont abouti.
 	snap.Meta.Sources = []string{model.SourceLDAP}
@@ -440,10 +482,23 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	if caregOK {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceRPCRegistry)
 	}
+	if dcregOK {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceRPCDCRegistry)
+	}
 	snap.Meta.Duration = now().Sub(started)
 
 	if failed == 3 {
 		return snap, fmt.Errorf("aucune collection d'objets n'a abouti (voir les erreurs)")
 	}
 	return snap, nil
+}
+
+// computersFailed indique que la collecte des ordinateurs a échoué.
+func computersFailed(snap *model.Snapshot) bool {
+	for _, e := range snap.Meta.Errors {
+		if e.Collection == "computers" {
+			return true
+		}
+	}
+	return false
 }

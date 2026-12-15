@@ -1,0 +1,125 @@
+// internal/collector/dcreg/reader_windows.go
+//
+// Lecteur Windows : RegConnectRegistryW vers HKEY_LOCAL_MACHINE du DC
+// (KEY_QUERY_VALUE), et OpenSCManagerW/OpenServiceW avec les droits minimaux
+// pour l'état du Spouleur.
+
+//go:build windows
+
+package dcreg
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"syscall"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+
+	"github.com/adham75/rempart/internal/model"
+)
+
+var procRegConnectRegistryW = windows.NewLazySystemDLL("advapi32.dll").NewProc("RegConnectRegistryW")
+
+// NativeReader renvoie le lecteur du système.
+func NativeReader() Reader { return winReader{} }
+
+type winReader struct{}
+
+func connect(host string) (registry.Key, error) {
+	name, err := syscall.UTF16PtrFromString(`\\` + strings.TrimLeft(host, `\`))
+	if err != nil {
+		return 0, err
+	}
+	var h syscall.Handle
+	r, _, _ := procRegConnectRegistryW.Call(uintptr(unsafe.Pointer(name)), uintptr(registry.LOCAL_MACHINE), uintptr(unsafe.Pointer(&h)))
+	if r != 0 {
+		return 0, fmt.Errorf("connexion au registre distant : %w", syscall.Errno(r))
+	}
+	return registry.Key(h), nil
+}
+
+// dword lit une valeur DWORD ; nil si la clé ou la valeur est absente.
+func dword(hklm registry.Key, path, name string) (*uint32, error) {
+	k, err := registry.OpenKey(hklm, path, registry.QUERY_VALUE)
+	if errors.Is(err, registry.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf(`%s : %w`, path, err)
+	}
+	defer k.Close()
+	v, _, err := k.GetIntegerValue(name)
+	if errors.Is(err, registry.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf(`%s\%s : %w`, path, name, err)
+	}
+	u := uint32(v)
+	return &u, nil
+}
+
+func (winReader) Read(host string) (*model.DCRegistry, error) {
+	hklm, err := connect(host)
+	if err != nil {
+		return nil, err
+	}
+	defer hklm.Close()
+	out := &model.DCRegistry{}
+	for _, v := range []struct {
+		path, name string
+		dst        **uint32
+	}{
+		{model.RegNTDSParameters, model.ValLDAPIntegrity, &out.LDAPServerIntegrity},
+		{model.RegNTDSParameters, model.ValLDAPCBT, &out.LdapEnforceChannelBinding},
+		{model.RegLsa, model.ValLmCompat, &out.LmCompatibilityLevel},
+		{model.RegLanManServer, model.ValSMBRequireSign, &out.SMBRequireSignature},
+		{model.RegSpooler, model.ValServiceStart, &out.SpoolerStart},
+	} {
+		p, err := dword(hklm, v.path, v.name)
+		if err != nil {
+			return nil, err
+		}
+		*v.dst = p
+	}
+	if out.SpoolerStart != nil {
+		out.SpoolerState, err = spoolerState(host)
+		if err != nil {
+			out.SpoolerError = err.Error()
+		}
+	}
+	return out, nil
+}
+
+// spoolerState interroge le gestionnaire de services du DC.
+func spoolerState(host string) (string, error) {
+	h, err := syscall.UTF16PtrFromString(`\\` + strings.TrimLeft(host, `\`))
+	if err != nil {
+		return "", err
+	}
+	scm, err := windows.OpenSCManager(h, nil, windows.SC_MANAGER_CONNECT)
+	if err != nil {
+		return "", fmt.Errorf("gestionnaire de services : %w", err)
+	}
+	defer windows.CloseServiceHandle(scm)
+	name, _ := syscall.UTF16PtrFromString(model.SpoolerService)
+	svc, err := windows.OpenService(scm, name, windows.SERVICE_QUERY_STATUS)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return model.SpoolerStateStopped, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("service Spooler : %w", err)
+	}
+	defer windows.CloseServiceHandle(svc)
+	var st windows.SERVICE_STATUS
+	if err := windows.QueryServiceStatus(svc, &st); err != nil {
+		return "", fmt.Errorf("état du service Spooler : %w", err)
+	}
+	if st.CurrentState == windows.SERVICE_STOPPED {
+		return model.SpoolerStateStopped, nil
+	}
+	return model.SpoolerStateRunning, nil
+}

@@ -5,8 +5,9 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
-63 règles. Nouvelle collecte requise (Windows, `--auth sspi`) pour les groupes imposés par
-GPO.
+68 règles. Nouvelle collecte requise (Windows, `--auth sspi`) pour les groupes imposés par
+GPO et le durcissement des contrôleurs de domaine. Le format du snapshot reste en version 1
+(`dc_registry` et les nouveaux champs de `content` sont facultatifs).
 
 ### Ajouté
 
@@ -25,6 +26,18 @@ GPO.
 - **RMP-PROTO-020** (élevée) : principal ni Tier 0 ni Tier 1 ajouté aux administrateurs de
   serveurs Tier 1.
 - Bloc « Groupes locaux imposés par GPO » dans `rempart inspect`.
+- **Durcissement des contrôleurs de domaine** (source `rpc_dc_registry`, `--no-dc-registry`) :
+  registre de chaque DC (LDAPServerIntegrity, LdapEnforceChannelBinding,
+  LmCompatibilityLevel, RequireSecuritySignature, démarrage du Spouleur) et état du
+  Spouleur ; à défaut, valeurs déduites des GPO appliquées aux DC (`GptTmpl.inf`, sections
+  `[Registry Values]` et `[Service General Setting]`) puis des défauts de Windows.
+  Collection `dc_hardening`, bloc « Durcissement des contrôleurs de domaine » dans
+  `rempart inspect`.
+- **RMP-PROTO-021** (élevée) : signature LDAP non exigée par un DC.
+- **RMP-PROTO-022** (moyenne) : liaison de canal LDAP (EPA) non exigée toujours.
+- **RMP-PROTO-023** (élevée) : NTLMv1 ou LM accepté par un DC (LmCompatibilityLevel < 5).
+- **RMP-PROTO-024** (élevée) : Spouleur d'impression actif sur un DC (PrinterBug).
+- **RMP-PROTO-025** (élevée) : signature SMB non exigée par un DC.
 
 ## [1.3.0] - 2026-12-15
 

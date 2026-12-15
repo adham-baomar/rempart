@@ -51,6 +51,7 @@ type collectFlags struct {
 	noGPOContent bool
 
 	noCARegistry bool
+	noDCRegistry bool
 
 	output string
 	pretty bool
@@ -101,6 +102,7 @@ saisie masquée.`,
 	fl.BoolVar(&f.noSysvol, "no-sysvol", false, "ne pas lire les ACL des dossiers de GPO dans SYSVOL (lues seulement sous Windows avec --auth sspi)")
 	fl.BoolVar(&f.noGPOContent, "no-gpo-content", false, "ne pas lire le contenu des GPO dans SYSVOL (mots de passe des préférences… ; lu seulement sous Windows avec --auth sspi)")
 	fl.BoolVar(&f.noCARegistry, "no-ca-registry", false, "ne pas lire le registre des autorités de certification (lu seulement sous Windows avec --auth sspi)")
+	fl.BoolVar(&f.noDCRegistry, "no-dc-registry", false, "ne pas lire le registre ni l'état du Spouleur des contrôleurs de domaine (lus seulement sous Windows avec --auth sspi)")
 
 	fl.StringVarP(&f.output, "output", "o", "", "fichier de sortie (défaut : rempart-<domaine>-<date>.json)")
 	fl.BoolVar(&f.pretty, "pretty", false, "JSON indenté (fichier plus gros)")
@@ -149,6 +151,7 @@ func (f collectFlags) toOptions() (collector.Options, error) {
 		// Le contenu des GPO ne dépend pas des ACL : --no-acl ne le désactive pas.
 		GPOContent: collector.SysvolOptions{Enabled: method == ldapc.AuthSSPI && !f.noSysvol && !f.noGPOContent},
 		CARegistry: collector.CARegistryOptions{Enabled: method == ldapc.AuthSSPI && !f.noCARegistry},
+		DCRegistry: collector.DCRegistryOptions{Enabled: method == ldapc.AuthSSPI && !f.noDCRegistry},
 	}, nil
 }
 
@@ -289,6 +292,9 @@ func printCollectSummary(w io.Writer, s *model.Snapshot, path string) {
 				fmt.Fprintf(w, "  scripts       %d dans NETLOGON%s, %d identifiant(s) en clair (GPO et NETLOGON)\n", s.Netlogon.Scripts, state, s.Meta.Stats["script_secrets"])
 			}
 		}
+	}
+	if s.DCRegistry != nil {
+		fmt.Fprintf(w, "  registre DC   lu pour %d contrôleur(s) de domaine sur %d\n", s.Meta.Stats["dc_registry"], len(s.DCRegistry))
 	}
 	if s.Trusts != nil {
 		fmt.Fprintf(w, "  approbations  %d\n", len(s.Trusts))

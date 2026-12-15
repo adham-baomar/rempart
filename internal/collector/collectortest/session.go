@@ -127,7 +127,7 @@ func (s *Session) CollectComputers(context.Context, *ldapc.RootDSE, ldapc.Collec
 	if s.CompErr != nil {
 		return nil, nil, s.CompErr
 	}
-	return []model.Computer{{Principal: model.Principal{SID: sid(1000), SAMAccountName: "DC01$"}, Account: model.Account{UserAccountControl: model.UACServerTrustAccount, PrimaryGroupID: 516}}}, nil, nil
+	return []model.Computer{{Principal: model.Principal{SID: sid(1000), SAMAccountName: "DC01$"}, Account: model.Account{UserAccountControl: model.UACServerTrustAccount, PrimaryGroupID: 516, Enabled: true}, DNSHostName: "dc01.corp.test"}}, nil, nil
 }
 
 func (s *Session) Close() error {

@@ -169,7 +169,7 @@ func TestTieringDetection(t *testing.T) {
 		reasons["PAW-T1$"] != "rangé sous "+ouT1 || reasons["SRV-WS$"] != "rangé dans le Tier 2 (postes de travail) sous "+ouT2 {
 		t.Errorf("raisons : %v", reasons)
 	}
-	if len(r.Unavailable) != 0 {
+	if _, ok := r.Unavailable["tier1_paths"]; ok || r.Unavailable["member_servers"] != "" {
 		t.Errorf("collections indisponibles : %v", r.Unavailable)
 	}
 }

@@ -1,0 +1,69 @@
+// internal/model/dchardening.go
+//
+// Durcissement des contrôleurs de domaine : valeurs de registre lues sur
+// chaque DC (source rpc_dc_registry) et paramètres de sécurité des GPO
+// (GptTmpl.inf : [Registry Values] et [Service General Setting], source
+// smb_gpo_content).
+package model
+
+// SourceRPCDCRegistry : registre des contrôleurs de domaine lu par le service
+// Registre à distance, et état du service Spouleur lu par le gestionnaire de
+// services, avec l'identité de la session courante (Windows).
+const SourceRPCDCRegistry = "rpc_dc_registry"
+
+// Clés et valeurs de registre suivies (chemins relatifs à HKLM).
+const (
+	RegNTDSParameters   = `SYSTEM\CurrentControlSet\Services\NTDS\Parameters`
+	RegLsa              = `SYSTEM\CurrentControlSet\Control\Lsa`
+	RegLanManServer     = `SYSTEM\CurrentControlSet\Services\LanManServer\Parameters`
+	RegSpooler          = `SYSTEM\CurrentControlSet\Services\Spooler`
+	ValLDAPIntegrity    = "LDAPServerIntegrity"
+	ValLDAPCBT          = "LdapEnforceChannelBinding"
+	ValLmCompat         = "LmCompatibilityLevel"
+	ValSMBRequireSign   = "RequireSecuritySignature"
+	ValServiceStart     = "Start"
+	SpoolerService      = "Spooler"
+	SpoolerStateRunning = "running"
+	SpoolerStateStopped = "stopped"
+)
+
+// DCRegistry : valeurs lues sur un contrôleur de domaine. Une valeur absente
+// du registre (paramètre non configuré) vaut nil : Windows applique alors sa
+// valeur par défaut.
+type DCRegistry struct {
+	// Host : nom DNS du DC lu ; Account : son sAMAccountName (« DC01$ »).
+	Host    string `json:"host"`
+	Account string `json:"account"`
+	// LDAPServerIntegrity : 0 aucune signature, 1 négociée (défaut), 2 exigée.
+	LDAPServerIntegrity *uint32 `json:"ldap_server_integrity,omitempty"`
+	// LdapEnforceChannelBinding : 0 jamais (défaut), 1 si pris en charge, 2 toujours.
+	LdapEnforceChannelBinding *uint32 `json:"ldap_enforce_channel_binding,omitempty"`
+	// LmCompatibilityLevel : 0 à 5 (défaut 3) ; un DC refuse NTLMv1 au niveau 5.
+	LmCompatibilityLevel *uint32 `json:"lm_compatibility_level,omitempty"`
+	// RequireSecuritySignature : signature SMB exigée par le serveur (1).
+	SMBRequireSignature *uint32 `json:"smb_require_signature,omitempty"`
+	// SpoolerStart : type de démarrage du Spouleur (2 auto, 3 manuel,
+	// 4 désactivé) ; SpoolerState : running, stopped ou vide si l'état n'a
+	// pas pu être lu (SpoolerError).
+	SpoolerStart *uint32 `json:"spooler_start,omitempty"`
+	SpoolerState string  `json:"spooler_state,omitempty"`
+	SpoolerError string  `json:"spooler_error,omitempty"`
+	// Error : registre illisible (les champs sont alors vides).
+	Error string `json:"error,omitempty"`
+}
+
+// RegistryValue est une ligne de la section [Registry Values] de GptTmpl.inf :
+// « MACHINE\System\…\LDAPServerIntegrity=4,2 » (type 4 = REG_DWORD).
+type RegistryValue struct {
+	// Key : chemin complet sans le préfixe MACHINE\ (casse d'origine).
+	Key   string `json:"key"`
+	Type  int    `json:"type"`
+	Value string `json:"value"`
+}
+
+// ServiceSetting est une ligne de la section [Service General Setting] :
+// « "Spooler",4,"" » (2 automatique, 3 manuel, 4 désactivé).
+type ServiceSetting struct {
+	Name  string `json:"name"`
+	Start int    `json:"start"`
+}

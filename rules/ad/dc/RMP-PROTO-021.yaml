@@ -1,0 +1,111 @@
+# rules/ad/dc/RMP-PROTO-021.yaml
+id: RMP-PROTO-021
+schema_version: 1
+revision: 1
+status: stable
+title: Signature LDAP non exigée par un contrôleur de domaine
+description: >
+    Le contrôleur de domaine n'exige pas la signature des sessions LDAP
+    (« Contrôleur de domaine : conditions requises pour la signature de serveur
+    LDAP », LDAPServerIntegrity différent de 2). Un attaquant en position
+    d'intercepter ou de relayer une authentification NTLM (coercition PetitPotam
+    ou PrinterBug, empoisonnement LLMNR, mitm6) peut la relayer vers LDAP sans
+    signature et modifier l'annuaire avec l'identité relayée : délégation basée
+    sur les ressources, shadow credentials, ajout à un groupe. Avant
+    d'exiger la signature, repérer les clients qui se lient sans signature
+    (événement 2889 du journal Directory Service, niveau de diagnostic 16 LDAP
+    Interface Events à 2). Valeur lue dans le registre de chaque DC quand la collecte
+    tourne sous Windows avec --auth sspi ; sinon déduite des GPO qui
+    s'appliquent au DC (GptTmpl.inf), à défaut la valeur par défaut de
+    Windows Server. L'origine de la valeur figure dans la preuve.
+i18n:
+  en:
+    title: LDAP signing not required by a domain controller
+category: protocols_gpo
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 2
+tiering: any
+tags: [domain-controllers, ldap, signing, ntlm-relay, hardening]
+references:
+  mitre:
+    - T1557
+    - T1187
+target:
+  collection: dc_hardening
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    !obj.ldapSigningRequired
+evidence:
+  fields:
+    - name
+    - ldapSigning
+    - ldapSigningOrigin
+  message: >-
+    Le contrôleur de domaine {{ .name }} n'exige pas la signature LDAP (LDAPServerIntegrity = {{ .ldapSigning }}, source : {{ .ldapSigningOrigin }}).
+remediation:
+  summary: >
+    Après avoir corrigé les clients qui se lient sans signature (événement
+    2889), régler « Contrôleur de domaine : conditions requises pour la
+    signature de serveur LDAP » sur « Exiger la signature » dans la GPO des
+    contrôleurs de domaine, et côté clients « Sécurité réseau : conditions
+    requises pour la signature de client LDAP » sur « Négocier la signature »
+    au moins.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory, GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-PROTO-021 - Signature LDAP des contrôleurs de domaine.
+    .DESCRIPTION
+        Lit HKLM\SYSTEM\CurrentControlSet\Services\NTDS\Parameters\LDAPServerIntegrity sur chaque contrôleur de domaine (registre à
+        distance) et indique ceux qui ne sont pas à la valeur attendue (2 = exiger la signature).
+        Par défaut, simulation seulement. Avec -Apply, sauvegarde la GPO
+        indiquée (Backup-GPO) puis y écrit la valeur (Set-GPRegistryValue) ;
+        lier cette GPO à l'UO Domain Controllers si ce n'est pas déjà le cas.
+        Repérer d'abord les liaisons LDAP sans signature (événement 2889) : elles seront refusées.
+    .EXAMPLE
+        .\RMP-PROTO-021.ps1
+    .EXAMPLE
+        .\RMP-PROTO-021.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Domain = $env:USERDNSDOMAIN,
+        [string] $GpoName = 'Default Domain Controllers Policy',
+        [switch] $Apply,
+        [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-021')
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $key = 'SYSTEM\CurrentControlSet\Services\NTDS\Parameters'
+    $name = 'LDAPServerIntegrity'
+    $want = 2
+    $bad = 0
+    foreach ($dc in Get-ADDomainController -Filter * -Server $Domain) {
+        try {
+            $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+            $k = $hklm.OpenSubKey($key)
+            $v = if ($k) { $k.GetValue($name) } else { $null }
+            $hklm.Close()
+        } catch { Write-Warning "$($dc.HostName) : registre illisible ($($_.Exception.Message))"; continue }
+        $state = if ($null -eq $v) { 'non configuré' } else { $v }
+        $ok = $null -ne $v -and [int]$v -ge 2
+        if (-not $ok) { $bad++ }
+        [pscustomobject]@{ DC = $dc.HostName; Valeur = $state; Conforme = $ok }
+    }
+    if ($bad -eq 0) { Write-Host 'Tous les contrôleurs de domaine sont conformes.'; return }
+    if (-not $Apply) {
+        Write-Host "Simulation : $bad DC non conforme(s). Relancer avec -Apply pour écrire $name = $want dans la GPO « $GpoName »."
+        return
+    }
+    $gpo = Get-GPO -Name $GpoName -Domain $Domain
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-021' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+    Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$key" -ValueName $name -Type DWord -Value $want | Out-Null
+    Write-Host "$name = $want écrit dans la GPO « $GpoName » ; appliqué au prochain rafraîchissement (gpupdate /force sur les DC)."

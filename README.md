@@ -14,12 +14,12 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 - **Hors ligne.** La collecte produit un snapshot JSON. Analyse, rapports et comparaisons se
   font ensuite sans connexion au domaine, sur n'importe quel poste.
 - **Un seul binaire.** Écrit en Go, sans dépendance à installer, pour Windows, Linux et macOS.
-- **Règles lisibles.** 63 règles YAML, validées par un schéma JSON. Vous pouvez en
+- **Règles lisibles.** 68 règles YAML, validées par un schéma JSON. Vous pouvez en
   ajouter ou remplacer une règle intégrée sans recompiler.
 
 > English summary: Rempart is a read-only Active Directory and AD CS security auditing tool.
 > It collects a JSON snapshot over LDAP (plus SYSVOL ACLs and GPO content, and CA registry on Windows), then
-> evaluates 63 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16, control
+> evaluates 68 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16, control
 > paths to Tier 0 and Tier 1 (OU-based tiering model), trusts, SID history, password policies including PSOs, LAPS). It outputs a 0–100 maturity score, JSON, standalone
 > HTML and SARIF reports, and PowerShell remediation scripts that only simulate unless run
 > with `-Apply`. Apache-2.0 licensed. The user interface is in French.
@@ -46,7 +46,7 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 | Kerberos | 10 | Kerberoasting et AS-REP roasting, délégation non contrainte, DES et RC4, délégation de TGT et mot de passe des approbations |
 | PKI / AD CS | 12 | ESC1, ESC2, ESC3, ESC4, ESC6, ESC7, ESC9, ESC11, ESC13, ESC16, autorités faibles |
 | ACL et délégations | 11 | RBCD sur le Tier 0, DCSync, chemins de contrôle vers le Tier 0 (UO, GPO, SYSVOL, AdminSDHolder) et vers le Tier 1, serveurs hors tiering, filtrage des SID des approbations |
-| Protocoles et GPO | 20 | MachineAccountQuota, politique de mots de passe et PSO, verrouillage, niveau fonctionnel, LAPS, mots de passe des préférences de GPO (cpassword), identifiants en clair dans les scripts de GPO et de NETLOGON, droits d'utilisateur accordés par GPO (SeDebug, SeBackup…, ouverture de session des comptes Tier 0), groupes restreints et groupes locaux des préférences (administrateurs et Bureau à distance des DC, du Tier 0 et du Tier 1) |
+| Protocoles et GPO | 25 | MachineAccountQuota, politique de mots de passe et PSO, verrouillage, niveau fonctionnel, LAPS, mots de passe des préférences de GPO (cpassword), identifiants en clair dans les scripts de GPO et de NETLOGON, droits d'utilisateur accordés par GPO (SeDebug, SeBackup…, ouverture de session des comptes Tier 0), groupes restreints et groupes locaux des préférences (administrateurs et Bureau à distance des DC, du Tier 0 et du Tier 1), durcissement des DC (signature LDAP et SMB, liaison de canal, NTLMv1, Spouleur) |
 
 La liste complète, avec la condition exacte, les références et le script de correction de
 chaque règle, est dans [docs/RULES.md](docs/RULES.md). Elle est générée par
@@ -103,7 +103,7 @@ rempart diff rapport-janvier.json rapport-fevrier.json --fail-on-regression
 
 | `--auth` | Système | Remarques |
 |---|---|---|
-| `sspi` | Windows | Session Windows courante, sans mot de passe. Kerberos avec channel binding. **Recommandé**, et seul mode qui lit aussi SYSVOL et le registre des autorités. |
+| `sspi` | Windows | Session Windows courante, sans mot de passe. Kerberos avec channel binding. **Recommandé**, et seul mode qui lit aussi SYSVOL, le registre des autorités et celui des contrôleurs de domaine. |
 | `kerberos` | tous | Mot de passe, keytab (`--keytab`) ou cache de tickets (`--ccache`). Pas de FAST : un compte placé dans un silo d'authentification sera refusé (`KDC_ERR_POLICY`). |
 | `ntlm` | tous | Mot de passe ou empreinte NT (`RMP_NTHASH`). Refusé pour les membres de Protected Users. |
 | `simple` | tous | Bind simple, accepté seulement sur une connexion chiffrée. |
@@ -138,6 +138,12 @@ session :
   service de registre à distance soit actif sur l'autorité et que le compte ait le droit de
   le lire, ce qui demande souvent d'être administrateur de l'autorité. Désactivable avec
   `--no-ca-registry`.
+- **Registre des contrôleurs de domaine** (signature LDAP, liaison de canal,
+  LmCompatibilityLevel, signature SMB, type de démarrage du Spouleur) et **état du
+  Spouleur** (gestionnaire de services) : il faut le service de registre à distance sur les
+  DC et un compte administrateur du domaine. Sans cette lecture, les valeurs sont déduites
+  des GPO appliquées aux DC, à défaut des valeurs par défaut de Windows. Désactivable avec
+  `--no-dc-registry`.
 
 Les stratégies de mot de passe affinées (PSO) ne sont lisibles par défaut que par les
 Admins du domaine. Avec un compte standard, la collecte les signale comme illisibles et les

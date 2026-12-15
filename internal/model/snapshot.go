@@ -54,6 +54,9 @@ type Snapshot struct {
 	// Netlogon : scripts du partage NETLOGON (source smb_gpo_content). Nil
 	// s'il n'a pas été lu.
 	Netlogon *ScriptShare `json:"netlogon,omitempty"`
+	// DCRegistry : durcissement lu dans le registre de chaque contrôleur de
+	// domaine (source rpc_dc_registry). Nil s'il n'a pas été lu.
+	DCRegistry []DCRegistry `json:"dc_registry,omitempty"`
 }
 
 // Meta décrit la collecte elle-même (preuves et contexte du rapport).

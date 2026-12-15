@@ -18,7 +18,9 @@
 //	    en clair (voir scripts.go) ;
 //	Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf
 //	    modèle de sécurité : droits d'utilisateur ([Privilege Rights]) et
-//	    groupes restreints ([Group Membership], voir groups.go) ;
+//	    groupes restreints ([Group Membership], voir groups.go), options de
+//	    sécurité ([Registry Values]) et services ([Service General Setting],
+//	    voir secopts.go) ;
 //	Machine/Preferences/Groups/Groups.xml
 //	    également lu pour les groupes locaux des préférences (groups.go).
 //
@@ -199,6 +201,8 @@ func readContent(ctx context.Context, fsys fs.FS) (*model.GPOContent, error) {
 			text := decodeText(data)
 			out.UserRights = parsePrivilegeRights(text)
 			out.RestrictedGroups = parseGroupMembership(text)
+			out.RegistryValues = parseRegistryValues(text)
+			out.Services = parseServices(text)
 		case "script":
 			out.Scripts++
 			out.Secrets = append(out.Secrets, scanScript(decodeText(data), path.Clean(p))...)

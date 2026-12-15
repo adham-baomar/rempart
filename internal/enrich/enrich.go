@@ -46,6 +46,9 @@ type Result struct {
 	// GPOLocalGroups : groupes locaux (Administrateurs, Bureau à distance…)
 	// remplis par les GPO (groupes restreints et préférences).
 	GPOLocalGroups []GPOLocalGroup
+	// DCHardening : signature LDAP et SMB, liaison de canal, NTLMv1 et
+	// Spouleur, par contrôleur de domaine.
+	DCHardening []DCHardening
 	// Unavailable : collections qui ne peuvent pas être évaluées sur ce
 	// snapshot, avec la raison (les règles qui les lisent sont non évaluées).
 	Unavailable map[string]string
@@ -78,6 +81,10 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	r.Accounts = Accounts(r.Users, r.Computers)
 	r.GPOUserRights = enrichGPOUserRights(snap, r.Directory, r.Computers)
 	r.GPOLocalGroups = enrichGPOLocalGroups(snap, r.Directory, r.Tiering, r.Computers)
+	r.DCHardening = enrichDCHardening(snap, r.Computers)
+	if why := dcHardeningUnavailable(snap); why != "" {
+		r.Unavailable["dc_hardening"] = why
+	}
 	r.GPPPasswords = enrichGPPPasswords(snap, r.Accounts, now)
 	var scripts int
 	r.ScriptSecrets, scripts = enrichScriptSecrets(snap, r.Accounts)

@@ -101,6 +101,24 @@ func lg(name string, opts ...func(*enrich.GPOLocalGroup)) enrich.GPOLocalGroup {
 
 func localGroups(gs ...enrich.GPOLocalGroup) enrich.Result { return enrich.Result{GPOLocalGroups: gs} }
 
+// dch construit un DC durci (registre lu, tout conforme).
+func dch(name string, opts ...func(*enrich.DCHardening)) enrich.DCHardening {
+	h := enrich.DCHardening{
+		Name: name, DNSHostName: strings.ToLower(strings.TrimSuffix(name, "$")) + ".corp.test", RegistryRead: true,
+		LDAPSigning: 2, LDAPSigningOrigin: "registre du DC", LDAPSigningRequired: true,
+		ChannelBinding: 2, ChannelBindingOrigin: "registre du DC", ChannelBindingAlways: true,
+		LmCompatibilityLevel: 5, LmCompatibilityOrigin: "registre du DC",
+		SMBSigningRequired: true, SMBSigningOrigin: "registre du DC",
+		SpoolerStart: 4, SpoolerStartLabel: "désactivé", SpoolerStartOrigin: "registre du DC", SpoolerState: "stopped",
+	}
+	for _, o := range opts {
+		o(&h)
+	}
+	return h
+}
+
+func dcs(hs ...enrich.DCHardening) enrich.Result { return enrich.Result{DCHardening: hs} }
+
 func psos(ps ...enrich.PasswordPolicy) enrich.Result { return enrich.Result{PasswordPolicies: ps} }
 
 // pc construit un poste Windows actif, sans LAPS.
@@ -526,6 +544,36 @@ func batchCases() []batchCase {
 			lg("ok_t2hosts", func(g *enrich.GPOLocalGroup) { g.BelowTier1 = []string{"Helpdesk T2"} }),
 		), []string{"GPO / hit_t1"}, "ajoute Helpdesk T2, ni Tier 0 ni Tier 1, au groupe Administrators (groupes restreints) de 1 ordinateur(s) Tier 1 (SRV-T1$)."},
 
+		{"RMP-PROTO-021", dcs(
+			dch("DC01$", func(h *enrich.DCHardening) {
+				h.LDAPSigning, h.LDAPSigningRequired, h.LDAPSigningOrigin = 1, false, "registre du DC (non configuré : défaut de Windows)"
+			}),
+			dch("DC02$"),
+		), []string{"DC01$"}, "Le contrôleur de domaine DC01$ n'exige pas la signature LDAP (LDAPServerIntegrity = 1, source : registre du DC (non configuré : défaut de Windows))."},
+		{"RMP-PROTO-022", dcs(
+			dch("DC01$", func(h *enrich.DCHardening) { h.ChannelBinding, h.ChannelBindingAlways = 1, false }),
+			dch("DC02$"),
+		), []string{"DC01$"}, "n'exige pas toujours la liaison de canal LDAP (LdapEnforceChannelBinding = 1, source : registre du DC)."},
+		{"RMP-PROTO-023", dcs(
+			dch("DC01$", func(h *enrich.DCHardening) {
+				h.LmCompatibilityLevel, h.NTLMv1Accepted, h.LMAccepted, h.LmCompatibilityOrigin = 2, true, true, "GPO « Weak »"
+			}),
+			dch("DC02$", func(h *enrich.DCHardening) { h.LmCompatibilityLevel, h.NTLMv1Accepted = 3, true }),
+			dch("DC03$"),
+		), []string{"DC01$", "DC02$"}, "Le contrôleur de domaine DC01$ accepte NTLMv1 et LM (LmCompatibilityLevel = 2, source : GPO « Weak »)."},
+		{"RMP-PROTO-024", dcs(
+			dch("DC01$", func(h *enrich.DCHardening) {
+				h.SpoolerStart, h.SpoolerStartLabel, h.SpoolerState, h.SpoolerActive = 2, "automatique", "running", true
+			}),
+			dch("DC02$"),
+		), []string{"DC01$"}, "Le Spouleur est actif sur le contrôleur de domaine DC01$ (état : running, démarrage : automatique, source : registre du DC)."},
+		{"RMP-PROTO-025", dcs(
+			dch("DC01$", func(h *enrich.DCHardening) {
+				h.SMBSigningRequired, h.SMBSigningOrigin = false, "GPO « Default Domain Controllers Policy »"
+			}),
+			dch("DC02$"),
+		), []string{"DC01$"}, "n'exige pas la signature SMB (source : GPO « Default Domain Controllers Policy »)."},
+
 		{"RMP-PKI-002", enrich.Result{Templates: []enrich.Template{
 			tpl("HitAny", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{model.EKUAnyPurpose} }),
 			tpl("HitNoEKU", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{} }),
@@ -706,6 +754,7 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.Tier1Paths = slices.DeleteFunc(slices.Clone(er.Tier1Paths), func(p enrich.ControlPath) bool { return in(p.Name) })
 	er.MemberServers = slices.DeleteFunc(slices.Clone(er.MemberServers), func(m enrich.MemberServer) bool { return in(m.SAMAccountName) })
 	er.GPOUserRights = slices.DeleteFunc(slices.Clone(er.GPOUserRights), func(g enrich.GPOUserRight) bool { return in(g.Name) })
+	er.DCHardening = slices.DeleteFunc(slices.Clone(er.DCHardening), func(h enrich.DCHardening) bool { return in(h.Name) })
 	er.GPOLocalGroups = slices.DeleteFunc(slices.Clone(er.GPOLocalGroups), func(g enrich.GPOLocalGroup) bool { return in(g.Name) })
 	er.ScriptSecrets = slices.DeleteFunc(slices.Clone(er.ScriptSecrets), func(g enrich.ScriptSecret) bool { return in(g.Name) })
 	er.GPPPasswords = slices.DeleteFunc(slices.Clone(er.GPPPasswords), func(g enrich.GPPPassword) bool { return in(g.Name) })
@@ -728,7 +777,7 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 63 {
-		t.Errorf("%d règles intégrées, 63 attendues", len(rs))
+	if len(rs) != 68 {
+		t.Errorf("%d règles intégrées, 68 attendues", len(rs))
 	}
 }

@@ -96,6 +96,7 @@ func printInspect(w io.Writer, snap *model.Snapshot, r *enrich.Result) {
 	}
 
 	printGPOContent(w, snap, r)
+	printDCHardening(w, r)
 
 	if snap.ADCS == nil {
 		fmt.Fprintln(w, "\nAD CS : non collecté")
@@ -235,5 +236,35 @@ func printGPOContent(w io.Writer, snap *model.Snapshot, r *enrich.Result) {
 			members = "(aucun membre)"
 		}
 		fmt.Fprintf(w, "  %-60s %s ; %s%s\n", g.Name, members, scope, note)
+	}
+}
+
+// printDCHardening affiche le durcissement effectif de chaque DC.
+func printDCHardening(w io.Writer, r *enrich.Result) {
+	if why := r.Unavailable["dc_hardening"]; why != "" {
+		fmt.Fprintf(w, "\nDurcissement des contrôleurs de domaine : non évalué (%s)\n", why)
+		return
+	}
+	fmt.Fprintf(w, "\nDurcissement des contrôleurs de domaine (%d) :\n", len(r.DCHardening))
+	yes := func(b bool) string {
+		if b {
+			return "oui"
+		}
+		return "non"
+	}
+	for _, h := range r.DCHardening {
+		src := "registre lu"
+		if !h.RegistryRead {
+			src = "registre non lu, valeurs déduites des GPO"
+			if h.RegistryError != "" {
+				src += " (" + h.RegistryError + ")"
+			}
+		}
+		fmt.Fprintf(w, "  %s (%s)\n", h.Name, src)
+		fmt.Fprintf(w, "    signature LDAP exigée      %-3s LDAPServerIntegrity = %d (%s)\n", yes(h.LDAPSigningRequired), h.LDAPSigning, h.LDAPSigningOrigin)
+		fmt.Fprintf(w, "    liaison de canal toujours  %-3s LdapEnforceChannelBinding = %d (%s)\n", yes(h.ChannelBindingAlways), h.ChannelBinding, h.ChannelBindingOrigin)
+		fmt.Fprintf(w, "    NTLMv1 refusé              %-3s LmCompatibilityLevel = %d (%s)\n", yes(!h.NTLMv1Accepted), h.LmCompatibilityLevel, h.LmCompatibilityOrigin)
+		fmt.Fprintf(w, "    signature SMB exigée       %-3s (%s)\n", yes(h.SMBSigningRequired), h.SMBSigningOrigin)
+		fmt.Fprintf(w, "    Spouleur inactif           %-3s état %s, démarrage %s (%s)\n", yes(!h.SpoolerActive), h.SpoolerState, h.SpoolerStartLabel, h.SpoolerStartOrigin)
 	}
 }

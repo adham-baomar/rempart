@@ -1,0 +1,104 @@
+# rules/ad/dc/RMP-PROTO-025.yaml
+id: RMP-PROTO-025
+schema_version: 1
+revision: 1
+status: stable
+title: Signature SMB non exigée par un contrôleur de domaine
+description: >
+    Le serveur SMB du contrôleur de domaine n'exige pas la signature
+    (« Serveur réseau Microsoft : communications signées numériquement
+    (toujours) », RequireSecuritySignature à 0). Une authentification relayée
+    vers SMB sur le DC donne alors accès à ses partages (SYSVOL, NETLOGON) et à
+    ses services RPC avec l'identité relayée, et les fichiers de GPO ou les
+    scripts lus par les clients peuvent être altérés en transit. La Default
+    Domain Controllers Policy l'exige d'origine : un écart vient d'une
+    modification de cette GPO ou d'une GPO concurrente. Valeur lue dans le registre de chaque DC quand la collecte
+    tourne sous Windows avec --auth sspi ; sinon déduite des GPO qui
+    s'appliquent au DC (GptTmpl.inf), à défaut la valeur par défaut de
+    Windows Server. L'origine de la valeur figure dans la preuve.
+i18n:
+  en:
+    title: SMB signing not required by a domain controller
+category: protocols_gpo
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 2
+tiering: any
+tags: [domain-controllers, smb, signing, ntlm-relay, hardening]
+references:
+  mitre:
+    - T1557
+target:
+  collection: dc_hardening
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    !obj.smbSigningRequired
+evidence:
+  fields:
+    - name
+    - smbSigningOrigin
+  message: >-
+    Le contrôleur de domaine {{ .name }} n'exige pas la signature SMB (source : {{ .smbSigningOrigin }}).
+remediation:
+  summary: >
+    Activer « Serveur réseau Microsoft : communications signées
+    numériquement (toujours) » dans la GPO des contrôleurs de domaine (valeur
+    d'origine de la Default Domain Controllers Policy).
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory, GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-PROTO-025 - Signature SMB des contrôleurs de domaine.
+    .DESCRIPTION
+        Lit HKLM\SYSTEM\CurrentControlSet\Services\LanManServer\Parameters\RequireSecuritySignature sur chaque contrôleur de domaine (registre à
+        distance) et indique ceux qui ne sont pas à la valeur attendue (1 = exiger la signature).
+        Par défaut, simulation seulement. Avec -Apply, sauvegarde la GPO
+        indiquée (Backup-GPO) puis y écrit la valeur (Set-GPRegistryValue) ;
+        lier cette GPO à l'UO Domain Controllers si ce n'est pas déjà le cas.
+        Les clients SMB très anciens sans signature seront refusés.
+    .EXAMPLE
+        .\RMP-PROTO-025.ps1
+    .EXAMPLE
+        .\RMP-PROTO-025.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Domain = $env:USERDNSDOMAIN,
+        [string] $GpoName = 'Default Domain Controllers Policy',
+        [switch] $Apply,
+        [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-025')
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $key = 'SYSTEM\CurrentControlSet\Services\LanManServer\Parameters'
+    $name = 'RequireSecuritySignature'
+    $want = 1
+    $bad = 0
+    foreach ($dc in Get-ADDomainController -Filter * -Server $Domain) {
+        try {
+            $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+            $k = $hklm.OpenSubKey($key)
+            $v = if ($k) { $k.GetValue($name) } else { $null }
+            $hklm.Close()
+        } catch { Write-Warning "$($dc.HostName) : registre illisible ($($_.Exception.Message))"; continue }
+        $state = if ($null -eq $v) { 'non configuré' } else { $v }
+        $ok = $null -ne $v -and [int]$v -eq 1
+        if (-not $ok) { $bad++ }
+        [pscustomobject]@{ DC = $dc.HostName; Valeur = $state; Conforme = $ok }
+    }
+    if ($bad -eq 0) { Write-Host 'Tous les contrôleurs de domaine sont conformes.'; return }
+    if (-not $Apply) {
+        Write-Host "Simulation : $bad DC non conforme(s). Relancer avec -Apply pour écrire $name = $want dans la GPO « $GpoName »."
+        return
+    }
+    $gpo = Get-GPO -Name $GpoName -Domain $Domain
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-025' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+    Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$key" -ValueName $name -Type DWord -Value $want | Out-Null
+    Write-Host "$name = $want écrit dans la GPO « $GpoName » ; appliqué au prochain rafraîchissement (gpupdate /force sur les DC)."
