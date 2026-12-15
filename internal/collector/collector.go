@@ -334,7 +334,7 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 			contentOK = ok && !contentFailed
 		}
 		if contentOK {
-			n, pw, tmpl := 0, 0, 0
+			n, pw, tmpl, groups := 0, 0, 0, 0
 			for _, g := range snap.Containers.GPOs {
 				if g.Content != nil && g.Content.Error == "" {
 					n++
@@ -344,11 +344,15 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 					if g.Content.SecurityTemplate {
 						tmpl++
 					}
+					if len(g.Content.RestrictedGroups) > 0 || len(g.Content.LocalGroups) > 0 {
+						groups++
+					}
 				}
 			}
 			snap.Meta.Stats["gpo_content"] = n
 			snap.Meta.Stats["gpp_passwords"] = pw
 			snap.Meta.Stats["gpo_security_templates"] = tmpl
+			snap.Meta.Stats["gpo_group_settings"] = groups
 			log.Info("collection terminée", "collection", "contenu des GPO", "objets", n, "avertissements", len(w))
 
 			// NETLOGON : même lecteur, même DC. Un échec n'annule pas la source.

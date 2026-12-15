@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-59 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+63 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -73,18 +73,22 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | **Protocoles et GPO** | | |
 | [RMP-PROTO-012](#rmp-proto-012) | critique | Mots de passe dans les préférences de GPO (cpassword) |
 | [RMP-PROTO-014](#rmp-proto-014) | critique | Privilège sensible accordé hors Tier 0 sur des contrôleurs de domaine ou des serveurs Tier 0 |
+| [RMP-PROTO-017](#rmp-proto-017) | critique | Groupe d'administration de contrôleurs de domaine ou de serveurs Tier 0 rempli hors Tier 0 par GPO |
 | [RMP-PROTO-003](#rmp-proto-003) | élevée | Stockage des mots de passe avec chiffrement réversible |
 | [RMP-PROTO-006](#rmp-proto-006) | élevée | Accès anonyme via le groupe « Accès compatible pré-Windows 2000 » |
 | [RMP-PROTO-008](#rmp-proto-008) | élevée | Stratégie de mot de passe affinée (PSO) avec chiffrement réversible |
 | [RMP-PROTO-013](#rmp-proto-013) | élevée | Identifiants en clair dans les scripts de GPO ou de NETLOGON |
 | [RMP-PROTO-015](#rmp-proto-015) | élevée | Privilège sensible accordé par GPO à un groupe ouvert à tous |
 | [RMP-PROTO-016](#rmp-proto-016) | élevée | Comptes Tier 0 autorisés à ouvrir une session sur des machines hors Tier 0 |
+| [RMP-PROTO-018](#rmp-proto-018) | élevée | Groupe ouvert à tous ajouté par GPO aux administrateurs ou au Bureau à distance |
+| [RMP-PROTO-020](#rmp-proto-020) | élevée | Principal hors Tier 0 et Tier 1 ajouté par GPO aux administrateurs de serveurs Tier 1 |
 | [RMP-PROTO-001](#rmp-proto-001) | moyenne | Tout utilisateur peut joindre des ordinateurs au domaine (MachineAccountQuota) |
 | [RMP-PROTO-002](#rmp-proto-002) | moyenne | Politique de mots de passe du domaine trop faible |
 | [RMP-PROTO-004](#rmp-proto-004) | moyenne | Aucun verrouillage de compte après échecs d'authentification |
 | [RMP-PROTO-007](#rmp-proto-007) | moyenne | Stratégie de mot de passe affinée (PSO) trop faible |
 | [RMP-PROTO-009](#rmp-proto-009) | moyenne | Stratégie de mot de passe affinée (PSO) sans verrouillage de compte |
 | [RMP-PROTO-010](#rmp-proto-010) | moyenne | Ordinateurs Windows actifs sans LAPS |
+| [RMP-PROTO-019](#rmp-proto-019) | moyenne | Comptes Tier 0 ajoutés par GPO aux administrateurs ou au Bureau à distance de machines hors Tier 0 |
 | [RMP-PROTO-005](#rmp-proto-005) | faible | Niveau fonctionnel du domaine inférieur à Windows Server 2016 |
 | [RMP-PROTO-011](#rmp-proto-011) | faible | Mot de passe LAPS expiré depuis plus de 30 jours sur un ordinateur actif |
 
@@ -3318,6 +3322,109 @@ if ($Backup) {
 
 </details>
 
+### RMP-PROTO-017
+
+**Groupe d'administration de contrôleurs de domaine ou de serveurs Tier 0 rempli hors Tier 0 par GPO**
+
+*Administrative group of domain controllers or Tier 0 servers filled outside Tier 0 by GPO*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 8 |
+| Statut | stable (révision 1) |
+| Collection | `gpo_local_groups` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1484.001, T1098 |
+
+Une GPO qui s'applique à des contrôleurs de domaine ou à d'autres ordinateurs Tier 0 (autorités de certification, serveurs rangés sous l'UO Tier 0) ajoute un principal qui n'appartient pas au Tier 0 à un groupe d'administration : Administrateurs, Opérateurs de sauvegarde, de serveur, de compte ou d'impression, Administrateurs Hyper-V, ou un groupe Tier 0 du domaine (Admins du domaine…, que le moteur de groupes restreints d'un DC modifie dans l'annuaire). Le mécanisme est celui des groupes restreints (GptTmpl.inf, section [Group Membership]) ou des préférences « Groupes locaux » (Groups.xml). Sur un DC, ce principal devient administrateur du domaine ; sur un serveur Tier 0, il en récupère les secrets. Les comptes locaux intégrés (Administrator, Administrateur) et les SID de service ne sont pas signalés. La portée est calculée d'après les liens de la GPO ; le filtrage de sécurité, WMI et le ciblage des préférences ne sont pas évalués.
+
+Condition :
+
+```
+obj.role == 'admin' && len(obj.tier0Hosts) > 0 && len(obj.outsideTier0) > 0
+```
+
+**Correction** (effort 2) : Retirer le principal du groupe dans la GPO (Configuration ordinateur > Stratégies > Paramètres Windows > Paramètres de sécurité > Groupes restreints, ou Préférences > Paramètres du Panneau de configuration > Utilisateurs et groupes locaux). Seuls des groupes Tier 0 administrent les DC et les serveurs Tier 0. Vérifier ensuite le contenu réel du groupe sur les machines (la GPO a pu y laisser le principal) et changer les mots de passe des comptes Tier 0 exposés.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-017 - Liste les groupes locaux remplis par une GPO.
+.DESCRIPTION
+    Diagnostic en lecture seule : lit les groupes restreints (section
+    [Group Membership] de GptTmpl.inf) et les préférences de groupes locaux
+    (Machine\Preferences\Groups\Groups.xml) de la GPO dans SYSVOL et traduit
+    les SID. La modification se fait dans la console de gestion des
+    stratégies de groupe ; -Backup sauvegarde d'abord la GPO (Backup-GPO).
+.EXAMPLE
+    .\RMP-PROTO-017.ps1 -Name 'Serveurs - Administrateurs locaux' -Backup
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)] [string] $Name,
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [switch] $Backup,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-017')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+function Resolve-Name([string] $t) {
+    $t = $t.Trim().Trim('"')
+    if ($t.StartsWith('*')) {
+        try { return (New-Object System.Security.Principal.SecurityIdentifier($t.Substring(1))).Translate([System.Security.Principal.NTAccount]).Value }
+        catch { return $t }
+    }
+    return $t
+}
+$gpo = Get-GPO -Name $Name -Domain $Domain
+$root = "\\$Domain\SYSVOL\$Domain\Policies\{$($gpo.Id)}\Machine"
+$inf = Join-Path $root 'Microsoft\Windows NT\SecEdit\GptTmpl.inf'
+if (Test-Path -LiteralPath $inf) {
+    $section = $false
+    foreach ($line in Get-Content -LiteralPath $inf) {
+        if ($line -match '^\s*\[(.+)\]\s*$') { $section = ($Matches[1] -eq 'Group Membership'); continue }
+        if (-not $section -or $line -notmatch '^\s*(.+?)__(Members|Memberof)\s*=\s*(.*)$') { continue }
+        $names = foreach ($t in ($Matches[3] -split ',') | Where-Object { $_.Trim() }) { Resolve-Name $t }
+        [pscustomobject]@{
+            Mecanisme = 'Groupes restreints'
+            Groupe    = Resolve-Name $Matches[1]
+            Ligne     = $Matches[2]
+            Membres   = ($names -join ', ')
+        }
+    }
+}
+$xml = Join-Path $root 'Preferences\Groups\Groups.xml'
+if (Test-Path -LiteralPath $xml) {
+    [xml] $doc = Get-Content -LiteralPath $xml -Raw
+    foreach ($g in $doc.SelectNodes('//Group')) {
+        $p = $g.Properties
+        $members = foreach ($m in $p.SelectNodes('Members/Member')) {
+            $n = if ($m.sid) { Resolve-Name ('*' + $m.sid) } else { $m.name }
+            '{0} {1}' -f $m.action, $n
+        }
+        [pscustomobject]@{
+            Mecanisme = 'Préférences' + $(if ($g.disabled -eq '1') { ' (désactivé)' } else { '' })
+            Groupe    = $p.groupName
+            Ligne     = 'action ' + $p.action + $(if ($p.deleteAllUsers -eq '1' -or $p.deleteAllGroups -eq '1') { ', membres existants retirés' } else { '' })
+            Membres   = ($members -join ', ')
+        }
+    }
+}
+if ($Backup) {
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant modification des groupes locaux (RMP-PROTO-017)' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+}
+```
+
+</details>
+
 ### RMP-PROTO-003
 
 **Stockage des mots de passe avec chiffrement réversible**
@@ -3747,6 +3854,212 @@ if ($Backup) {
 
 </details>
 
+### RMP-PROTO-018
+
+**Groupe ouvert à tous ajouté par GPO aux administrateurs ou au Bureau à distance**
+
+*Group open to everyone added by GPO to local administrators or remote desktop users*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 1 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `gpo_local_groups` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1484.001, T1078.002 |
+
+Une GPO ajoute un groupe dont tout utilisateur fait partie (Everyone, Authenticated Users, Utilisateurs du domaine, Ordinateurs du domaine, Utilisateurs BUILTIN…) à un groupe d'administration (Administrateurs, Opérateurs de sauvegarde, Administrateurs Hyper-V…) ou d'accès distant (Utilisateurs du Bureau à distance, Utilisateurs de gestion à distance) sur des ordinateurs hors Tier 0. Pour un groupe d'administration, tout compte du domaine devient administrateur de ces machines et peut y lire les secrets des sessions ouvertes ; pour un groupe d'accès distant, tout compte peut s'y connecter et tenter une élévation locale. Le cas des contrôleurs de domaine et des serveurs Tier 0 relève de RMP-PROTO-017.
+
+Condition :
+
+```
+len(obj.openToAll) > 0 && obj.otherHostsCount > 0
+```
+
+**Correction** (effort 2) : Retirer le groupe ouvert à tous de la GPO et le remplacer par un groupe d'administration dédié au tier des machines (par exemple un groupe d'administrateurs des serveurs Tier 1, ou des postes Tier 2), ou par LAPS pour le compte administrateur local. Vérifier ensuite le contenu réel du groupe local sur les machines concernées.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-018 - Liste les groupes locaux remplis par une GPO.
+.DESCRIPTION
+    Diagnostic en lecture seule : lit les groupes restreints (section
+    [Group Membership] de GptTmpl.inf) et les préférences de groupes locaux
+    (Machine\Preferences\Groups\Groups.xml) de la GPO dans SYSVOL et traduit
+    les SID. La modification se fait dans la console de gestion des
+    stratégies de groupe ; -Backup sauvegarde d'abord la GPO (Backup-GPO).
+.EXAMPLE
+    .\RMP-PROTO-018.ps1 -Name 'Serveurs - Administrateurs locaux' -Backup
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)] [string] $Name,
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [switch] $Backup,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-018')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+function Resolve-Name([string] $t) {
+    $t = $t.Trim().Trim('"')
+    if ($t.StartsWith('*')) {
+        try { return (New-Object System.Security.Principal.SecurityIdentifier($t.Substring(1))).Translate([System.Security.Principal.NTAccount]).Value }
+        catch { return $t }
+    }
+    return $t
+}
+$gpo = Get-GPO -Name $Name -Domain $Domain
+$root = "\\$Domain\SYSVOL\$Domain\Policies\{$($gpo.Id)}\Machine"
+$inf = Join-Path $root 'Microsoft\Windows NT\SecEdit\GptTmpl.inf'
+if (Test-Path -LiteralPath $inf) {
+    $section = $false
+    foreach ($line in Get-Content -LiteralPath $inf) {
+        if ($line -match '^\s*\[(.+)\]\s*$') { $section = ($Matches[1] -eq 'Group Membership'); continue }
+        if (-not $section -or $line -notmatch '^\s*(.+?)__(Members|Memberof)\s*=\s*(.*)$') { continue }
+        $names = foreach ($t in ($Matches[3] -split ',') | Where-Object { $_.Trim() }) { Resolve-Name $t }
+        [pscustomobject]@{
+            Mecanisme = 'Groupes restreints'
+            Groupe    = Resolve-Name $Matches[1]
+            Ligne     = $Matches[2]
+            Membres   = ($names -join ', ')
+        }
+    }
+}
+$xml = Join-Path $root 'Preferences\Groups\Groups.xml'
+if (Test-Path -LiteralPath $xml) {
+    [xml] $doc = Get-Content -LiteralPath $xml -Raw
+    foreach ($g in $doc.SelectNodes('//Group')) {
+        $p = $g.Properties
+        $members = foreach ($m in $p.SelectNodes('Members/Member')) {
+            $n = if ($m.sid) { Resolve-Name ('*' + $m.sid) } else { $m.name }
+            '{0} {1}' -f $m.action, $n
+        }
+        [pscustomobject]@{
+            Mecanisme = 'Préférences' + $(if ($g.disabled -eq '1') { ' (désactivé)' } else { '' })
+            Groupe    = $p.groupName
+            Ligne     = 'action ' + $p.action + $(if ($p.deleteAllUsers -eq '1' -or $p.deleteAllGroups -eq '1') { ', membres existants retirés' } else { '' })
+            Membres   = ($members -join ', ')
+        }
+    }
+}
+if ($Backup) {
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant modification des groupes locaux (RMP-PROTO-018)' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+}
+```
+
+</details>
+
+### RMP-PROTO-020
+
+**Principal hors Tier 0 et Tier 1 ajouté par GPO aux administrateurs de serveurs Tier 1**
+
+*Principal outside Tier 0 and Tier 1 added by GPO to the administrators of Tier 1 servers*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 5 |
+| Statut | stable (révision 1) |
+| Collection | `gpo_local_groups` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1484.001, T1078.002 |
+
+Une GPO ajoute à un groupe d'administration (Administrateurs, Opérateurs de sauvegarde…) d'ordinateurs Tier 1 (rangés sous l'UO Tier 1) un compte ou un groupe du domaine qui n'est ni Tier 0 ni Tier 1 : groupe du Tier 2 (support des postes de travail), compte ou groupe rangé hors des UO de tiering. Ce principal prend le contrôle des serveurs Tier 1 et des secrets des comptes Tier 1 qui s'y connectent. Les groupes ouverts à tous relèvent de RMP-PROTO-018. La règle n'a d'effet que si une UO Tier 1 est détectée (ou donnée par --tier1-ou).
+
+Condition :
+
+```
+obj.role == 'admin' && obj.tier1HostsCount > 0 && len(obj.belowTier1) > 0
+```
+
+**Correction** (effort 2) : Retirer le principal de la GPO, ou le ranger dans le Tier 1 s'il administre réellement ces serveurs (UO Tier 1, comptes d'administration dédiés, postes d'administration Tier 1). Vérifier ensuite le contenu réel du groupe local sur les serveurs concernés.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-020 - Liste les groupes locaux remplis par une GPO.
+.DESCRIPTION
+    Diagnostic en lecture seule : lit les groupes restreints (section
+    [Group Membership] de GptTmpl.inf) et les préférences de groupes locaux
+    (Machine\Preferences\Groups\Groups.xml) de la GPO dans SYSVOL et traduit
+    les SID. La modification se fait dans la console de gestion des
+    stratégies de groupe ; -Backup sauvegarde d'abord la GPO (Backup-GPO).
+.EXAMPLE
+    .\RMP-PROTO-020.ps1 -Name 'Serveurs - Administrateurs locaux' -Backup
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)] [string] $Name,
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [switch] $Backup,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-020')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+function Resolve-Name([string] $t) {
+    $t = $t.Trim().Trim('"')
+    if ($t.StartsWith('*')) {
+        try { return (New-Object System.Security.Principal.SecurityIdentifier($t.Substring(1))).Translate([System.Security.Principal.NTAccount]).Value }
+        catch { return $t }
+    }
+    return $t
+}
+$gpo = Get-GPO -Name $Name -Domain $Domain
+$root = "\\$Domain\SYSVOL\$Domain\Policies\{$($gpo.Id)}\Machine"
+$inf = Join-Path $root 'Microsoft\Windows NT\SecEdit\GptTmpl.inf'
+if (Test-Path -LiteralPath $inf) {
+    $section = $false
+    foreach ($line in Get-Content -LiteralPath $inf) {
+        if ($line -match '^\s*\[(.+)\]\s*$') { $section = ($Matches[1] -eq 'Group Membership'); continue }
+        if (-not $section -or $line -notmatch '^\s*(.+?)__(Members|Memberof)\s*=\s*(.*)$') { continue }
+        $names = foreach ($t in ($Matches[3] -split ',') | Where-Object { $_.Trim() }) { Resolve-Name $t }
+        [pscustomobject]@{
+            Mecanisme = 'Groupes restreints'
+            Groupe    = Resolve-Name $Matches[1]
+            Ligne     = $Matches[2]
+            Membres   = ($names -join ', ')
+        }
+    }
+}
+$xml = Join-Path $root 'Preferences\Groups\Groups.xml'
+if (Test-Path -LiteralPath $xml) {
+    [xml] $doc = Get-Content -LiteralPath $xml -Raw
+    foreach ($g in $doc.SelectNodes('//Group')) {
+        $p = $g.Properties
+        $members = foreach ($m in $p.SelectNodes('Members/Member')) {
+            $n = if ($m.sid) { Resolve-Name ('*' + $m.sid) } else { $m.name }
+            '{0} {1}' -f $m.action, $n
+        }
+        [pscustomobject]@{
+            Mecanisme = 'Préférences' + $(if ($g.disabled -eq '1') { ' (désactivé)' } else { '' })
+            Groupe    = $p.groupName
+            Ligne     = 'action ' + $p.action + $(if ($p.deleteAllUsers -eq '1' -or $p.deleteAllGroups -eq '1') { ', membres existants retirés' } else { '' })
+            Membres   = ($members -join ', ')
+        }
+    }
+}
+if ($Backup) {
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant modification des groupes locaux (RMP-PROTO-020)' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+}
+```
+
+</details>
+
 ### RMP-PROTO-001
 
 **Tout utilisateur peut joindre des ordinateurs au domaine (MachineAccountQuota)**
@@ -4106,6 +4419,109 @@ Get-ADComputer -Filter { Enabled -eq $true -and OperatingSystem -like '*Windows*
         -not ($_.PSObject.Properties['ms-Mcs-AdmPwdExpirationTime'] -and $_.'ms-Mcs-AdmPwdExpirationTime') } |
     Select-Object Name, OperatingSystem, LastLogonDate, @{ n = 'UO'; e = { $_.DistinguishedName -replace '^CN=[^,]+,', '' } } |
     Sort-Object UO, Name | Format-Table -AutoSize
+```
+
+</details>
+
+### RMP-PROTO-019
+
+**Comptes Tier 0 ajoutés par GPO aux administrateurs ou au Bureau à distance de machines hors Tier 0**
+
+*Tier 0 accounts added by GPO to local administrators or remote desktop users of non-Tier 0 machines*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `gpo_local_groups` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1078.002, T1003.001 |
+
+Une GPO ajoute un compte ou groupe Tier 0 du domaine (Admins du domaine, Administrateurs de l'entreprise, comptes privilégiés…) au groupe des Administrateurs, à un autre groupe d'administration ou aux Utilisateurs du Bureau à distance d'ordinateurs hors Tier 0. Cela invite à administrer ces machines avec des identités Tier 0, qui y laissent alors leurs identifiants (mémoire de LSASS, tickets Kerberos) : un attaquant administrateur de la machine les récupère. C'est une rupture du modèle de tiering. Les groupes BUILTIN et les comptes locaux ne sont pas signalés. Les Admins du domaine sont membres des Administrateurs locaux par défaut (jonction au domaine) : seul le cas où une GPO l'impose ou l'étend est signalé ici.
+
+Condition :
+
+```
+len(obj.tier0Domain) > 0 && obj.otherHostsCount > 0
+```
+
+**Correction** (effort 2) : Retirer les principaux Tier 0 de la GPO et confier l'administration des machines à un groupe du tier correspondant (administrateurs Tier 1 pour les serveurs, Tier 2 pour les postes). Compléter par les droits de refus d'ouverture de session pour les groupes Tier 0 sur les GPO des Tier 1 et 2 (voir RMP-PROTO-016), ou par des silos d'authentification.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-019 - Liste les groupes locaux remplis par une GPO.
+.DESCRIPTION
+    Diagnostic en lecture seule : lit les groupes restreints (section
+    [Group Membership] de GptTmpl.inf) et les préférences de groupes locaux
+    (Machine\Preferences\Groups\Groups.xml) de la GPO dans SYSVOL et traduit
+    les SID. La modification se fait dans la console de gestion des
+    stratégies de groupe ; -Backup sauvegarde d'abord la GPO (Backup-GPO).
+.EXAMPLE
+    .\RMP-PROTO-019.ps1 -Name 'Serveurs - Administrateurs locaux' -Backup
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)] [string] $Name,
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [switch] $Backup,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-019')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+function Resolve-Name([string] $t) {
+    $t = $t.Trim().Trim('"')
+    if ($t.StartsWith('*')) {
+        try { return (New-Object System.Security.Principal.SecurityIdentifier($t.Substring(1))).Translate([System.Security.Principal.NTAccount]).Value }
+        catch { return $t }
+    }
+    return $t
+}
+$gpo = Get-GPO -Name $Name -Domain $Domain
+$root = "\\$Domain\SYSVOL\$Domain\Policies\{$($gpo.Id)}\Machine"
+$inf = Join-Path $root 'Microsoft\Windows NT\SecEdit\GptTmpl.inf'
+if (Test-Path -LiteralPath $inf) {
+    $section = $false
+    foreach ($line in Get-Content -LiteralPath $inf) {
+        if ($line -match '^\s*\[(.+)\]\s*$') { $section = ($Matches[1] -eq 'Group Membership'); continue }
+        if (-not $section -or $line -notmatch '^\s*(.+?)__(Members|Memberof)\s*=\s*(.*)$') { continue }
+        $names = foreach ($t in ($Matches[3] -split ',') | Where-Object { $_.Trim() }) { Resolve-Name $t }
+        [pscustomobject]@{
+            Mecanisme = 'Groupes restreints'
+            Groupe    = Resolve-Name $Matches[1]
+            Ligne     = $Matches[2]
+            Membres   = ($names -join ', ')
+        }
+    }
+}
+$xml = Join-Path $root 'Preferences\Groups\Groups.xml'
+if (Test-Path -LiteralPath $xml) {
+    [xml] $doc = Get-Content -LiteralPath $xml -Raw
+    foreach ($g in $doc.SelectNodes('//Group')) {
+        $p = $g.Properties
+        $members = foreach ($m in $p.SelectNodes('Members/Member')) {
+            $n = if ($m.sid) { Resolve-Name ('*' + $m.sid) } else { $m.name }
+            '{0} {1}' -f $m.action, $n
+        }
+        [pscustomobject]@{
+            Mecanisme = 'Préférences' + $(if ($g.disabled -eq '1') { ' (désactivé)' } else { '' })
+            Groupe    = $p.groupName
+            Ligne     = 'action ' + $p.action + $(if ($p.deleteAllUsers -eq '1' -or $p.deleteAllGroups -eq '1') { ', membres existants retirés' } else { '' })
+            Membres   = ($members -join ', ')
+        }
+    }
+}
+if ($Backup) {
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant modification des groupes locaux (RMP-PROTO-019)' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+}
 ```
 
 </details>

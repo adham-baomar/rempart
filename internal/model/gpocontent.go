@@ -25,6 +25,11 @@ type GPOContent struct {
 	// UserRights : sa section [Privilege Rights] (droits d'utilisateur).
 	SecurityTemplate bool        `json:"security_template,omitempty"`
 	UserRights       []UserRight `json:"user_rights,omitempty"`
+	// RestrictedGroups : section [Group Membership] du même fichier (groupes
+	// restreints) ; LocalGroups : groupes locaux des préférences de la partie
+	// ordinateur (Machine/Preferences/Groups/Groups.xml).
+	RestrictedGroups []RestrictedGroup `json:"restricted_groups,omitempty"`
+	LocalGroups      []LocalGroupPref  `json:"local_groups,omitempty"`
 	// Truncated : une limite (nombre ou taille de fichiers) a été atteinte.
 	Truncated bool `json:"truncated,omitempty"`
 	// Error : lecture impossible ou partielle de la GPO.
@@ -94,4 +99,49 @@ type GPPPassword struct {
 type UserRight struct {
 	Right    string   `json:"right"`
 	Trustees []string `json:"trustees"`
+}
+
+// RestrictedGroup regroupe les lignes « <groupe>__Members » et
+// « <groupe>__Memberof » de la section [Group Membership] de GptTmpl.inf pour
+// un même groupe. Group est écrit comme dans le fichier : « *S-1-5-32-544 »
+// pour un SID, sinon un nom (« Administrators », « CORP\GG-ADM-T1 »).
+//
+// Members (si MembersSet) remplace la liste des membres du groupe sur les
+// ordinateurs atteints : tout membre absent de la liste est retiré, une liste
+// vide vide le groupe. MemberOf ajoute le groupe aux groupes listés sans
+// retirer leurs autres membres.
+type RestrictedGroup struct {
+	Group      string   `json:"group"`
+	Members    []string `json:"members,omitempty"`
+	MembersSet bool     `json:"members_set,omitempty"`
+	MemberOf   []string `json:"member_of,omitempty"`
+}
+
+// LocalGroupPref est un élément « Groupe local » des préférences de stratégie
+// de groupe (partie ordinateur).
+type LocalGroupPref struct {
+	File string `json:"file"`
+	// Name : nom affiché de l'élément ; GroupName et GroupSID : groupe visé
+	// (« Administrators (built-in) », S-1-5-32-544).
+	Name      string `json:"name,omitempty"`
+	GroupName string `json:"group_name,omitempty"`
+	GroupSID  string `json:"group_sid,omitempty"`
+	// Action : C (créer), R (remplacer), U (mettre à jour), D (supprimer).
+	Action string `json:"action,omitempty"`
+	// DeleteAllUsers, DeleteAllGroups : membres existants retirés avant ajout.
+	DeleteAllUsers  bool `json:"delete_all_users,omitempty"`
+	DeleteAllGroups bool `json:"delete_all_groups,omitempty"`
+	// Disabled : élément désactivé (non appliqué) ; Filtered : ciblage au
+	// niveau de l'élément (Filters) : la portée réelle peut être plus étroite.
+	Disabled bool               `json:"disabled,omitempty"`
+	Filtered bool               `json:"filtered,omitempty"`
+	Members  []LocalGroupMember `json:"members,omitempty"`
+}
+
+// LocalGroupMember est un membre ajouté (ADD) ou retiré (REMOVE) par une
+// préférence de groupe local. SID est vide si la console ne l'a pas résolu.
+type LocalGroupMember struct {
+	Name   string `json:"name,omitempty"`
+	SID    string `json:"sid,omitempty"`
+	Action string `json:"action"`
 }

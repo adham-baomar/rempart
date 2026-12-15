@@ -43,6 +43,9 @@ type Result struct {
 	ScriptSecrets []ScriptSecret
 	// GPOUserRights : droits d'utilisateur sensibles accordés par les GPO.
 	GPOUserRights []GPOUserRight
+	// GPOLocalGroups : groupes locaux (Administrateurs, Bureau à distance…)
+	// remplis par les GPO (groupes restreints et préférences).
+	GPOLocalGroups []GPOLocalGroup
 	// Unavailable : collections qui ne peuvent pas être évaluées sur ce
 	// snapshot, avec la raison (les règles qui les lisent sont non évaluées).
 	Unavailable map[string]string
@@ -74,6 +77,7 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	r.MemberServers = r.Tiering.applyTiers(snap, r.Users, r.Computers, r.Groups)
 	r.Accounts = Accounts(r.Users, r.Computers)
 	r.GPOUserRights = enrichGPOUserRights(snap, r.Directory, r.Computers)
+	r.GPOLocalGroups = enrichGPOLocalGroups(snap, r.Directory, r.Tiering, r.Computers)
 	r.GPPPasswords = enrichGPPPasswords(snap, r.Accounts, now)
 	var scripts int
 	r.ScriptSecrets, scripts = enrichScriptSecrets(snap, r.Accounts)
@@ -83,7 +87,7 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	var examined int
 	r.ControlEdges, examined, warns = r.Directory.ControlEdges(snap, r.Schema)
 	r.Examined = map[string]int{"control_paths": examined, "script_secrets": scripts, "gpp_passwords": gposRead(snap),
-		"gpo_user_rights": securityTemplatesRead(snap)}
+		"gpo_user_rights": securityTemplatesRead(snap), "gpo_local_groups": groupSettingsRead(snap)}
 	r.Warnings = append(r.Warnings, warns...)
 	r.Warnings = append(r.Warnings, r.Tiering.Warnings...)
 	r.ControlPaths = r.Directory.ControlPaths(r.ControlEdges)

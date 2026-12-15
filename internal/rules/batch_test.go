@@ -84,6 +84,23 @@ func ur(name string, opts ...func(*enrich.GPOUserRight)) enrich.GPOUserRight {
 
 func rights(us ...enrich.GPOUserRight) enrich.Result { return enrich.Result{GPOUserRights: us} }
 
+// lg construit alice ajoutée aux Administrateurs d'un DC par groupes restreints.
+func lg(name string, opts ...func(*enrich.GPOLocalGroup)) enrich.GPOLocalGroup {
+	g := enrich.GPOLocalGroup{
+		Name: "GPO / " + name, GPO: "GPO", Source: enrich.SourceRestrictedGroups, SourceLabel: "groupes restreints",
+		Group: "Administrators", GroupSID: "S-1-5-32-544", Role: "admin", Replace: true,
+		Members: []string{"Domain Admins", "alice"}, OutsideTier0: []string{"alice"}, OpenToAll: []string{},
+		Tier0Domain: []string{"Domain Admins"}, BelowTier1: []string{},
+		Linked: true, Computers: 1, Tier0Hosts: []string{"DC01$"}, DomainControllers: 1, Tier1Hosts: []string{}, OtherHosts: []string{},
+	}
+	for _, o := range opts {
+		o(&g)
+	}
+	return g
+}
+
+func localGroups(gs ...enrich.GPOLocalGroup) enrich.Result { return enrich.Result{GPOLocalGroups: gs} }
+
 func psos(ps ...enrich.PasswordPolicy) enrich.Result { return enrich.Result{PasswordPolicies: ps} }
 
 // pc construit un poste Windows actif, sans LAPS.
@@ -478,6 +495,37 @@ func batchCases() []batchCase {
 			ur("ok_priv", func(u *enrich.GPOUserRight) { u.Tier0Domain, u.OtherHostsCount = []string{"Domain Admins"}, 1 }),
 		), []string{"GPO / hit_svc"}, "accorde SeServiceLogonRight (« Ouvrir une session en tant que service ») aux principaux Tier 0 Domain Admins sur 1 ordinateur(s) hors Tier 0 (SRV-APP$)."},
 
+		{"RMP-PROTO-017", localGroups(
+			lg("hit_dc"),
+			lg("ok_t0only", func(g *enrich.GPOLocalGroup) { g.OutsideTier0 = []string{} }),
+			lg("ok_remote", func(g *enrich.GPOLocalGroup) { g.Role, g.Group = "remote", "Remote Desktop Users" }),
+			lg("ok_members", func(g *enrich.GPOLocalGroup) { g.Tier0Hosts, g.DomainControllers, g.OtherHostsCount = []string{}, 0, 2 }),
+		), []string{"GPO / hit_dc"}, "La GPO « GPO » ajoute alice, hors Tier 0, au groupe Administrators (groupes restreints) sur DC01$ (1 DC)."},
+		{"RMP-PROTO-018", localGroups(
+			lg("hit_rdp", func(g *enrich.GPOLocalGroup) {
+				g.Role, g.Group, g.OpenToAll, g.OtherHostsCount, g.OtherHosts = "remote", "Remote Desktop Users", []string{"Domain Users"}, 1, []string{"PC01$"}
+			}),
+			lg("ok_dconly", func(g *enrich.GPOLocalGroup) { g.OpenToAll = []string{"Domain Users"} }),
+			lg("ok_closed", func(g *enrich.GPOLocalGroup) { g.OtherHostsCount = 3 }),
+		), []string{"GPO / hit_rdp"}, "ajoute Domain Users au groupe Remote Desktop Users (groupes restreints) sur 1 ordinateur(s) hors Tier 0 (PC01$)."},
+		{"RMP-PROTO-019", localGroups(
+			lg("hit_ws", func(g *enrich.GPOLocalGroup) {
+				g.SourceLabel, g.OtherHostsCount, g.OtherHosts = "préférences", 2, []string{"PC01$", "PC02$"}
+			}),
+			lg("ok_dc", func(g *enrich.GPOLocalGroup) {}),
+			lg("ok_noT0", func(g *enrich.GPOLocalGroup) { g.Tier0Domain, g.OtherHostsCount = []string{}, 2 }),
+		), []string{"GPO / hit_ws"}, "ajoute les principaux Tier 0 Domain Admins au groupe Administrators (préférences) sur 2 ordinateur(s) hors Tier 0 (PC01$, PC02$)."},
+		{"RMP-PROTO-020", localGroups(
+			lg("hit_t1", func(g *enrich.GPOLocalGroup) {
+				g.BelowTier1, g.Tier1HostsCount, g.Tier1Hosts = []string{"Helpdesk T2"}, 1, []string{"SRV-T1$"}
+			}),
+			lg("ok_t1admins", func(g *enrich.GPOLocalGroup) { g.Tier1HostsCount, g.Tier1Hosts = 1, []string{"SRV-T1$"} }),
+			lg("ok_remote", func(g *enrich.GPOLocalGroup) {
+				g.Role, g.BelowTier1, g.Tier1HostsCount = "remote", []string{"Helpdesk T2"}, 1
+			}),
+			lg("ok_t2hosts", func(g *enrich.GPOLocalGroup) { g.BelowTier1 = []string{"Helpdesk T2"} }),
+		), []string{"GPO / hit_t1"}, "ajoute Helpdesk T2, ni Tier 0 ni Tier 1, au groupe Administrators (groupes restreints) de 1 ordinateur(s) Tier 1 (SRV-T1$)."},
+
 		{"RMP-PKI-002", enrich.Result{Templates: []enrich.Template{
 			tpl("HitAny", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{model.EKUAnyPurpose} }),
 			tpl("HitNoEKU", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{} }),
@@ -658,6 +706,7 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.Tier1Paths = slices.DeleteFunc(slices.Clone(er.Tier1Paths), func(p enrich.ControlPath) bool { return in(p.Name) })
 	er.MemberServers = slices.DeleteFunc(slices.Clone(er.MemberServers), func(m enrich.MemberServer) bool { return in(m.SAMAccountName) })
 	er.GPOUserRights = slices.DeleteFunc(slices.Clone(er.GPOUserRights), func(g enrich.GPOUserRight) bool { return in(g.Name) })
+	er.GPOLocalGroups = slices.DeleteFunc(slices.Clone(er.GPOLocalGroups), func(g enrich.GPOLocalGroup) bool { return in(g.Name) })
 	er.ScriptSecrets = slices.DeleteFunc(slices.Clone(er.ScriptSecrets), func(g enrich.ScriptSecret) bool { return in(g.Name) })
 	er.GPPPasswords = slices.DeleteFunc(slices.Clone(er.GPPPasswords), func(g enrich.GPPPassword) bool { return in(g.Name) })
 	er.PasswordPolicies = slices.DeleteFunc(slices.Clone(er.PasswordPolicies), func(p enrich.PasswordPolicy) bool { return in(p.Name) })
@@ -679,7 +728,7 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 59 {
-		t.Errorf("%d règles intégrées, 59 attendues", len(rs))
+	if len(rs) != 63 {
+		t.Errorf("%d règles intégrées, 63 attendues", len(rs))
 	}
 }

@@ -17,7 +17,10 @@
 //	    et leurs paramètres (scripts.ini, psscripts.ini) : identifiants écrits
 //	    en clair (voir scripts.go) ;
 //	Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf
-//	    modèle de sécurité : droits d'utilisateur ([Privilege Rights]).
+//	    modèle de sécurité : droits d'utilisateur ([Privilege Rights]) et
+//	    groupes restreints ([Group Membership], voir groups.go) ;
+//	Machine/Preferences/Groups/Groups.xml
+//	    également lu pour les groupes locaux des préférences (groups.go).
 //
 // Le partage NETLOGON du même DC est analysé de la même façon (CollectNetlogon).
 //
@@ -179,14 +182,23 @@ func readContent(ctx context.Context, fsys fs.FS) (*model.GPOContent, error) {
 		out.Files++
 		switch kind {
 		case "gpp":
-			pw, err := parseGPP(data, path.Clean(p), part)
-			if err != nil {
-				problems = append(problems, fmt.Sprintf("%s : XML illisible : %v", p, err))
+			pw, gppErr := parseGPP(data, path.Clean(p), part)
+			if gppErr != nil {
+				problems = append(problems, fmt.Sprintf("%s : XML illisible : %v", p, gppErr))
 			}
 			out.Passwords = append(out.Passwords, pw...)
+			if isGroupsXML(p) {
+				lg, err := parseLocalGroups(data, path.Clean(p))
+				if err != nil && gppErr == nil { // même fichier : une seule erreur
+					problems = append(problems, fmt.Sprintf("%s : XML illisible : %v", p, err))
+				}
+				out.LocalGroups = append(out.LocalGroups, lg...)
+			}
 		case "secedit":
 			out.SecurityTemplate = true
-			out.UserRights = parsePrivilegeRights(decodeText(data))
+			text := decodeText(data)
+			out.UserRights = parsePrivilegeRights(text)
+			out.RestrictedGroups = parseGroupMembership(text)
 		case "script":
 			out.Scripts++
 			out.Secrets = append(out.Secrets, scanScript(decodeText(data), path.Clean(p))...)

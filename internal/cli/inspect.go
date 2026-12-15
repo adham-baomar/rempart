@@ -213,4 +213,27 @@ func printGPOContent(w io.Writer, snap *model.Snapshot, r *enrich.Result) {
 		}
 		fmt.Fprintf(w, "  %-60s %s ; %s\n", u.Name, strings.Join(u.Trustees, ", "), scope)
 	}
+	fmt.Fprintf(w, "Groupes locaux imposés par GPO (%d, groupes restreints et préférences) :\n", len(r.GPOLocalGroups))
+	for _, g := range r.GPOLocalGroups {
+		scope := fmt.Sprintf("%d ordinateur(s) dont %d Tier 0 et %d Tier 1", g.Computers, len(g.Tier0Hosts), g.Tier1HostsCount)
+		if g.Computers == 0 {
+			scope = "aucun ordinateur (GPO non liée ou partie ordinateur désactivée)"
+		}
+		var notes []string
+		if g.Replace {
+			notes = append(notes, "membres remplacés")
+		}
+		if g.Filtered {
+			notes = append(notes, "ciblage non évalué")
+		}
+		note := ""
+		if len(notes) > 0 {
+			note = " [" + strings.Join(notes, ", ") + "]"
+		}
+		members := strings.Join(g.Members, ", ")
+		if members == "" {
+			members = "(aucun membre)"
+		}
+		fmt.Fprintf(w, "  %-60s %s ; %s%s\n", g.Name, members, scope, note)
+	}
 }

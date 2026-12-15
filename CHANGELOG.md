@@ -3,6 +3,29 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+63 règles. Nouvelle collecte requise (Windows, `--auth sspi`) pour les groupes imposés par
+GPO.
+
+### Ajouté
+
+- **Groupes locaux imposés par GPO** : groupes restreints (section `[Group Membership]` de
+  `GptTmpl.inf`, lignes `__Members` et `__Memberof`) et préférences « Groupes locaux »
+  (`Machine/Preferences/Groups/Groups.xml`) ; collection `gpo_local_groups` avec la portée
+  de chaque GPO par tier. Groupes suivis : Administrateurs, Opérateurs de sauvegarde, de
+  serveur, de compte et d'impression, Administrateurs Hyper-V, Utilisateurs du Bureau à
+  distance et de gestion à distance, et groupes Tier 0 du domaine sur les DC.
+- **RMP-PROTO-017** (critique) : principal hors Tier 0 ajouté à un groupe d'administration
+  de DC ou d'ordinateurs Tier 0.
+- **RMP-PROTO-018** (élevée) : groupe ouvert à tous ajouté aux administrateurs ou au Bureau
+  à distance d'ordinateurs hors Tier 0.
+- **RMP-PROTO-019** (moyenne) : comptes Tier 0 ajoutés aux administrateurs ou au Bureau à
+  distance d'ordinateurs hors Tier 0.
+- **RMP-PROTO-020** (élevée) : principal ni Tier 0 ni Tier 1 ajouté aux administrateurs de
+  serveurs Tier 1.
+- Bloc « Groupes locaux imposés par GPO » dans `rempart inspect`.
+
 ## [1.3.0] - 2026-12-15
 
 59 règles (54 en 1.2.0). Nouvelle collecte requise (Windows, `--auth sspi`) pour les règles

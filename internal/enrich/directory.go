@@ -84,6 +84,9 @@ var wellKnownNames = map[string]string{
 	"S-1-5-32-550": "Print Operators",
 	"S-1-5-32-551": "Backup Operators",
 	"S-1-5-32-554": "Pre-Windows 2000 Compatible Access",
+	"S-1-5-32-555": "Remote Desktop Users",
+	"S-1-5-32-578": "Hyper-V Administrators",
+	"S-1-5-32-580": "Remote Management Users",
 }
 
 // Groupes et comptes tier 0. Builtin et SID universels.

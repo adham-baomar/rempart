@@ -209,7 +209,8 @@
             "member_servers",
             "gpp_passwords",
             "script_secrets",
-            "gpo_user_rights"
+            "gpo_user_rights",
+            "gpo_local_groups"
           ]
         },
         "requires": {
