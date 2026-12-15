@@ -1,0 +1,82 @@
+# rules/ad/privileged/RMP-PRIV-010.yaml
+id: RMP-PRIV-010
+schema_version: 1
+revision: 1
+status: stable
+title: Comptes privilégiés soumis à une politique de mot de passe plus faible que celle du domaine
+description: >
+  Un compte privilégié (Tier 0) actif a pour stratégie résultante une PSO
+  moins exigeante que la politique du domaine : longueur minimale plus courte,
+  complexité non exigée ou chiffrement réversible. Les comptes à privilèges
+  devraient au contraire recevoir la politique la plus stricte du domaine. Le
+  calcul suit celui de Windows (msDS-ResultantPSO) : PSO liée directement au
+  compte, sinon la PSO de plus petite priorité parmi ses groupes globaux.
+i18n:
+  en:
+    title: Privileged accounts with a weaker password policy than the domain's
+category: privileged_accounts
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 1
+tiering: any
+tags: [password-policy, pso]
+references:
+  anssi:
+    - id: vuln2_privileged_members_password
+      relation: related
+  mitre:
+    - T1110
+target:
+  collection: accounts
+  requires: [ldap, ldap_pso]
+condition:
+  engine: expr
+  where: |
+    obj.enabled && obj.privileged && obj.weakerPasswordPolicy
+evidence:
+  fields:
+    - sAMAccountName
+    - pso
+    - effectiveMinPasswordLength
+    - effectiveComplexity
+    - effectiveReversibleEncryption
+    - privilegedVia
+  message: >-
+    {{ .sAMAccountName }} (privilégié via {{ join .privilegedVia ", " }}) : PSO {{ .pso }},
+    longueur minimale {{ .effectiveMinPasswordLength }}, complexité {{ if .effectiveComplexity }}exigée{{ else }}non exigée{{ end }}{{ if .effectiveReversibleEncryption }}, chiffrement réversible{{ end }}.
+remediation:
+  summary: >
+    Appliquer aux comptes privilégiés une PSO plus stricte que la politique du
+    domaine (14 caractères au moins, complexité, pas de chiffrement réversible),
+    liée au groupe d'administration et de priorité plus forte (valeur plus
+    petite) que la PSO actuelle. Retirer le compte de la portée de la PSO
+    faible s'il n'a rien à y faire.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-010 - Diagnostic en lecture seule de la politique effective d'un compte privilégié.
+    .DESCRIPTION
+        Le choix de la PSO à appliquer dépend de l'organisation des comptes :
+        le script ne modifie rien. Il affiche la PSO résultante calculée par
+        Windows, la PSO qui l'a emporté et les PSO candidates.
+    .EXAMPLE
+        .\RMP-PRIV-010.ps1 -Identity adm-alice
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)] [string] $Identity)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $domain = Get-ADDefaultDomainPasswordPolicy
+    $resultant = Get-ADUserResultantPasswordPolicy -Identity $Identity
+    Write-Host 'Politique du domaine :'
+    $domain | Format-List MinPasswordLength, ComplexityEnabled, ReversibleEncryptionEnabled, LockoutThreshold
+    if ($null -eq $resultant) { Write-Host "Aucune PSO ne s'applique à $Identity."; return }
+    Write-Host "PSO résultante de $Identity :"
+    $resultant | Format-List Name, Precedence, MinPasswordLength, ComplexityEnabled, ReversibleEncryptionEnabled, LockoutThreshold, AppliesTo
+    Write-Host 'Toutes les PSO, par priorité :'
+    Get-ADFineGrainedPasswordPolicy -Filter * | Sort-Object Precedence |
+        Format-Table Name, Precedence, MinPasswordLength, ComplexityEnabled, ReversibleEncryptionEnabled -AutoSize

@@ -1,14 +1,15 @@
 # rules/ad/protocols/RMP-PROTO-002.yaml
 id: RMP-PROTO-002
 schema_version: 1
-revision: 1
+revision: 2
 status: stable
 title: Politique de mots de passe du domaine trop faible
 description: >
   La politique de mots de passe par défaut du domaine autorise des mots de passe
   de moins de 12 caractères, ou sans exigence de complexité. Ces mots de passe
   tombent rapidement par pulvérisation (password spraying) en ligne et par
-  cassage hors ligne. Les politiques affinées (PSO) ne sont pas encore évaluées.
+  cassage hors ligne. Les politiques affinées (PSO) sont évaluées par
+  RMP-PROTO-007.
 i18n:
   en:
     title: Weak default domain password policy

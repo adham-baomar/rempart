@@ -199,6 +199,7 @@
             "ous",
             "gpos",
             "trusts",
+            "password_policies",
             "domains",
             "cert_templates",
             "cert_authorities",
@@ -220,6 +221,7 @@
               "rpc_ca",
               "rpc_registry",
               "ldap_trusts",
+              "ldap_pso",
               "http_ca"
             ]
           }

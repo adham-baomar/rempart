@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-45 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+49 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -14,6 +14,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | `ldap_adcs` | modèles, autorités, NTAuth | toujours |
 | `ldap_containers` | UO, conteneurs, GPO, AdminSDHolder | toujours |
 | `ldap_trusts` | relations d'approbation | toujours |
+| `ldap_pso` | stratégies de mot de passe affinées (PSO) | toujours (lecture réservée par défaut aux Admins du domaine) |
 | `smb_sysvol` | ACL des dossiers de GPO dans SYSVOL | Windows, `--auth sspi` |
 | `rpc_registry` | registre des autorités de certification | Windows, `--auth sspi` |
 
@@ -28,6 +29,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PRIV-005](#rmp-priv-005) | élevée | Utilisateurs dont le groupe principal n'est pas celui par défaut |
 | [RMP-PRIV-006](#rmp-priv-006) | élevée | Le groupe DnsAdmins contient des membres |
 | [RMP-PRIV-008](#rmp-priv-008) | élevée | Historique de SID dangereux sur un compte |
+| [RMP-PRIV-010](#rmp-priv-010) | élevée | Comptes privilégiés soumis à une politique de mot de passe plus faible que celle du domaine |
 | [RMP-PRIV-004](#rmp-priv-004) | moyenne | Comptes privilégiés actifs mais inutilisés depuis plus de 90 jours |
 | [RMP-PRIV-007](#rmp-priv-007) | faible | Comptes marqués adminCount sans appartenance privilégiée |
 | [RMP-PRIV-009](#rmp-priv-009) | faible | Comptes actifs avec un historique de SID |
@@ -67,9 +69,12 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | **Protocoles et GPO** | | |
 | [RMP-PROTO-003](#rmp-proto-003) | élevée | Stockage des mots de passe avec chiffrement réversible |
 | [RMP-PROTO-006](#rmp-proto-006) | élevée | Accès anonyme via le groupe « Accès compatible pré-Windows 2000 » |
+| [RMP-PROTO-008](#rmp-proto-008) | élevée | Stratégie de mot de passe affinée (PSO) avec chiffrement réversible |
 | [RMP-PROTO-001](#rmp-proto-001) | moyenne | Tout utilisateur peut joindre des ordinateurs au domaine (MachineAccountQuota) |
 | [RMP-PROTO-002](#rmp-proto-002) | moyenne | Politique de mots de passe du domaine trop faible |
 | [RMP-PROTO-004](#rmp-proto-004) | moyenne | Aucun verrouillage de compte après échecs d'authentification |
+| [RMP-PROTO-007](#rmp-proto-007) | moyenne | Stratégie de mot de passe affinée (PSO) trop faible |
+| [RMP-PROTO-009](#rmp-proto-009) | moyenne | Stratégie de mot de passe affinée (PSO) sans verrouillage de compte |
 | [RMP-PROTO-005](#rmp-proto-005) | faible | Niveau fonctionnel du domaine inférieur à Windows Server 2016 |
 
 ## Comptes privilégiés
@@ -444,6 +449,65 @@ foreach ($sid in $obj.sIDHistory) {
     Write-Host "  $($sid.Value) $name"
     Write-Host "    Retrait : Set-ADObject -Identity '$($obj.DistinguishedName)' -Remove @{ sIDHistory = '$($sid.Value)' }"
 }
+```
+
+</details>
+
+### RMP-PRIV-010
+
+**Comptes privilégiés soumis à une politique de mot de passe plus faible que celle du domaine**
+
+*Privileged accounts with a weaker password policy than the domain's*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `accounts` |
+| Sources requises | `ldap`, `ldap_pso` |
+| Références | ANSSI `vuln2_privileged_members_password` (related) ; MITRE ATT&CK T1110 |
+
+Un compte privilégié (Tier 0) actif a pour stratégie résultante une PSO moins exigeante que la politique du domaine : longueur minimale plus courte, complexité non exigée ou chiffrement réversible. Les comptes à privilèges devraient au contraire recevoir la politique la plus stricte du domaine. Le calcul suit celui de Windows (msDS-ResultantPSO) : PSO liée directement au compte, sinon la PSO de plus petite priorité parmi ses groupes globaux.
+
+Condition :
+
+```
+obj.enabled && obj.privileged && obj.weakerPasswordPolicy
+```
+
+**Correction** (effort 2) : Appliquer aux comptes privilégiés une PSO plus stricte que la politique du domaine (14 caractères au moins, complexité, pas de chiffrement réversible), liée au groupe d'administration et de priorité plus forte (valeur plus petite) que la PSO actuelle. Retirer le compte de la portée de la PSO faible s'il n'a rien à y faire.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-010 - Diagnostic en lecture seule de la politique effective d'un compte privilégié.
+.DESCRIPTION
+    Le choix de la PSO à appliquer dépend de l'organisation des comptes :
+    le script ne modifie rien. Il affiche la PSO résultante calculée par
+    Windows, la PSO qui l'a emporté et les PSO candidates.
+.EXAMPLE
+    .\RMP-PRIV-010.ps1 -Identity adm-alice
+#>
+[CmdletBinding()]
+param([Parameter(Mandatory = $true)] [string] $Identity)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$domain = Get-ADDefaultDomainPasswordPolicy
+$resultant = Get-ADUserResultantPasswordPolicy -Identity $Identity
+Write-Host 'Politique du domaine :'
+$domain | Format-List MinPasswordLength, ComplexityEnabled, ReversibleEncryptionEnabled, LockoutThreshold
+if ($null -eq $resultant) { Write-Host "Aucune PSO ne s'applique à $Identity."; return }
+Write-Host "PSO résultante de $Identity :"
+$resultant | Format-List Name, Precedence, MinPasswordLength, ComplexityEnabled, ReversibleEncryptionEnabled, LockoutThreshold, AppliesTo
+Write-Host 'Toutes les PSO, par priorité :'
+Get-ADFineGrainedPasswordPolicy -Filter * | Sort-Object Precedence |
+    Format-Table Name, Precedence, MinPasswordLength, ComplexityEnabled, ReversibleEncryptionEnabled -AutoSize
 ```
 
 </details>
@@ -2932,6 +2996,69 @@ foreach ($sid in 'S-1-5-7', 'S-1-1-0') {
 
 </details>
 
+### RMP-PROTO-008
+
+**Stratégie de mot de passe affinée (PSO) avec chiffrement réversible**
+
+*Fine-grained password policy (PSO) with reversible encryption*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 1 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `password_policies` |
+| Sources requises | `ldap`, `ldap_pso` |
+| Références | ANSSI `vuln3_reversible_password` (related) ; MITRE ATT&CK T1003.006 |
+
+Une stratégie de mot de passe affinée (PSO) appliquée à des comptes actifs active le stockage des mots de passe avec chiffrement réversible. Le mot de passe de ces comptes est alors conservé sous une forme déchiffrable par quiconque lit la base de l'annuaire (sauvegarde de NTDS.dit, DCSync), même si la politique du domaine l'interdit.
+
+Condition :
+
+```
+obj.readable && obj.reversibleEncryption && len(obj.accounts) > 0
+```
+
+**Correction** (effort 2) : Désactiver le chiffrement réversible dans la PSO, puis forcer le changement de mot de passe des comptes concernés : la forme réversible déjà stockée n'est effacée qu'au prochain changement. Si une application exige ce stockage (authentification CHAP ou Digest), la remplacer.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-008 - Désactive le chiffrement réversible d'une PSO.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Les paramètres de la PSO
+    sont sauvegardés (Export-Clixml) avant toute modification. Le script ne
+    force pas le changement de mot de passe des comptes : il les liste.
+.EXAMPLE
+    .\RMP-PROTO-008.ps1 -Name "PSO-Legacy" -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $Name,
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$pso = Get-ADFineGrainedPasswordPolicy -Identity $Name
+$backup = Join-Path $BackupDirectory "RMP-PROTO-008_$($Name)_$(Get-Date -Format 'yyyyMMdd-HHmmss').xml"
+$pso | Export-Clixml -Path $backup -WhatIf:$false
+Write-Host "PSO sauvegardée dans $backup"
+if ($PSCmdlet.ShouldProcess($pso.DistinguishedName, 'Chiffrement réversible désactivé')) {
+    Set-ADFineGrainedPasswordPolicy -Identity $pso -ReversibleEncryptionEnabled $false
+}
+Write-Host 'Comptes et groupes visés (forcer ensuite le changement de mot de passe des comptes) :'
+Get-ADFineGrainedPasswordPolicySubject -Identity $pso | Format-Table Name, ObjectClass, DistinguishedName -AutoSize
+```
+
+</details>
+
 ### RMP-PROTO-001
 
 **Tout utilisateur peut joindre des ordinateurs au domaine (MachineAccountQuota)**
@@ -3000,12 +3127,12 @@ if ($PSCmdlet.ShouldProcess($dom.DistinguishedName, 'ms-DS-MachineAccountQuota =
 | Sévérité | moyenne |
 | Niveau ANSSI | 2 |
 | Poids | 5 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `domains` |
 | Sources requises | `ldap` |
 | Références | MITRE ATT&CK T1110.003 |
 
-La politique de mots de passe par défaut du domaine autorise des mots de passe de moins de 12 caractères, ou sans exigence de complexité. Ces mots de passe tombent rapidement par pulvérisation (password spraying) en ligne et par cassage hors ligne. Les politiques affinées (PSO) ne sont pas encore évaluées.
+La politique de mots de passe par défaut du domaine autorise des mots de passe de moins de 12 caractères, ou sans exigence de complexité. Ces mots de passe tombent rapidement par pulvérisation (password spraying) en ligne et par cassage hors ligne. Les politiques affinées (PSO) sont évaluées par RMP-PROTO-007.
 
 Condition :
 
@@ -3100,6 +3227,132 @@ $span = New-TimeSpan -Minutes $DurationMinutes
 if ($PSCmdlet.ShouldProcess($p.DistinguishedName, "Seuil $Threshold, durée $DurationMinutes min")) {
     Set-ADDefaultDomainPasswordPolicy -Identity $p.DistinguishedName -Server $Server `
         -LockoutThreshold $Threshold -LockoutDuration $span -LockoutObservationWindow $span
+}
+```
+
+</details>
+
+### RMP-PROTO-007
+
+**Stratégie de mot de passe affinée (PSO) trop faible**
+
+*Weak fine-grained password policy (PSO)*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 2 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `password_policies` |
+| Sources requises | `ldap`, `ldap_pso` |
+| Références | MITRE ATT&CK T1110.003 |
+
+Une stratégie de mot de passe affinée (PSO) s'applique à des comptes actifs et autorise des mots de passe de moins de 12 caractères, ou sans exigence de complexité. Pour ces comptes, elle remplace la politique du domaine : un domaine conforme peut donc cacher des comptes protégés par une politique plus faible, exposés à la pulvérisation de mots de passe et au cassage hors ligne.
+
+Condition :
+
+```
+obj.readable && len(obj.accounts) > 0 && (obj.minPasswordLength < 12 || !obj.complexity)
+```
+
+**Correction** (effort 2) : Porter la longueur minimale de la PSO à 12 caractères au moins (14 ou plus pour les comptes à privilèges, 25 ou plus pour les comptes de service) et exiger la complexité. Les mots de passe actuels restent valides jusqu'à leur prochain changement : forcer ce changement pour les comptes concernés.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-007 - Durcit une stratégie de mot de passe affinée (PSO).
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Les paramètres de la PSO
+    sont sauvegardés (Export-Clixml) avant toute modification. Nécessite un
+    compte Admins du domaine (lecture et écriture des PSO).
+.EXAMPLE
+    .\RMP-PROTO-007.ps1 -Name "PSO-Services" -MinLength 25 -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $Name,
+    [ValidateRange(12, 255)] [int] $MinLength = 14,
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$pso = Get-ADFineGrainedPasswordPolicy -Identity $Name
+$backup = Join-Path $BackupDirectory "RMP-PROTO-007_$($Name)_$(Get-Date -Format 'yyyyMMdd-HHmmss').xml"
+$pso | Export-Clixml -Path $backup -WhatIf:$false
+Write-Host "PSO sauvegardée dans $backup"
+$pso | Format-List Name, Precedence, MinPasswordLength, ComplexityEnabled, AppliesTo
+if ($PSCmdlet.ShouldProcess($pso.DistinguishedName, "Longueur minimale $MinLength, complexité exigée")) {
+    Set-ADFineGrainedPasswordPolicy -Identity $pso -MinPasswordLength $MinLength -ComplexityEnabled $true
+}
+```
+
+</details>
+
+### RMP-PROTO-009
+
+**Stratégie de mot de passe affinée (PSO) sans verrouillage de compte**
+
+*Fine-grained password policy (PSO) without account lockout*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 3 |
+| Statut | stable (révision 1) |
+| Collection | `password_policies` |
+| Sources requises | `ldap`, `ldap_pso` |
+| Références | MITRE ATT&CK T1110 |
+
+Une stratégie de mot de passe affinée (PSO) appliquée à des comptes actifs ne verrouille jamais le compte après des échecs d'authentification (seuil 0). Ces comptes peuvent être attaqués par force brute en ligne sans limite. Ce choix est parfois volontaire pour éviter qu'un attaquant ne bloque des comptes de service : il n'est alors acceptable qu'avec des mots de passe longs et aléatoires (25 caractères ou plus), ou des comptes de service gérés.
+
+Condition :
+
+```
+obj.readable && obj.lockoutThreshold == 0 && len(obj.accounts) > 0 && obj.minPasswordLength < 25
+```
+
+**Correction** (effort 2) : Fixer un seuil de verrouillage (5 à 10 échecs, avec déverrouillage automatique après 15 à 30 minutes), ou, si la PSO protège des comptes de service qu'un verrouillage rendrait indisponibles, imposer une longueur minimale de 25 caractères et migrer ces comptes vers des gMSA.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-009 - Active le verrouillage de compte dans une PSO.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Les paramètres de la PSO
+    sont sauvegardés (Export-Clixml) avant toute modification.
+.EXAMPLE
+    .\RMP-PROTO-009.ps1 -Name "PSO-Admins" -Threshold 5 -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $Name,
+    [ValidateRange(3, 50)] [int] $Threshold = 5,
+    [ValidateRange(1, 1440)] [int] $DurationMinutes = 15,
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$pso = Get-ADFineGrainedPasswordPolicy -Identity $Name
+$backup = Join-Path $BackupDirectory "RMP-PROTO-009_$($Name)_$(Get-Date -Format 'yyyyMMdd-HHmmss').xml"
+$pso | Export-Clixml -Path $backup -WhatIf:$false
+Write-Host "PSO sauvegardée dans $backup"
+$window = New-TimeSpan -Minutes $DurationMinutes
+if ($PSCmdlet.ShouldProcess($pso.DistinguishedName, "Verrouillage après $Threshold échecs pendant $DurationMinutes min")) {
+    Set-ADFineGrainedPasswordPolicy -Identity $pso -LockoutThreshold $Threshold -LockoutDuration $window -LockoutObservationWindow $window
 }
 ```
 

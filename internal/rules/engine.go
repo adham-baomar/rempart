@@ -62,15 +62,16 @@ type Match struct {
 // absente de cette table n'est pas encore produite par l'enrichissement.
 func collections(r *enrich.Result) map[string]any {
 	return map[string]any{
-		"domains":          r.Domains,
-		"accounts":         r.Accounts,
-		"users":            r.Users,
-		"computers":        r.Computers,
-		"groups":           r.Groups,
-		"cert_templates":   r.Templates,
-		"cert_authorities": r.Authorities,
-		"control_paths":    r.ControlPaths,
-		"trusts":           r.Trusts,
+		"domains":           r.Domains,
+		"accounts":          r.Accounts,
+		"users":             r.Users,
+		"computers":         r.Computers,
+		"groups":            r.Groups,
+		"cert_templates":    r.Templates,
+		"cert_authorities":  r.Authorities,
+		"control_paths":     r.ControlPaths,
+		"trusts":            r.Trusts,
+		"password_policies": r.PasswordPolicies,
 	}
 }
 

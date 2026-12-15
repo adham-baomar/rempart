@@ -39,6 +39,7 @@ type Session interface {
 	CollectADCS(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.ADCS, []string, error)
 	CollectContainers(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.Containers, []string, error)
 	CollectTrusts(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) ([]model.Trust, []string, error)
+	CollectPSO(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) ([]model.PasswordSettings, []string, error)
 	Close() error
 }
 
@@ -260,6 +261,25 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		snap.Meta.Stats["trusts"] = len(trusts)
 	}
 
+	// PSO : la source n'est déclarée que si toutes les PSO sont lisibles, pour
+	// qu'un compte sans droit de lecture ne rende pas les règles faussement
+	// conformes.
+	psos, w, err := sess.CollectPSO(ctx, rd, opts.Collect)
+	psoFailed, err := optionalFailed("pso", w, err)
+	if err != nil {
+		return nil, err
+	}
+	psoReadable := !psoFailed
+	if !psoFailed {
+		snap.PasswordSettings = psos
+		snap.Meta.Stats["password_settings"] = len(psos)
+		for _, p := range psos {
+			if !p.Readable {
+				psoReadable = false
+			}
+		}
+	}
+
 	// SYSVOL : après les GPO, sur le DC interrogé. Non bloquant.
 	sysvolOK := false
 	if opts.Sysvol.Enabled && snap.Containers != nil && len(snap.Containers.GPOs) > 0 {
@@ -339,6 +359,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	}
 	if !trustsFailed {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPTrusts)
+	}
+	if psoReadable {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPPSO)
 	}
 	if sysvolOK {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceSMBSysvol)

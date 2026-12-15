@@ -42,6 +42,21 @@ func pwdAge(d int) func(*enrich.Account) {
 	return func(a *enrich.Account) { a.PasswordAgeDays = d }
 }
 
+// pso construit une PSO lisible et robuste appliquée à un compte actif.
+func pso(name string, opts ...func(*enrich.PasswordPolicy)) enrich.PasswordPolicy {
+	p := enrich.PasswordPolicy{
+		Name: name, DistinguishedName: "CN=" + name + ",CN=Password Settings Container,CN=System,DC=corp,DC=local",
+		Readable: true, Precedence: 10, MinPasswordLength: 14, PasswordHistory: 24, Complexity: true, LockoutThreshold: 5,
+		AppliesTo: []string{"GG-" + name}, Accounts: []string{"user-" + name}, PrivilegedAccounts: []string{},
+	}
+	for _, o := range opts {
+		o(&p)
+	}
+	return p
+}
+
+func psos(ps ...enrich.PasswordPolicy) enrich.Result { return enrich.Result{PasswordPolicies: ps} }
+
 func users(as ...enrich.Account) []enrich.User {
 	out := make([]enrich.User, len(as))
 	for i, a := range as {
@@ -273,6 +288,35 @@ func batchCases() []batchCase {
 			acct("ok_plain"),
 		), []string{"hit_migrated"}, "S-1-5-21-9-9-9-1500"},
 
+		{"RMP-PROTO-007", psos(
+			pso("HitShort", func(p *enrich.PasswordPolicy) { p.MinPasswordLength = 8 }),
+			pso("HitSimple", func(p *enrich.PasswordPolicy) { p.Complexity = false }),
+			pso("OkUnused", func(p *enrich.PasswordPolicy) { p.MinPasswordLength, p.Accounts = 6, []string{} }),
+			pso("OkUnreadable", func(p *enrich.PasswordPolicy) { p.Readable, p.MinPasswordLength, p.Complexity = false, 0, false }),
+			pso("OkStrong"),
+		), []string{"HitShort", "HitSimple"}, "longueur minimale 8"},
+
+		{"RMP-PROTO-008", psos(
+			pso("HitReversible", func(p *enrich.PasswordPolicy) { p.ReversibleEncryption = true }),
+			pso("OkUnused", func(p *enrich.PasswordPolicy) { p.ReversibleEncryption, p.Accounts = true, []string{} }),
+			pso("OkStrong"),
+		), []string{"HitReversible"}, "chiffrement réversible activé pour 1 compte(s) actif(s) (user-HitReversible)"},
+
+		{"RMP-PROTO-009", psos(
+			pso("HitNoLockout", func(p *enrich.PasswordPolicy) { p.LockoutThreshold = 0 }),
+			pso("OkServiceLong", func(p *enrich.PasswordPolicy) { p.LockoutThreshold, p.MinPasswordLength = 0, 30 }),
+			pso("OkLockout"),
+		), []string{"HitNoLockout"}, "aucun verrouillage, longueur minimale 14"},
+
+		{"RMP-PRIV-010", accounts(
+			acct("hit_admin", priv, func(a *enrich.Account) {
+				a.PSO, a.EffectiveMinPasswordLength, a.EffectiveComplexity, a.WeakerPasswordPolicy = "PSO-Faible", 8, true, true
+			}),
+			acct("ok_user_weak", func(a *enrich.Account) { a.PSO, a.WeakerPasswordPolicy = "PSO-Faible", true }),
+			acct("ok_admin_disabled", priv, disabled, func(a *enrich.Account) { a.WeakerPasswordPolicy = true }),
+			acct("ok_admin_strong", priv, func(a *enrich.Account) { a.PSO, a.EffectiveMinPasswordLength = "PSO-Admins", 16 }),
+		), []string{"hit_admin"}, "PSO PSO-Faible, longueur minimale 8"},
+
 		{"RMP-PKI-002", enrich.Result{Templates: []enrich.Template{
 			tpl("HitAny", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{model.EKUAnyPurpose} }),
 			tpl("HitNoEKU", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{} }),
@@ -403,7 +447,7 @@ func TestBatchRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts}}}
+	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO}}}
 	for _, tc := range batchCases() {
 		t.Run(tc.id, func(t *testing.T) {
 			c, err := Compile(byID(t, rs, tc.id))
@@ -449,6 +493,7 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.Domains = slices.DeleteFunc(slices.Clone(er.Domains), func(d enrich.Domain) bool { return in(d.Name) })
 	er.ControlPaths = slices.DeleteFunc(slices.Clone(er.ControlPaths), func(p enrich.ControlPath) bool { return in(p.Name) })
 	er.Trusts = slices.DeleteFunc(slices.Clone(er.Trusts), func(t enrich.Trust) bool { return in(t.Partner) })
+	er.PasswordPolicies = slices.DeleteFunc(slices.Clone(er.PasswordPolicies), func(p enrich.PasswordPolicy) bool { return in(p.Name) })
 	return er
 }
 
@@ -467,7 +512,7 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 45 {
-		t.Errorf("%d règles intégrées, 45 attendues", len(rs))
+	if len(rs) != 49 {
+		t.Errorf("%d règles intégrées, 49 attendues", len(rs))
 	}
 }

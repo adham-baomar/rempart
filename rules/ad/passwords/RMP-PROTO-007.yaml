@@ -1,0 +1,83 @@
+# rules/ad/passwords/RMP-PROTO-007.yaml
+id: RMP-PROTO-007
+schema_version: 1
+revision: 1
+status: stable
+title: Stratégie de mot de passe affinée (PSO) trop faible
+description: >
+  Une stratégie de mot de passe affinée (PSO) s'applique à des comptes actifs
+  et autorise des mots de passe de moins de 12 caractères, ou sans exigence de
+  complexité. Pour ces comptes, elle remplace la politique du domaine : un
+  domaine conforme peut donc cacher des comptes protégés par une politique
+  plus faible, exposés à la pulvérisation de mots de passe et au cassage hors
+  ligne.
+i18n:
+  en:
+    title: Weak fine-grained password policy (PSO)
+category: protocols_gpo
+severity: medium
+anssi_level: 2
+weight: 4
+saturation: 1
+tiering: any
+tags: [password-policy, pso]
+references:
+  mitre:
+    - T1110.003
+target:
+  collection: password_policies
+  requires: [ldap, ldap_pso]
+condition:
+  engine: expr
+  where: |
+    obj.readable && len(obj.accounts) > 0 && (obj.minPasswordLength < 12 || !obj.complexity)
+evidence:
+  fields:
+    - name
+    - precedence
+    - minPasswordLength
+    - complexity
+    - appliesTo
+    - accounts
+  message: >-
+    PSO {{ .name }} (priorité {{ .precedence }}) : longueur minimale {{ .minPasswordLength }},
+    complexité {{ if .complexity }}exigée{{ else }}non exigée{{ end }} ; s'applique à {{ len .accounts }} compte(s) actif(s)
+    ({{ join .accounts ", " }}).
+remediation:
+  summary: >
+    Porter la longueur minimale de la PSO à 12 caractères au moins (14 ou plus
+    pour les comptes à privilèges, 25 ou plus pour les comptes de service) et
+    exiger la complexité. Les mots de passe actuels restent valides jusqu'à
+    leur prochain changement : forcer ce changement pour les comptes concernés.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PROTO-007 - Durcit une stratégie de mot de passe affinée (PSO).
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Les paramètres de la PSO
+        sont sauvegardés (Export-Clixml) avant toute modification. Nécessite un
+        compte Admins du domaine (lecture et écriture des PSO).
+    .EXAMPLE
+        .\RMP-PROTO-007.ps1 -Name "PSO-Services" -MinLength 25 -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $Name,
+        [ValidateRange(12, 255)] [int] $MinLength = 14,
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $pso = Get-ADFineGrainedPasswordPolicy -Identity $Name
+    $backup = Join-Path $BackupDirectory "RMP-PROTO-007_$($Name)_$(Get-Date -Format 'yyyyMMdd-HHmmss').xml"
+    $pso | Export-Clixml -Path $backup -WhatIf:$false
+    Write-Host "PSO sauvegardée dans $backup"
+    $pso | Format-List Name, Precedence, MinPasswordLength, ComplexityEnabled, AppliesTo
+    if ($PSCmdlet.ShouldProcess($pso.DistinguishedName, "Longueur minimale $MinLength, complexité exigée")) {
+        Set-ADFineGrainedPasswordPolicy -Identity $pso -MinPasswordLength $MinLength -ComplexityEnabled $true
+    }

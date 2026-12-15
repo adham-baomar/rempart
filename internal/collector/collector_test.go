@@ -54,12 +54,12 @@ func TestRunComplete(t *testing.T) {
 	if m.Connection.DC != "dc01.corp.test" || m.Connection.AuthMethod != "kerberos" || !m.Connection.ChannelBinding || m.Connection.Identity == "" {
 		t.Errorf("connexion : %+v", m.Connection)
 	}
-	if strings.Join(m.Sources, ",") != "ldap,ldap_sd,ldap_schema,ldap_adcs,ldap_containers,ldap_trusts" {
+	if strings.Join(m.Sources, ",") != "ldap,ldap_sd,ldap_schema,ldap_adcs,ldap_containers,ldap_trusts,ldap_pso" {
 		t.Errorf("sources : %v", m.Sources)
 	}
 	if m.Stats["users"] != 2 || m.Stats["groups"] != 1 || m.Stats["computers"] != 1 ||
 		m.Stats["schema_attributes"] != 1 || m.Stats["extended_rights"] != 2 ||
-		m.Stats["cert_templates"] != 1 || m.Stats["enrollment_services"] != 1 || m.Stats["trusts"] != 1 || len(m.Errors) != 0 {
+		m.Stats["cert_templates"] != 1 || m.Stats["enrollment_services"] != 1 || m.Stats["trusts"] != 1 || m.Stats["password_settings"] != 1 || len(m.Errors) != 0 {
 		t.Errorf("statistiques : %v / %v", m.Stats, m.Errors)
 	}
 	if snap.Domain.DNSName != "corp.test" || len(m.Warnings) != 1 {
@@ -72,7 +72,7 @@ func TestRunWithoutACL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(snap.Meta.Sources, ",") != "ldap,ldap_schema,ldap_adcs,ldap_containers,ldap_trusts" {
+	if strings.Join(snap.Meta.Sources, ",") != "ldap,ldap_schema,ldap_adcs,ldap_containers,ldap_trusts,ldap_pso" {
 		t.Errorf("sans ACL, la source ldap_sd n'est pas déclarée : %v", snap.Meta.Sources)
 	}
 }
@@ -134,6 +134,30 @@ func TestRunTrustsFailure(t *testing.T) {
 	}
 	if len(snap.Meta.Errors) != 1 || snap.Meta.Errors[0].Collection != "trusts" {
 		t.Errorf("erreurs : %v", snap.Meta.Errors)
+	}
+}
+
+func TestRunPSO(t *testing.T) {
+	sess := collectortest.New()
+	sess.PSOUnreadable = true
+	snap, err := runWith(t, sess, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// PSO illisible : objet conservé, avertissement, mais source absente pour
+	// que les règles PSO soient « non évaluées ».
+	if len(snap.PasswordSettings) != 1 || snap.Meta.HasSource(model.SourceLDAPPSO) || len(snap.Meta.Warnings) == 0 {
+		t.Errorf("PSO illisible : %v, sources %v, avertissements %v", snap.PasswordSettings, snap.Meta.Sources, snap.Meta.Warnings)
+	}
+
+	sess = collectortest.New()
+	sess.PSOErr = errors.New("accès refusé")
+	snap, err = runWith(t, sess, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.PasswordSettings != nil || snap.Meta.HasSource(model.SourceLDAPPSO) || len(snap.Meta.Errors) != 1 || snap.Meta.Errors[0].Collection != "pso" {
+		t.Errorf("échec PSO : sources %v, erreurs %v", snap.Meta.Sources, snap.Meta.Errors)
 	}
 }
 

@@ -1,0 +1,80 @@
+# rules/ad/passwords/RMP-PROTO-009.yaml
+id: RMP-PROTO-009
+schema_version: 1
+revision: 1
+status: stable
+title: Stratégie de mot de passe affinée (PSO) sans verrouillage de compte
+description: >
+  Une stratégie de mot de passe affinée (PSO) appliquée à des comptes actifs ne
+  verrouille jamais le compte après des échecs d'authentification (seuil 0).
+  Ces comptes peuvent être attaqués par force brute en ligne sans limite. Ce
+  choix est parfois volontaire pour éviter qu'un attaquant ne bloque des
+  comptes de service : il n'est alors acceptable qu'avec des mots de passe
+  longs et aléatoires (25 caractères ou plus), ou des comptes de service gérés.
+i18n:
+  en:
+    title: Fine-grained password policy (PSO) without account lockout
+category: protocols_gpo
+severity: medium
+anssi_level: 3
+weight: 3
+saturation: 1
+tiering: any
+tags: [password-policy, pso, lockout]
+references:
+  mitre:
+    - T1110
+target:
+  collection: password_policies
+  requires: [ldap, ldap_pso]
+condition:
+  engine: expr
+  where: |
+    obj.readable && obj.lockoutThreshold == 0 && len(obj.accounts) > 0 && obj.minPasswordLength < 25
+evidence:
+  fields:
+    - name
+    - precedence
+    - minPasswordLength
+    - accounts
+  message: >-
+    PSO {{ .name }} (priorité {{ .precedence }}) : aucun verrouillage, longueur minimale {{ .minPasswordLength }},
+    {{ len .accounts }} compte(s) actif(s) ({{ join .accounts ", " }}).
+remediation:
+  summary: >
+    Fixer un seuil de verrouillage (5 à 10 échecs, avec déverrouillage
+    automatique après 15 à 30 minutes), ou, si la PSO protège des comptes de
+    service qu'un verrouillage rendrait indisponibles, imposer une longueur
+    minimale de 25 caractères et migrer ces comptes vers des gMSA.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PROTO-009 - Active le verrouillage de compte dans une PSO.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Les paramètres de la PSO
+        sont sauvegardés (Export-Clixml) avant toute modification.
+    .EXAMPLE
+        .\RMP-PROTO-009.ps1 -Name "PSO-Admins" -Threshold 5 -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $Name,
+        [ValidateRange(3, 50)] [int] $Threshold = 5,
+        [ValidateRange(1, 1440)] [int] $DurationMinutes = 15,
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $pso = Get-ADFineGrainedPasswordPolicy -Identity $Name
+    $backup = Join-Path $BackupDirectory "RMP-PROTO-009_$($Name)_$(Get-Date -Format 'yyyyMMdd-HHmmss').xml"
+    $pso | Export-Clixml -Path $backup -WhatIf:$false
+    Write-Host "PSO sauvegardée dans $backup"
+    $window = New-TimeSpan -Minutes $DurationMinutes
+    if ($PSCmdlet.ShouldProcess($pso.DistinguishedName, "Verrouillage après $Threshold échecs pendant $DurationMinutes min")) {
+        Set-ADFineGrainedPasswordPolicy -Identity $pso -LockoutThreshold $Threshold -LockoutDuration $window -LockoutObservationWindow $window
+    }

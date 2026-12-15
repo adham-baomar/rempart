@@ -18,21 +18,24 @@ const DomainSID = "S-1-5-21-1004355036-1177252739-682049154"
 
 // Session implémente collector.Session avec des données fixes et des erreurs injectables.
 type Session struct {
-	Host        string // hôte connecté (FQDN ou IP)
-	RootDSE     *ldapc.RootDSE
-	RootDSEErr  error
-	BindErr     error
-	DomainErr   error
-	UsersErr    error
-	GroupsErr   error
-	CompErr     error
-	SchemaErr   error
-	ADCSErr     error
-	ContErr     error
-	TrustErr    error
-	LastCred    ldapc.Credentials // identifiants reçus par Bind
-	LastOptions ldapc.CollectOptions
-	Closed      bool
+	Host       string // hôte connecté (FQDN ou IP)
+	RootDSE    *ldapc.RootDSE
+	RootDSEErr error
+	BindErr    error
+	DomainErr  error
+	UsersErr   error
+	GroupsErr  error
+	CompErr    error
+	SchemaErr  error
+	ADCSErr    error
+	ContErr    error
+	TrustErr   error
+	PSOErr     error
+	// PSOUnreadable : la PSO renvoyée est illisible (droits insuffisants).
+	PSOUnreadable bool
+	LastCred      ldapc.Credentials // identifiants reçus par Bind
+	LastOptions   ldapc.CollectOptions
+	Closed        bool
 }
 
 // New renvoie une session saine sur dc01.corp.test.
@@ -213,4 +216,21 @@ func (s *Session) CollectTrusts(context.Context, *ldapc.RootDSE, ldapc.CollectOp
 		Type:       model.TrustTypeUplevel,
 		Attributes: model.TrustForestTransitive,
 	}}, nil, nil
+}
+
+// CollectPSO renvoie une PSO lisible appliquée au groupe Admins du domaine.
+func (s *Session) CollectPSO(context.Context, *ldapc.RootDSE, ldapc.CollectOptions) ([]model.PasswordSettings, []string, error) {
+	if s.PSOErr != nil {
+		return nil, nil, s.PSOErr
+	}
+	p := model.PasswordSettings{
+		Object:   model.Object{DN: "CN=Admins,CN=Password Settings Container,CN=System,DC=test,DC=local", Name: "Admins"},
+		Readable: true, Precedence: 10, MinLength: 16, HistoryLength: 24, Complexity: true, LockoutThreshold: 5,
+		AppliesTo: []string{"CN=Domain Admins,CN=Users,DC=test,DC=local"},
+	}
+	if s.PSOUnreadable {
+		p = model.PasswordSettings{Object: p.Object}
+		return []model.PasswordSettings{p}, []string{"PSO Admins : paramètres illisibles"}, nil
+	}
+	return []model.PasswordSettings{p}, nil, nil
 }

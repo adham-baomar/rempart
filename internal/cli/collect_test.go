@@ -117,7 +117,7 @@ func TestCollectDefaultFileNameAndNoACL(t *testing.T) {
 		t.Error("--no-acl ignoré")
 	}
 	matches, _ := filepath.Glob(filepath.Join(dir, "rempart-corp.test-*.json"))
-	if len(matches) != 1 || !strings.Contains(out, "approbations  1\n  sources       ldap, ldap_schema, ldap_adcs, ldap_containers, ldap_trusts\n") {
+	if len(matches) != 1 || !strings.Contains(out, "approbations  1\n  PSO           1\n  sources       ldap, ldap_schema, ldap_adcs, ldap_containers, ldap_trusts, ldap_pso\n") {
 		t.Errorf("fichier par défaut : %v / %s", matches, out)
 	}
 }

@@ -48,6 +48,9 @@ type Snapshot struct {
 	// Trusts : relations d'approbation (source ldap_trusts). nil si non
 	// collectées, vide si le domaine n'en a aucune.
 	Trusts []Trust `json:"trusts,omitempty"`
+	// PasswordSettings : stratégies de mot de passe affinées (PSO). Nil si la
+	// collecte n'a pas eu lieu, vide si le domaine n'en a aucune.
+	PasswordSettings []PasswordSettings `json:"password_settings,omitempty"`
 }
 
 // Meta décrit la collecte elle-même (preuves et contexte du rapport).
@@ -114,7 +117,7 @@ type Domain struct {
 }
 
 // PasswordPolicy est la politique par défaut portée par l'objet domaine
-// (les PSO / politiques affinées seront collectées séparément).
+// (les PSO sont dans Snapshot.PasswordSettings).
 type PasswordPolicy struct {
 	MinLength          int           `json:"min_length"`
 	HistoryLength      int           `json:"history_length"`

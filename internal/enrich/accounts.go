@@ -55,6 +55,15 @@ type Account struct {
 	SIDHistory          []string `json:"sidHistory" expr:"sidHistory"`
 	DangerousSIDHistory []string `json:"dangerousSidHistory" expr:"dangerousSidHistory"`
 
+	// Politique de mot de passe effective : PSO résultante (vide = politique
+	// du domaine) et ses exigences. WeakerPasswordPolicy : la PSO résultante
+	// est moins exigeante que la politique du domaine (voir enrich/pso.go).
+	PSO                           string `json:"pso" expr:"pso"`
+	EffectiveMinPasswordLength    int    `json:"effectiveMinPasswordLength" expr:"effectiveMinPasswordLength"`
+	EffectiveComplexity           bool   `json:"effectiveComplexity" expr:"effectiveComplexity"`
+	EffectiveReversibleEncryption bool   `json:"effectiveReversibleEncryption" expr:"effectiveReversibleEncryption"`
+	WeakerPasswordPolicy          bool   `json:"weakerPasswordPolicy" expr:"weakerPasswordPolicy"`
+
 	PrimaryGroupID uint32 `json:"primaryGroupId" expr:"primaryGroupId"`
 	CreatedDays    int    `json:"createdDays" expr:"createdDays"` // -1 si whenCreated inconnu
 

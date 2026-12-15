@@ -277,6 +277,19 @@ func printCollectSummary(w io.Writer, s *model.Snapshot, path string) {
 	if s.Trusts != nil {
 		fmt.Fprintf(w, "  approbations  %d\n", len(s.Trusts))
 	}
+	if s.PasswordSettings != nil {
+		unreadable := 0
+		for _, p := range s.PasswordSettings {
+			if !p.Readable {
+				unreadable++
+			}
+		}
+		if unreadable > 0 {
+			fmt.Fprintf(w, "  PSO           %d (%d illisible(s) : droits insuffisants)\n", len(s.PasswordSettings), unreadable)
+		} else {
+			fmt.Fprintf(w, "  PSO           %d\n", len(s.PasswordSettings))
+		}
+	}
 	fmt.Fprintf(w, "  sources       %s\n", strings.Join(s.Meta.Sources, ", "))
 	fmt.Fprintf(w, "  avertissements %d, collections en échec %d\n", len(s.Meta.Warnings), len(s.Meta.Errors))
 	for _, e := range s.Meta.Errors {

@@ -1,0 +1,82 @@
+# rules/ad/passwords/RMP-PROTO-008.yaml
+id: RMP-PROTO-008
+schema_version: 1
+revision: 1
+status: stable
+title: Stratégie de mot de passe affinée (PSO) avec chiffrement réversible
+description: >
+  Une stratégie de mot de passe affinée (PSO) appliquée à des comptes actifs
+  active le stockage des mots de passe avec chiffrement réversible. Le mot de
+  passe de ces comptes est alors conservé sous une forme déchiffrable par
+  quiconque lit la base de l'annuaire (sauvegarde de NTDS.dit, DCSync), même
+  si la politique du domaine l'interdit.
+i18n:
+  en:
+    title: Fine-grained password policy (PSO) with reversible encryption
+category: protocols_gpo
+severity: high
+anssi_level: 1
+weight: 6
+saturation: 1
+tiering: any
+tags: [password-policy, pso]
+references:
+  anssi:
+    - id: vuln3_reversible_password
+      relation: related
+  mitre:
+    - T1003.006
+target:
+  collection: password_policies
+  requires: [ldap, ldap_pso]
+condition:
+  engine: expr
+  where: |
+    obj.readable && obj.reversibleEncryption && len(obj.accounts) > 0
+evidence:
+  fields:
+    - name
+    - precedence
+    - appliesTo
+    - accounts
+  message: >-
+    PSO {{ .name }} (priorité {{ .precedence }}) : chiffrement réversible activé pour {{ len .accounts }} compte(s) actif(s)
+    ({{ join .accounts ", " }}).
+remediation:
+  summary: >
+    Désactiver le chiffrement réversible dans la PSO, puis forcer le changement
+    de mot de passe des comptes concernés : la forme réversible déjà stockée
+    n'est effacée qu'au prochain changement. Si une application exige ce
+    stockage (authentification CHAP ou Digest), la remplacer.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PROTO-008 - Désactive le chiffrement réversible d'une PSO.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Les paramètres de la PSO
+        sont sauvegardés (Export-Clixml) avant toute modification. Le script ne
+        force pas le changement de mot de passe des comptes : il les liste.
+    .EXAMPLE
+        .\RMP-PROTO-008.ps1 -Name "PSO-Legacy" -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $Name,
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $pso = Get-ADFineGrainedPasswordPolicy -Identity $Name
+    $backup = Join-Path $BackupDirectory "RMP-PROTO-008_$($Name)_$(Get-Date -Format 'yyyyMMdd-HHmmss').xml"
+    $pso | Export-Clixml -Path $backup -WhatIf:$false
+    Write-Host "PSO sauvegardée dans $backup"
+    if ($PSCmdlet.ShouldProcess($pso.DistinguishedName, 'Chiffrement réversible désactivé')) {
+        Set-ADFineGrainedPasswordPolicy -Identity $pso -ReversibleEncryptionEnabled $false
+    }
+    Write-Host 'Comptes et groupes visés (forcer ensuite le changement de mot de passe des comptes) :'
+    Get-ADFineGrainedPasswordPolicySubject -Identity $pso | Format-Table Name, ObjectClass, DistinguishedName -AutoSize

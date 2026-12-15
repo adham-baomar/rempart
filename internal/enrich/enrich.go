@@ -26,6 +26,8 @@ type Result struct {
 	Templates   []Template
 	Authorities []Authority
 	Trusts      []Trust
+	// PasswordPolicies : PSO enrichies (vide si aucune ou non collectées).
+	PasswordPolicies []PasswordPolicy
 	// ControlEdges et ControlPaths : contrôle des objets via leurs ACL (vides
 	// si les descripteurs de sécurité n'ont pas été collectés).
 	ControlEdges []ControlEdge
@@ -46,6 +48,7 @@ func Build(snap *model.Snapshot, now time.Time) *Result {
 	}
 	r.Domains = enrichDomain(snap.Domain)
 	r.Users, r.Computers, r.Groups = enrichAccounts(snap, r.Directory, now)
+	r.PasswordPolicies = enrichPSO(snap, r.Directory, r.Users, r.Computers)
 	r.Accounts = Accounts(r.Users, r.Computers)
 	r.Trusts = enrichTrusts(snap.Trusts, now)
 	r.Templates, r.Authorities, r.Warnings = enrichADCS(snap.ADCS, r.Directory, now)
