@@ -221,6 +221,7 @@ func batchCases() []batchCase {
 			tpl("HitAgent", func(t *enrich.Template) { t.EnrollmentAgent = true }),
 			tpl("OkAgentSigned", func(t *enrich.Template) { t.EnrollmentAgent, t.RASignature = true, 1 }),
 			tpl("OkAgentUnpublished", func(t *enrich.Template) { t.EnrollmentAgent, t.Published = true, false }),
+			tpl("OkAgentRestricted", func(t *enrich.Template) { t.EnrollmentAgent, t.AgentRestricted = true, true }),
 		}}, []string{"HitAgent"}, "agent d'inscription"},
 
 		{"RMP-PKI-004", enrich.Result{Templates: []enrich.Template{

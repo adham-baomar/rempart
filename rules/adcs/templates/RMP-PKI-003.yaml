@@ -1,7 +1,7 @@
 # rules/adcs/templates/RMP-PKI-003.yaml
 id: RMP-PKI-003
 schema_version: 1
-revision: 1
+revision: 2
 status: stable
 title: "ESC3 : modèle d'agent d'inscription ouvert à tous"
 description: >
@@ -10,7 +10,9 @@ description: >
   s'y inscrire. Avec ce certificat, il peut ensuite demander, sur un modèle
   d'authentification acceptant les agents (schéma v1, ou une signature d'agent),
   un certificat au nom de n'importe quel utilisateur, administrateurs compris,
-  sauf si des restrictions d'agent sont configurées sur l'autorité.
+  sauf si des restrictions d'agent sont configurées sur l'autorité. Rempart lit
+  ces restrictions dans le registre des autorités (collecte Windows avec
+  --auth sspi) ; sans cette lecture, le modèle est signalé par prudence.
 i18n:
   en:
     title: "ESC3: enrollment agent template open to everyone"
@@ -34,14 +36,17 @@ target:
   requires: [ldap, ldap_sd, ldap_adcs]
 condition:
   engine: expr
-  # Les restrictions d'agent d'inscription sont stockées dans le registre de
-  # l'autorité (collecte RPC, phase 9) : elles ne sont pas encore prises en compte.
+  # agentRestricted : toutes les autorités d'entreprise ont été lues (registre,
+  # source rpc_registry) et leurs restrictions d'agents d'inscription empêchent
+  # tout agent ouvert à tous d'agir au nom d'un compte privilégié. Sans registre
+  # lu, la règle reste prudente : le modèle est signalé.
   where: |
     obj.published
     && obj.enrollmentAgent
     && !obj.managerApproval
     && obj.raSignature == 0
     && len(obj.lowPrivEnrollers) > 0
+    && !obj.agentRestricted
 evidence:
   fields:
     - name

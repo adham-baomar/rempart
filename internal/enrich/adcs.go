@@ -63,6 +63,11 @@ type Template struct {
 	// ACLRead est faux si le descripteur n'a pas été lu : les droits sont alors
 	// inconnus, pas absents.
 	ACLRead bool `json:"aclRead" expr:"aclRead"`
+	// AgentRestricted : chaque autorité d'entreprise a été lue et ses
+	// restrictions d'agents d'inscription empêchent tout agent ouvert à tous de
+	// demander un certificat au nom d'un compte privilégié (ESC3 bloqué côté
+	// autorité). Faux dès qu'une autorité n'a pas pu être lue.
+	AgentRestricted bool `json:"agentRestricted" expr:"agentRestricted"`
 }
 
 // Authority est une autorité d'entreprise enrichie (collection cert_authorities).
@@ -110,6 +115,16 @@ type Authority struct {
 	LowPrivEnrollers []string `json:"lowPrivEnrollers" expr:"lowPrivEnrollers"` // Enroll
 	// AgentRestrictions : des restrictions d'agents d'inscription sont définies.
 	AgentRestrictions bool `json:"agentRestrictions" expr:"agentRestrictions"`
+	// AgentRestrictionsRead : la valeur EnrollmentAgentRights a été décodée.
+	AgentRestrictionsRead bool `json:"agentRestrictionsRead" expr:"agentRestrictionsRead"`
+	// OpenAgentRules : restrictions qui laissent un agent ouvert à tous
+	// demander un certificat au nom d'un compte privilégié, sous la forme
+	// « agent -> cibles (modèle) ». Sans restriction, tout agent peut le faire
+	// et la liste reste vide : voir AgentAbuseBlocked.
+	OpenAgentRules []string `json:"openAgentRules" expr:"openAgentRules"`
+	// AgentAbuseBlocked : registre lu, restrictions définies et décodées, et
+	// aucune ne laisse un agent ouvert à tous viser un compte privilégié.
+	AgentAbuseBlocked bool `json:"agentAbuseBlocked" expr:"agentAbuseBlocked"`
 }
 
 // enrichADCS construit les modèles et autorités enrichis.
@@ -155,12 +170,21 @@ func enrichADCS(pki *model.ADCS, d *Directory, now time.Time) ([]Template, []Aut
 		a.Rights = rights
 		a.LowPrivWriters = lowPrivNames(rights, TrusteeRights.CanModify)
 		a.LowPrivManagers, a.LowPrivOfficers, a.LowPrivEnrollers = []string{}, []string{}, []string{}
+		a.OpenAgentRules = []string{}
 		if reg := es.Registry; reg != nil && reg.Error == "" {
 			if err := d.caRegistry(&a, reg); err != nil {
 				warnings = append(warnings, fmt.Sprintf("autorité %s, registre : %v", a.Name, err))
 			}
 		}
+		// Un blocage n'est retenu que si tout le registre a été lu.
+		a.AgentAbuseBlocked = a.AgentAbuseBlocked && a.RegistryRead
 		authorities = append(authorities, a)
+	}
+	// ESC3 n'est bloqué côté autorité que si toutes les autorités d'entreprise
+	// le bloquent : l'agent peut présenter sa demande à n'importe laquelle.
+	allAgentBlocked := len(authorities) > 0
+	for _, a := range authorities {
+		allAgentBlocked = allAgentBlocked && a.AgentAbuseBlocked
 	}
 
 	// Stratégies d'émission liées à un groupe : OID -> nom du groupe.
@@ -189,7 +213,7 @@ func enrichADCS(pki *model.ADCS, d *Directory, now time.Time) ([]Template, []Aut
 			EnrolleeSuppliesSubject: t.EnrolleeSuppliesSubject(), ManagerApproval: t.RequiresManagerApproval(),
 			AllowsAuthentication: t.AllowsAuthentication(), EnrollmentAgent: t.IsEnrollmentAgent(),
 			NoSecurityExtension: t.NoSecurityExtension(), ACLRead: t.SecurityDescriptor != nil,
-			PublishedBy: []string{}, LinkedGroups: []string{},
+			PublishedBy: []string{}, LinkedGroups: []string{}, AgentRestricted: allAgentBlocked,
 		}
 		ekus := t.EffectiveEKUs()
 		et.AnyPurpose = len(ekus) == 0 || slices.Contains(ekus, model.EKUAnyPurpose)
@@ -264,8 +288,14 @@ func (d *Directory) caRegistry(a *Authority, reg *model.CARegistry) error {
 		return fmt.Errorf("descripteur Security illisible : %w", err)
 	}
 	a.RegistryRead = true
+	// Restrictions illisibles : signalées, sans blocage retenu
+	// (AgentAbuseBlocked reste faux) ; le reste du registre reste exploité.
+	var agentErr error
+	if err := d.agentRestrictions(a, reg.EnrollmentAgentRights); err != nil {
+		agentErr = fmt.Errorf("restrictions d'agents d'inscription illisibles : %w", err)
+	}
 	if desc.DACL == nil {
-		return nil
+		return agentErr
 	}
 	seen := map[string]bool{}
 	for _, ace := range desc.DACL.ACEs {
@@ -296,5 +326,88 @@ func (d *Directory) caRegistry(a *Authority, reg *model.CARegistry) error {
 	sort.Strings(a.LowPrivManagers)
 	sort.Strings(a.LowPrivOfficers)
 	sort.Strings(a.LowPrivEnrollers)
+	return agentErr
+}
+
+// agentRestrictions décode EnrollmentAgentRights et recherche les entrées qui
+// laissent un agent ouvert à tous (Everyone, Utilisateurs authentifiés,
+// Utilisateurs du domaine…) demander un certificat au nom d'un compte
+// privilégié. Une cible « couvre » un compte privilégié si elle figure dans son
+// jeton : le compte lui-même ou l'un de ses groupes, y compris Everyone.
+//
+// Une ACE de refus annule l'autorisation pour le même agent, le même modèle et
+// la même cible. Les SID agents d'une ACE d'autorisation sont évalués sur le
+// jeton des principaux ouverts à tous : un groupe qui les contient compte aussi.
+func (d *Directory) agentRestrictions(a *Authority, raw []byte) error {
+	rs, err := winsec.ParseEnrollmentAgentRights(raw)
+	if err != nil {
+		return err
+	}
+	a.AgentRestrictionsRead = true
+
+	// Jetons des comptes privilégiés actifs.
+	var privTokens []map[string]bool
+	for _, p := range d.Principals() {
+		if p.Privileged && p.Enabled && (p.Kind == KindUser || p.Kind == KindComputer) {
+			privTokens = append(privTokens, d.Token(p.sid))
+		}
+	}
+	coversPrivileged := func(target winsec.SID) bool {
+		key := target.String()
+		for _, tok := range privTokens {
+			if tok[key] {
+				return true
+			}
+		}
+		return false
+	}
+	// Un agent est ouvert à tous si un principal ouvert à tous le porte dans
+	// son jeton (Everyone, Authenticated Users, ou un groupe qui les contient).
+	openAgent := func(agent winsec.SID) bool {
+		if p := d.Lookup(agent); p.LowPrivileged {
+			return true
+		}
+		for _, s := range []winsec.SID{sidEveryone, sidAuthenticated} {
+			if d.Token(s)[agent.String()] {
+				return true
+			}
+		}
+		return false
+	}
+	denied := func(agent winsec.SID, template string, target winsec.SID) bool {
+		for _, r := range rs {
+			if r.Allow || !r.Agent.Equal(agent) || !strings.EqualFold(r.Template, template) {
+				continue
+			}
+			for _, t := range r.Targets {
+				if t.Equal(target) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
+	for _, r := range rs {
+		if !r.Allow || !openAgent(r.Agent) {
+			continue
+		}
+		var hits []string
+		for _, t := range r.Targets {
+			if coversPrivileged(t) && !denied(r.Agent, r.Template, t) {
+				hits = append(hits, d.Lookup(t).Name)
+			}
+		}
+		if len(hits) == 0 {
+			continue
+		}
+		tpl := r.Template
+		if r.AllTemplates() {
+			tpl = "tous les modèles"
+		}
+		a.OpenAgentRules = append(a.OpenAgentRules,
+			fmt.Sprintf("%s -> %s (%s)", d.Lookup(r.Agent).Name, strings.Join(hits, ", "), tpl))
+	}
+	a.AgentAbuseBlocked = a.AgentRestrictions && len(a.OpenAgentRules) == 0
 	return nil
 }

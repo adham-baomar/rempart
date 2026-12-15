@@ -46,4 +46,21 @@ func TestNativeReaderCA(t *testing.T) {
 		t.Fatalf("Security : %v", err)
 	}
 	t.Logf("Security : %s", desc.String())
+	rs, err := winsec.ParseEnrollmentAgentRights(reg.EnrollmentAgentRights)
+	if err != nil {
+		t.Fatalf("EnrollmentAgentRights : %v", err)
+	}
+	if len(rs) == 0 {
+		t.Log("restrictions d'agents d'inscription : aucune (tout agent peut agir pour toute cible)")
+	}
+	for _, r := range rs {
+		mode, tpl := "autorise", r.Template
+		if !r.Allow {
+			mode = "refuse"
+		}
+		if r.AllTemplates() {
+			tpl = "tous les modèles"
+		}
+		t.Logf("agent %s %s : cibles %v, modèle %s", r.Agent, mode, r.Targets, tpl)
+	}
 }

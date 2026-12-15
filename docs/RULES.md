@@ -1195,12 +1195,12 @@ if ($new -ne $flag -and $PSCmdlet.ShouldProcess($dn, ('msPKI-Enrollment-Flag 0x{
 | Sévérité | critique |
 | Niveau ANSSI | 1 |
 | Poids | 8 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `cert_templates` |
 | Sources requises | `ldap`, `ldap_sd`, `ldap_adcs` |
 | Références | ANSSI `vuln1_adcs_template_control` (related) ; MITRE ATT&CK T1649 ; <https://specterops.io/wp-content/uploads/sites/3/2022/06/Certified_Pre-Owned.pdf> |
 
-Un modèle publié délivre des certificats d'agent d'inscription (EKU Certificate Request Agent) sans approbation ni signature d'agent, et tout utilisateur peut s'y inscrire. Avec ce certificat, il peut ensuite demander, sur un modèle d'authentification acceptant les agents (schéma v1, ou une signature d'agent), un certificat au nom de n'importe quel utilisateur, administrateurs compris, sauf si des restrictions d'agent sont configurées sur l'autorité.
+Un modèle publié délivre des certificats d'agent d'inscription (EKU Certificate Request Agent) sans approbation ni signature d'agent, et tout utilisateur peut s'y inscrire. Avec ce certificat, il peut ensuite demander, sur un modèle d'authentification acceptant les agents (schéma v1, ou une signature d'agent), un certificat au nom de n'importe quel utilisateur, administrateurs compris, sauf si des restrictions d'agent sont configurées sur l'autorité. Rempart lit ces restrictions dans le registre des autorités (collecte Windows avec --auth sspi) ; sans cette lecture, le modèle est signalé par prudence.
 
 Condition :
 
@@ -1210,6 +1210,7 @@ obj.published
 && !obj.managerApproval
 && obj.raSignature == 0
 && len(obj.lowPrivEnrollers) > 0
+&& !obj.agentRestricted
 ```
 
 **Correction** (effort 2) : Réserver l'inscription aux agents d'inscription nommés, exiger l'approbation d'un gestionnaire, et configurer les restrictions d'agent d'inscription sur l'autorité (certsrv.msc, onglet Agents d'inscription).
