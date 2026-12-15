@@ -3,9 +3,10 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [1.2.0] - 2026-12-15
 
-54 règles (51 en 1.1.0).
+54 règles (51 en 1.1.0). Aucune nouvelle collecte n'est requise. Le rapport JSON reste en
+`report_version` 1 : le bloc `tiering` est un ajout facultatif.
 
 ### Ajouté
 
@@ -17,8 +18,8 @@ selon [SemVer](https://semver.org/lang/fr/).
   sont neutralisées (injection de formules).
 - **Tiering étendu au Tier 1**, déduit des UO : une UO nommée `T1`, `Tier 1`, `Tier1` ou
   `Tier-1` (`T0`… pour le Tier 0, `T2`… pour les postes de travail) délimite les objets du
-  tier ; `--tier0-ou`, `--tier1-ou` et `--tier2-ou` imposent les UO. Les DC et les serveurs d'autorités de certification sont Tier 0. Le bloc
-  « Tiering détecté » (texte, JSON `tiering`, HTML, `inspect`) montre les UO retenues et
+  tier ; `--tier0-ou`, `--tier1-ou` et `--tier2-ou` imposent les UO. Les DC et les serveurs
+  d'autorités de certification sont Tier 0. Le bloc « Tiering détecté » (texte, JSON `tiering`, HTML, `inspect`) montre les UO retenues et
   leur contenu. Nouvelles collections `tier1_paths` et `member_servers`, non évaluées
   sans UO Tier 1 :
   - RMP-ACL-009 principal hors tiering contrôlant directement un objet Tier 1 (UO, GPO
@@ -69,5 +70,6 @@ Kerberos, NTLM), ACL SYSVOL et registre des autorités sous Windows, 38 règles,
 maturité, rapports JSON, HTML et SARIF, comparaison de rapports, scripts de remédiation
 PowerShell.
 
+[1.2.0]: https://github.com/adham75/rempart/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/adham75/rempart/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/adham75/rempart/releases/tag/v1.0.0
