@@ -3,11 +3,12 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [1.4.0] - 2026-12-15
 
-68 règles. Nouvelle collecte requise (Windows, `--auth sspi`) pour les groupes imposés par
-GPO et le durcissement des contrôleurs de domaine. Le format du snapshot reste en version 1
-(`dc_registry` et les nouveaux champs de `content` sont facultatifs).
+68 règles (59 en 1.3.0). Nouvelle collecte requise (Windows, `--auth sspi`) pour les groupes
+imposés par GPO et le durcissement des contrôleurs de domaine. Le format du snapshot reste
+en version 1 (`dc_registry` et les nouveaux champs de `content` sont facultatifs) ; le
+rapport JSON reste en `report_version` 1.
 
 ### Ajouté
 
@@ -147,6 +148,7 @@ Kerberos, NTLM), ACL SYSVOL et registre des autorités sous Windows, 38 règles,
 maturité, rapports JSON, HTML et SARIF, comparaison de rapports, scripts de remédiation
 PowerShell.
 
+[1.4.0]: https://github.com/adham75/rempart/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/adham75/rempart/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/adham75/rempart/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/adham75/rempart/compare/v1.0.0...v1.1.0
