@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/adham75/rempart/internal/fsutil"
 	"github.com/adham75/rempart/internal/model"
 	"github.com/adham75/rempart/internal/rules"
 	"github.com/adham75/rempart/internal/scoring"
@@ -230,7 +231,7 @@ func writeAtomic(path, pattern string, write func(io.Writer) error) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("écriture du rapport : %w", err)
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	if err := fsutil.Replace(tmp.Name(), path); err != nil {
 		return fmt.Errorf("écriture du rapport : %w", err)
 	}
 	return nil

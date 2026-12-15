@@ -68,8 +68,10 @@ func TestCollectWritesSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
 	snap, err := model.ReadSnapshot(f)
+	// Fermé avant l'écrasement plus bas : sous Windows, un fichier ouvert ne
+	// peut pas être remplacé.
+	f.Close()
 	if err != nil || snap.Domain.NetBIOSName != "CORP" {
 		t.Fatalf("snapshot relu : %v", err)
 	}

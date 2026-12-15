@@ -27,6 +27,7 @@ import (
 
 	"github.com/adham75/rempart/internal/collector"
 	ldapc "github.com/adham75/rempart/internal/collector/ldap"
+	"github.com/adham75/rempart/internal/fsutil"
 	"github.com/adham75/rempart/internal/model"
 )
 
@@ -220,7 +221,7 @@ func writeSnapshotFile(path string, s *model.Snapshot, pretty, overwrite bool) e
 		cleanup()
 		return fmt.Errorf("écriture du snapshot : %w", err)
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := fsutil.Replace(tmpName, path); err != nil {
 		cleanup()
 		return fmt.Errorf("enregistrement de %s : %w", path, err)
 	}
