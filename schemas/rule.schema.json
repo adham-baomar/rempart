@@ -208,7 +208,8 @@
             "tier1_paths",
             "member_servers",
             "gpp_passwords",
-            "script_secrets"
+            "script_secrets",
+            "gpo_user_rights"
           ]
         },
         "requires": {

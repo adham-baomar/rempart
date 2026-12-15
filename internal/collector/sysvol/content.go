@@ -15,7 +15,9 @@
 //	Machine/Scripts/**, User/Scripts/**
 //	    scripts de démarrage, d'arrêt, d'ouverture et de fermeture de session
 //	    et leurs paramètres (scripts.ini, psscripts.ini) : identifiants écrits
-//	    en clair (voir scripts.go).
+//	    en clair (voir scripts.go) ;
+//	Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf
+//	    modèle de sécurité : droits d'utilisateur ([Privilege Rights]).
 //
 // Le partage NETLOGON du même DC est analysé de la même façon (CollectNetlogon).
 //
@@ -119,6 +121,8 @@ func fileKind(p string) (kind, part string) {
 	}
 	rest := l[len(part)+1:]
 	switch {
+	case part == "machine" && rest == "microsoft/windows nt/secedit/gpttmpl.inf":
+		return "secedit", part
 	case strings.HasPrefix(rest, "preferences/") && strings.HasSuffix(rest, ".xml"):
 		return "gpp", part
 	case strings.HasPrefix(rest, "scripts/") && isScript(rest):
@@ -180,6 +184,9 @@ func readContent(ctx context.Context, fsys fs.FS) (*model.GPOContent, error) {
 				problems = append(problems, fmt.Sprintf("%s : XML illisible : %v", p, err))
 			}
 			out.Passwords = append(out.Passwords, pw...)
+		case "secedit":
+			out.SecurityTemplate = true
+			out.UserRights = parsePrivilegeRights(decodeText(data))
 		case "script":
 			out.Scripts++
 			out.Secrets = append(out.Secrets, scanScript(decodeText(data), path.Clean(p))...)
@@ -445,4 +452,38 @@ func CollectNetlogon(ctx context.Context, r Reader, dc, domain string) (*model.S
 		out.Error = strings.Join(problems[:min(len(problems), 3)], " ; ")
 	}
 	return out, nil
+}
+
+// parsePrivilegeRights lit la section [Privilege Rights] d'un modèle de
+// sécurité (format INF de secedit) : « SeDebugPrivilege = *S-1-5-32-544,DOM\x ».
+// Les commentaires (« ; ») et les lignes mal formées sont ignorés.
+func parsePrivilegeRights(text string) []model.UserRight {
+	var out []model.UserRight
+	in := false
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(strings.TrimRight(line, "\r"))
+		if line == "" || strings.HasPrefix(line, ";") {
+			continue
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			in = strings.EqualFold(strings.TrimSpace(line[1:len(line)-1]), "Privilege Rights")
+			continue
+		}
+		if !in {
+			continue
+		}
+		name, value, ok := strings.Cut(line, "=")
+		name = strings.TrimSpace(name)
+		if !ok || name == "" || strings.ContainsAny(name, " \t") {
+			continue
+		}
+		ur := model.UserRight{Right: name, Trustees: []string{}}
+		for _, t := range strings.Split(value, ",") {
+			if t = strings.Trim(strings.TrimSpace(t), `"`); t != "" {
+				ur.Trustees = append(ur.Trustees, t)
+			}
+		}
+		out = append(out, ur)
+	}
+	return out
 }

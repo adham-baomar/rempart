@@ -76,6 +76,7 @@ func collections(r *enrich.Result) map[string]any {
 		"member_servers":    r.MemberServers,
 		"gpp_passwords":     r.GPPPasswords,
 		"script_secrets":    r.ScriptSecrets,
+		"gpo_user_rights":   r.GPOUserRights,
 	}
 }
 

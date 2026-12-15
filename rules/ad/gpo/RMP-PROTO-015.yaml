@@ -1,0 +1,105 @@
+# rules/ad/gpo/RMP-PROTO-015.yaml
+id: RMP-PROTO-015
+schema_version: 1
+revision: 1
+status: stable
+title: Privilège sensible accordé par GPO à un groupe ouvert à tous
+description: >
+    Une GPO accorde un privilège qui donne le contrôle de la machine (SeDebug,
+    SeTcb, SeBackup, SeRestore, SeTakeOwnership, SeLoadDriver, SeImpersonate,
+    SeAssignPrimaryToken, SeCreateToken, SeManageVolume, SeSecurity…) à un
+    groupe dont tout utilisateur fait partie : Everyone, Authenticated Users,
+    Utilisateurs du domaine, Utilisateurs (BUILTIN)… sur des ordinateurs hors
+    Tier 0. N'importe quel compte du domaine devient alors administrateur de ces
+    machines et peut y lire les secrets des sessions ouvertes (comptes de
+    service, administrateurs). Le cas des contrôleurs de domaine et des serveurs
+    Tier 0 relève de RMP-PROTO-014.
+i18n:
+  en:
+    title: Sensitive privilege granted by GPO to a group open to everyone
+category: protocols_gpo
+severity: high
+anssi_level: 1
+weight: 6
+saturation: 3
+tiering: any
+tags: [gpo, user-rights, privileges, open-to-all]
+references:
+  mitre:
+    - T1484.001
+    - T1134
+target:
+  collection: gpo_user_rights
+  requires: [ldap, smb_gpo_content]
+condition:
+  engine: expr
+  where: |
+    obj.dangerous && len(obj.openToAll) > 0 && obj.otherHostsCount > 0
+evidence:
+  fields:
+    - gpo
+    - right
+    - rightLabel
+    - openToAll
+    - otherHostsCount
+    - otherHosts
+  message: >-
+    La GPO « {{ .gpo }} » accorde {{ .right }} (« {{ .rightLabel }} ») à {{ join .openToAll ", " }} sur {{ .otherHostsCount }} ordinateur(s) hors Tier 0 ({{ join .otherHosts ", " }}).
+remediation:
+  summary: >
+    Retirer le groupe ouvert à tous du droit dans la GPO (Attribution des droits
+    utilisateur) et revenir aux valeurs par défaut de Windows. Si un groupe
+    d'utilisateurs a besoin d'une capacité précise, la déléguer par un groupe
+    dédié et restreint, ou par une solution d'élévation contrôlée.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-PROTO-015 - Liste les droits d'utilisateur sensibles accordés par une GPO.
+    .DESCRIPTION
+        Diagnostic en lecture seule : lit la section [Privilege Rights] du modèle
+        de sécurité de la GPO dans SYSVOL et traduit les SID. La modification se
+        fait dans la console de gestion des stratégies de groupe ; -Backup
+        sauvegarde d'abord la GPO (Backup-GPO).
+    .EXAMPLE
+        .\RMP-PROTO-015.ps1 -Name 'Default Domain Controllers Policy' -Backup
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)] [string] $Name,
+        [string] $Domain = $env:USERDNSDOMAIN,
+        [switch] $Backup,
+        [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-015')
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $sensitive = 'SeDebugPrivilege','SeTcbPrivilege','SeBackupPrivilege','SeRestorePrivilege','SeTakeOwnershipPrivilege',
+        'SeLoadDriverPrivilege','SeImpersonatePrivilege','SeAssignPrimaryTokenPrivilege','SeCreateTokenPrivilege',
+        'SeManageVolumePrivilege','SeSecurityPrivilege','SeSystemEnvironmentPrivilege','SeRelabelPrivilege',
+        'SeTrustedCredManAccessPrivilege','SeEnableDelegationPrivilege','SeSyncAgentPrivilege',
+        'SeServiceLogonRight','SeBatchLogonRight','SeInteractiveLogonRight','SeRemoteInteractiveLogonRight'
+    $gpo = Get-GPO -Name $Name -Domain $Domain
+    $inf = "\\$Domain\SYSVOL\$Domain\Policies\{$($gpo.Id)}\Machine\Microsoft\Windows NT\SecEdit\GptTmpl.inf"
+    if (-not (Test-Path -LiteralPath $inf)) { Write-Host "La GPO $Name ne définit aucun droit d'utilisateur."; return }
+    $section = $false
+    foreach ($line in Get-Content -LiteralPath $inf) {
+        if ($line -match '^\s*\[(.+)\]\s*$') { $section = ($Matches[1] -eq 'Privilege Rights'); continue }
+        if (-not $section -or $line -notmatch '^\s*(\w+)\s*=\s*(.*)$') { continue }
+        $right = $Matches[1]
+        if ($right -notin $sensitive) { continue }
+        $names = foreach ($t in ($Matches[2] -split ',') | Where-Object { $_.Trim() }) {
+            $t = $t.Trim()
+            if ($t.StartsWith('*')) {
+                try { (New-Object System.Security.Principal.SecurityIdentifier($t.Substring(1))).Translate([System.Security.Principal.NTAccount]).Value }
+                catch { $t }
+            } else { $t }
+        }
+        [pscustomobject]@{ Droit = $right; Titulaires = ($names -join ', ') }
+    }
+    if ($Backup) {
+        New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+        Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant modification des droits (RMP-PROTO-015)' | Out-Null
+        Write-Host "GPO sauvegardée dans $BackupDirectory"
+    }

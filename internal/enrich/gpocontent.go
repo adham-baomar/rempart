@@ -302,3 +302,17 @@ func gposRead(snap *model.Snapshot) int {
 	}
 	return n
 }
+
+// securityTemplatesRead compte les GPO dont le modèle de sécurité (GptTmpl.inf)
+// a été lu : objets examinés par les règles de gpo_user_rights.
+func securityTemplatesRead(snap *model.Snapshot) int {
+	n := 0
+	if snap.Containers != nil {
+		for _, g := range snap.Containers.GPOs {
+			if g.Content != nil && g.Content.SecurityTemplate {
+				n++
+			}
+		}
+	}
+	return n
+}

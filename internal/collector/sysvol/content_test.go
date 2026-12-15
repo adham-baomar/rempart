@@ -201,3 +201,31 @@ func TestCollectContent(t *testing.T) {
 		t.Error("contexte annulé : erreur attendue")
 	}
 }
+
+const gptTmpl = "[Unicode]\r\nUnicode=yes\r\n[System Access]\r\nMinimumPasswordLength = 14\r\n" +
+	"[Privilege Rights]\r\n; commentaire\r\nSeDebugPrivilege = *S-1-5-32-544,*S-1-5-21-1-2-3-1105\r\n" +
+	"SeServiceLogonRight = CORP\\svc-app, \"*S-1-5-80-0\"\r\nSeTcbPrivilege =\r\nmal formé\r\n" +
+	"[Version]\r\nsignature=\"$CHICAGO$\"\r\n"
+
+func TestParsePrivilegeRights(t *testing.T) {
+	got := parsePrivilegeRights(decodeText(utf16LE(gptTmpl)))
+	if len(got) != 3 {
+		t.Fatalf("%d droits : %+v", len(got), got)
+	}
+	if got[0].Right != "SeDebugPrivilege" || len(got[0].Trustees) != 2 || got[0].Trustees[1] != "*S-1-5-21-1-2-3-1105" {
+		t.Errorf("SeDebug : %+v", got[0])
+	}
+	if got[1].Trustees[0] != `CORP\svc-app` || got[1].Trustees[1] != "*S-1-5-80-0" {
+		t.Errorf("SeServiceLogonRight : %+v", got[1])
+	}
+	if got[2].Right != "SeTcbPrivilege" || got[2].Trustees == nil || len(got[2].Trustees) != 0 {
+		t.Errorf("SeTcb vide : %+v", got[2])
+	}
+	c, err := readContent(context.Background(), fstest.MapFS{
+		"Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf": {Data: utf16LE(gptTmpl)},
+		"User/Microsoft/Windows NT/SecEdit/GptTmpl.inf":    {Data: utf16LE(gptTmpl)}, // ignoré
+	})
+	if err != nil || !c.SecurityTemplate || len(c.UserRights) != 3 || c.Files != 1 {
+		t.Errorf("modèle de sécurité : %+v, %v", c, err)
+	}
+}

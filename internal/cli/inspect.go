@@ -205,4 +205,12 @@ func printGPOContent(w io.Writer, snap *model.Snapshot, r *enrich.Result) {
 	for _, s := range r.ScriptSecrets {
 		fmt.Fprintf(w, "  %s [%s] %s\n", s.Name, s.Kind, s.Excerpt)
 	}
+	fmt.Fprintf(w, "Droits d'utilisateur sensibles accordés par GPO (%d, %d modèle(s) de sécurité lu(s)) :\n", len(r.GPOUserRights), r.Examined["gpo_user_rights"])
+	for _, u := range r.GPOUserRights {
+		scope := fmt.Sprintf("%d ordinateur(s) dont %d Tier 0", u.Computers, len(u.Tier0Hosts))
+		if u.Computers == 0 {
+			scope = "aucun ordinateur (GPO non liée ou partie ordinateur désactivée)"
+		}
+		fmt.Fprintf(w, "  %-60s %s ; %s\n", u.Name, strings.Join(u.Trustees, ", "), scope)
+	}
 }

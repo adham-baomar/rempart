@@ -69,6 +69,21 @@ func gpp(item string, opts ...func(*enrich.GPPPassword)) enrich.GPPPassword {
 	return g
 }
 
+// ur construit SeDebugPrivilege accordé à alice par une GPO appliquée à un DC.
+func ur(name string, opts ...func(*enrich.GPOUserRight)) enrich.GPOUserRight {
+	u := enrich.GPOUserRight{
+		Name: "GPO / " + name, GPO: "GPO", Right: "SeDebugPrivilege", RightLabel: "Déboguer des programmes", Dangerous: true,
+		Trustees: []string{"Administrators", "alice"}, OutsideTier0: []string{"alice"}, OpenToAll: []string{}, Tier0Domain: []string{},
+		Linked: true, Computers: 1, Tier0Hosts: []string{"DC01$"}, DomainControllers: 1, OtherHosts: []string{},
+	}
+	for _, o := range opts {
+		o(&u)
+	}
+	return u
+}
+
+func rights(us ...enrich.GPOUserRight) enrich.Result { return enrich.Result{GPOUserRights: us} }
+
 func psos(ps ...enrich.PasswordPolicy) enrich.Result { return enrich.Result{PasswordPolicies: ps} }
 
 // pc construit un poste Windows actif, sans LAPS.
@@ -439,6 +454,30 @@ func batchCases() []batchCase {
 		}}, []string{"NETLOGON : logon.bat:2", "Postes : Machine/Scripts/Startup/a.ps1:5"},
 			`Le partage NETLOGON contient dans logon.bat, ligne 2, un mot de passe en clair (net-use, compte CORP\svc ; compte du domaine, partage NETLOGON) : net use H: \\srv\home ******** /user:CORP\svc`},
 
+		{"RMP-PROTO-014", rights(
+			ur("hit_dc", func(u *enrich.GPOUserRight) {}),
+			ur("ok_t0only", func(u *enrich.GPOUserRight) { u.OutsideTier0 = []string{} }),
+			ur("ok_members", func(u *enrich.GPOUserRight) { u.Tier0Hosts, u.DomainControllers, u.OtherHostsCount = []string{}, 0, 3 }),
+			ur("ok_logon", func(u *enrich.GPOUserRight) { u.Dangerous, u.LogonRight = false, true }),
+		), []string{"GPO / hit_dc"}, "La GPO « GPO » accorde SeDebugPrivilege (« Déboguer des programmes ») à alice, hors Tier 0, sur DC01$ (1 DC)."},
+		{"RMP-PROTO-015", rights(
+			ur("hit_open", func(u *enrich.GPOUserRight) {
+				u.OpenToAll, u.OtherHostsCount, u.OtherHosts = []string{"Domain Users"}, 2, []string{"PC01$", "SRV-APP$"}
+			}),
+			ur("ok_dconly", func(u *enrich.GPOUserRight) { u.OpenToAll = []string{"Domain Users"} }),
+			ur("ok_closed", func(u *enrich.GPOUserRight) { u.OtherHostsCount = 2 }),
+		), []string{"GPO / hit_open"}, "à Domain Users sur 2 ordinateur(s) hors Tier 0 (PC01$, SRV-APP$)"},
+		{"RMP-PROTO-016", rights(
+			ur("hit_svc", func(u *enrich.GPOUserRight) {
+				u.Right, u.RightLabel, u.Dangerous, u.LogonRight = "SeServiceLogonRight", "Ouvrir une session en tant que service", false, true
+				u.Tier0Domain, u.OtherHostsCount, u.OtherHosts = []string{"Domain Admins"}, 1, []string{"SRV-APP$"}
+			}),
+			ur("ok_t0hosts", func(u *enrich.GPOUserRight) {
+				u.Dangerous, u.LogonRight, u.Tier0Domain = false, true, []string{"Domain Admins"}
+			}),
+			ur("ok_priv", func(u *enrich.GPOUserRight) { u.Tier0Domain, u.OtherHostsCount = []string{"Domain Admins"}, 1 }),
+		), []string{"GPO / hit_svc"}, "accorde SeServiceLogonRight (« Ouvrir une session en tant que service ») aux principaux Tier 0 Domain Admins sur 1 ordinateur(s) hors Tier 0 (SRV-APP$)."},
+
 		{"RMP-PKI-002", enrich.Result{Templates: []enrich.Template{
 			tpl("HitAny", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{model.EKUAnyPurpose} }),
 			tpl("HitNoEKU", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{} }),
@@ -618,6 +657,7 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.Trusts = slices.DeleteFunc(slices.Clone(er.Trusts), func(t enrich.Trust) bool { return in(t.Partner) })
 	er.Tier1Paths = slices.DeleteFunc(slices.Clone(er.Tier1Paths), func(p enrich.ControlPath) bool { return in(p.Name) })
 	er.MemberServers = slices.DeleteFunc(slices.Clone(er.MemberServers), func(m enrich.MemberServer) bool { return in(m.SAMAccountName) })
+	er.GPOUserRights = slices.DeleteFunc(slices.Clone(er.GPOUserRights), func(g enrich.GPOUserRight) bool { return in(g.Name) })
 	er.ScriptSecrets = slices.DeleteFunc(slices.Clone(er.ScriptSecrets), func(g enrich.ScriptSecret) bool { return in(g.Name) })
 	er.GPPPasswords = slices.DeleteFunc(slices.Clone(er.GPPPasswords), func(g enrich.GPPPassword) bool { return in(g.Name) })
 	er.PasswordPolicies = slices.DeleteFunc(slices.Clone(er.PasswordPolicies), func(p enrich.PasswordPolicy) bool { return in(p.Name) })
@@ -639,7 +679,7 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 56 {
-		t.Errorf("%d règles intégrées, 56 attendues", len(rs))
+	if len(rs) != 59 {
+		t.Errorf("%d règles intégrées, 59 attendues", len(rs))
 	}
 }

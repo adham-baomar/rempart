@@ -5,7 +5,7 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
-56 règles. Nouvelle collecte requise (Windows, `--auth sspi`) pour les règles de contenu des
+59 règles. Nouvelle collecte requise (Windows, `--auth sspi`) pour les règles de contenu des
 GPO.
 
 ### Ajouté
@@ -24,6 +24,18 @@ GPO.
   avec mot de passe, `psexec -p`, `cmdkey /pass`, `schtasks /rp`, `MapNetworkDrive`,
   `ConvertTo-SecureString -AsPlainText`, `-Password`, chaînes de connexion, variables de
   mot de passe). Extrait conservé avec le secret masqué.
+- **Droits d'utilisateur accordés par GPO** : section `[Privilege Rights]` de `GptTmpl.inf`,
+  avec la portée de chaque GPO (ordinateurs atteints d'après les liens, le blocage
+  d'héritage, les liens appliqués et la partie ordinateur désactivée ; collection
+  `gpo_user_rights`).
+- **RMP-PROTO-014** (critique) : privilège sensible (SeDebug, SeTcb, SeBackup, SeRestore,
+  SeTakeOwnership, SeLoadDriver, SeImpersonate, SeEnableDelegation, SeSyncAgent…) accordé
+  hors Tier 0 par une GPO qui s'applique à des DC ou à des ordinateurs Tier 0.
+- **RMP-PROTO-015** (élevée) : privilège sensible accordé à un groupe ouvert à tous sur des
+  ordinateurs hors Tier 0.
+- **RMP-PROTO-016** (élevée) : comptes Tier 0 autorisés à ouvrir une session en tant que
+  service, en tant que tâche, en local ou par le Bureau à distance sur des ordinateurs hors
+  Tier 0.
 
 ### Corrigé
 

@@ -21,6 +21,10 @@ type GPOContent struct {
 	// scripts.ini et psscripts.ini) ; Secrets : identifiants qui y sont écrits.
 	Scripts int            `json:"scripts,omitempty"`
 	Secrets []ScriptSecret `json:"secrets,omitempty"`
+	// SecurityTemplate : GptTmpl.inf de la partie ordinateur lu ;
+	// UserRights : sa section [Privilege Rights] (droits d'utilisateur).
+	SecurityTemplate bool        `json:"security_template,omitempty"`
+	UserRights       []UserRight `json:"user_rights,omitempty"`
 	// Truncated : une limite (nombre ou taille de fichiers) a été atteinte.
 	Truncated bool `json:"truncated,omitempty"`
 	// Error : lecture impossible ou partielle de la GPO.
@@ -80,4 +84,14 @@ type GPPPassword struct {
 	// Decryptable : le cpassword se déchiffre avec la clé publiée ; faux si la
 	// valeur est corrompue (elle reste signalée : elle n'a rien à faire là).
 	Decryptable bool `json:"decryptable"`
+}
+
+// UserRight est une ligne de la section [Privilege Rights] de GptTmpl.inf :
+// un droit d'utilisateur (SeDebugPrivilege, SeServiceLogonRight…) et les
+// principaux à qui la GPO l'accorde, tels qu'écrits (« *S-1-5-32-544 » pour un
+// SID, sinon un nom, éventuellement « DOMAINE\nom »). Une liste vide retire le
+// droit à tout le monde.
+type UserRight struct {
+	Right    string   `json:"right"`
+	Trustees []string `json:"trustees"`
 }

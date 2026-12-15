@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-56 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+59 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -72,10 +72,13 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-ACL-011](#rmp-acl-011) | faible | Serveurs membres rangés hors des UO de tiering |
 | **Protocoles et GPO** | | |
 | [RMP-PROTO-012](#rmp-proto-012) | critique | Mots de passe dans les préférences de GPO (cpassword) |
+| [RMP-PROTO-014](#rmp-proto-014) | critique | Privilège sensible accordé hors Tier 0 sur des contrôleurs de domaine ou des serveurs Tier 0 |
 | [RMP-PROTO-003](#rmp-proto-003) | élevée | Stockage des mots de passe avec chiffrement réversible |
 | [RMP-PROTO-006](#rmp-proto-006) | élevée | Accès anonyme via le groupe « Accès compatible pré-Windows 2000 » |
 | [RMP-PROTO-008](#rmp-proto-008) | élevée | Stratégie de mot de passe affinée (PSO) avec chiffrement réversible |
 | [RMP-PROTO-013](#rmp-proto-013) | élevée | Identifiants en clair dans les scripts de GPO ou de NETLOGON |
+| [RMP-PROTO-015](#rmp-proto-015) | élevée | Privilège sensible accordé par GPO à un groupe ouvert à tous |
+| [RMP-PROTO-016](#rmp-proto-016) | élevée | Comptes Tier 0 autorisés à ouvrir une session sur des machines hors Tier 0 |
 | [RMP-PROTO-001](#rmp-proto-001) | moyenne | Tout utilisateur peut joindre des ordinateurs au domaine (MachineAccountQuota) |
 | [RMP-PROTO-002](#rmp-proto-002) | moyenne | Politique de mots de passe du domaine trop faible |
 | [RMP-PROTO-004](#rmp-proto-004) | moyenne | Aucun verrouillage de compte après échecs d'authentification |
@@ -3232,6 +3235,89 @@ if ($Backup) {
 
 </details>
 
+### RMP-PROTO-014
+
+**Privilège sensible accordé hors Tier 0 sur des contrôleurs de domaine ou des serveurs Tier 0**
+
+*Sensitive privilege granted outside Tier 0 on domain controllers or Tier 0 servers*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 8 |
+| Statut | stable (révision 1) |
+| Collection | `gpo_user_rights` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1484.001, T1134 |
+
+Une GPO qui s'applique à des contrôleurs de domaine ou à d'autres ordinateurs Tier 0 (autorités de certification, serveurs et postes rangés sous l'UO Tier 0) accorde un privilège qui donne le contrôle de la machine à un principal qui n'appartient pas au Tier 0 : déboguer des programmes (SeDebug, lecture de la mémoire de LSASS), agir en tant que partie du système (SeTcb), sauvegarder et restaurer (SeBackup, SeRestore : copie de NTDS.dit et de la base SAM), prendre possession, charger des pilotes, emprunter une identité (SeImpersonate, SeAssignPrimaryToken), créer un jeton, gérer le journal de sécurité, permettre la délégation (SeEnableDelegation) ou synchroniser l'annuaire (SeSyncAgent). Sur un DC, ce principal devient de fait administrateur du domaine. Les SID de service (SYSTEM, LOCAL SERVICE, NETWORK SERVICE, SERVICE, NT SERVICE\*, IIS_IUSRS) ne sont pas signalés. La portée est calculée d'après les liens de la GPO ; le filtrage de sécurité et WMI n'est pas évalué.
+
+Condition :
+
+```
+obj.dangerous && len(obj.tier0Hosts) > 0 && len(obj.outsideTier0) > 0
+```
+
+**Correction** (effort 2) : Retirer le principal du droit dans la GPO (Configuration ordinateur > Stratégies > Paramètres Windows > Paramètres de sécurité > Stratégies locales > Attribution des droits utilisateur), en revenant aux valeurs par défaut de la Default Domain Controllers Policy. Si un compte de service a réellement besoin du privilège (logiciel de sauvegarde des DC, par exemple), il fait partie du Tier 0 : le traiter comme tel (UO Tier 0, compte de service géré, mot de passe long, connexion limitée aux DC).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-014 - Liste les droits d'utilisateur sensibles accordés par une GPO.
+.DESCRIPTION
+    Diagnostic en lecture seule : lit la section [Privilege Rights] du modèle
+    de sécurité de la GPO dans SYSVOL et traduit les SID. La modification se
+    fait dans la console de gestion des stratégies de groupe ; -Backup
+    sauvegarde d'abord la GPO (Backup-GPO).
+.EXAMPLE
+    .\RMP-PROTO-014.ps1 -Name 'Default Domain Controllers Policy' -Backup
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)] [string] $Name,
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [switch] $Backup,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-014')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$sensitive = 'SeDebugPrivilege','SeTcbPrivilege','SeBackupPrivilege','SeRestorePrivilege','SeTakeOwnershipPrivilege',
+    'SeLoadDriverPrivilege','SeImpersonatePrivilege','SeAssignPrimaryTokenPrivilege','SeCreateTokenPrivilege',
+    'SeManageVolumePrivilege','SeSecurityPrivilege','SeSystemEnvironmentPrivilege','SeRelabelPrivilege',
+    'SeTrustedCredManAccessPrivilege','SeEnableDelegationPrivilege','SeSyncAgentPrivilege',
+    'SeServiceLogonRight','SeBatchLogonRight','SeInteractiveLogonRight','SeRemoteInteractiveLogonRight'
+$gpo = Get-GPO -Name $Name -Domain $Domain
+$inf = "\\$Domain\SYSVOL\$Domain\Policies\{$($gpo.Id)}\Machine\Microsoft\Windows NT\SecEdit\GptTmpl.inf"
+if (-not (Test-Path -LiteralPath $inf)) { Write-Host "La GPO $Name ne définit aucun droit d'utilisateur."; return }
+$section = $false
+foreach ($line in Get-Content -LiteralPath $inf) {
+    if ($line -match '^\s*\[(.+)\]\s*$') { $section = ($Matches[1] -eq 'Privilege Rights'); continue }
+    if (-not $section -or $line -notmatch '^\s*(\w+)\s*=\s*(.*)$') { continue }
+    $right = $Matches[1]
+    if ($right -notin $sensitive) { continue }
+    $names = foreach ($t in ($Matches[2] -split ',') | Where-Object { $_.Trim() }) {
+        $t = $t.Trim()
+        if ($t.StartsWith('*')) {
+            try { (New-Object System.Security.Principal.SecurityIdentifier($t.Substring(1))).Translate([System.Security.Principal.NTAccount]).Value }
+            catch { $t }
+        } else { $t }
+    }
+    [pscustomobject]@{ Droit = $right; Titulaires = ($names -join ', ') }
+}
+if ($Backup) {
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant modification des droits (RMP-PROTO-014)' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+}
+```
+
+</details>
+
 ### RMP-PROTO-003
 
 **Stockage des mots de passe avec chiffrement réversible**
@@ -3490,6 +3576,172 @@ if ($Backup) {
         Copy-Item -LiteralPath $file -Destination $dest -Force
         Write-Host "Copie : $file -> $dest"
     }
+}
+```
+
+</details>
+
+### RMP-PROTO-015
+
+**Privilège sensible accordé par GPO à un groupe ouvert à tous**
+
+*Sensitive privilege granted by GPO to a group open to everyone*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 1 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `gpo_user_rights` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1484.001, T1134 |
+
+Une GPO accorde un privilège qui donne le contrôle de la machine (SeDebug, SeTcb, SeBackup, SeRestore, SeTakeOwnership, SeLoadDriver, SeImpersonate, SeAssignPrimaryToken, SeCreateToken, SeManageVolume, SeSecurity…) à un groupe dont tout utilisateur fait partie : Everyone, Authenticated Users, Utilisateurs du domaine, Utilisateurs (BUILTIN)… sur des ordinateurs hors Tier 0. N'importe quel compte du domaine devient alors administrateur de ces machines et peut y lire les secrets des sessions ouvertes (comptes de service, administrateurs). Le cas des contrôleurs de domaine et des serveurs Tier 0 relève de RMP-PROTO-014.
+
+Condition :
+
+```
+obj.dangerous && len(obj.openToAll) > 0 && obj.otherHostsCount > 0
+```
+
+**Correction** (effort 2) : Retirer le groupe ouvert à tous du droit dans la GPO (Attribution des droits utilisateur) et revenir aux valeurs par défaut de Windows. Si un groupe d'utilisateurs a besoin d'une capacité précise, la déléguer par un groupe dédié et restreint, ou par une solution d'élévation contrôlée.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-015 - Liste les droits d'utilisateur sensibles accordés par une GPO.
+.DESCRIPTION
+    Diagnostic en lecture seule : lit la section [Privilege Rights] du modèle
+    de sécurité de la GPO dans SYSVOL et traduit les SID. La modification se
+    fait dans la console de gestion des stratégies de groupe ; -Backup
+    sauvegarde d'abord la GPO (Backup-GPO).
+.EXAMPLE
+    .\RMP-PROTO-015.ps1 -Name 'Default Domain Controllers Policy' -Backup
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)] [string] $Name,
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [switch] $Backup,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-015')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$sensitive = 'SeDebugPrivilege','SeTcbPrivilege','SeBackupPrivilege','SeRestorePrivilege','SeTakeOwnershipPrivilege',
+    'SeLoadDriverPrivilege','SeImpersonatePrivilege','SeAssignPrimaryTokenPrivilege','SeCreateTokenPrivilege',
+    'SeManageVolumePrivilege','SeSecurityPrivilege','SeSystemEnvironmentPrivilege','SeRelabelPrivilege',
+    'SeTrustedCredManAccessPrivilege','SeEnableDelegationPrivilege','SeSyncAgentPrivilege',
+    'SeServiceLogonRight','SeBatchLogonRight','SeInteractiveLogonRight','SeRemoteInteractiveLogonRight'
+$gpo = Get-GPO -Name $Name -Domain $Domain
+$inf = "\\$Domain\SYSVOL\$Domain\Policies\{$($gpo.Id)}\Machine\Microsoft\Windows NT\SecEdit\GptTmpl.inf"
+if (-not (Test-Path -LiteralPath $inf)) { Write-Host "La GPO $Name ne définit aucun droit d'utilisateur."; return }
+$section = $false
+foreach ($line in Get-Content -LiteralPath $inf) {
+    if ($line -match '^\s*\[(.+)\]\s*$') { $section = ($Matches[1] -eq 'Privilege Rights'); continue }
+    if (-not $section -or $line -notmatch '^\s*(\w+)\s*=\s*(.*)$') { continue }
+    $right = $Matches[1]
+    if ($right -notin $sensitive) { continue }
+    $names = foreach ($t in ($Matches[2] -split ',') | Where-Object { $_.Trim() }) {
+        $t = $t.Trim()
+        if ($t.StartsWith('*')) {
+            try { (New-Object System.Security.Principal.SecurityIdentifier($t.Substring(1))).Translate([System.Security.Principal.NTAccount]).Value }
+            catch { $t }
+        } else { $t }
+    }
+    [pscustomobject]@{ Droit = $right; Titulaires = ($names -join ', ') }
+}
+if ($Backup) {
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant modification des droits (RMP-PROTO-015)' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+}
+```
+
+</details>
+
+### RMP-PROTO-016
+
+**Comptes Tier 0 autorisés à ouvrir une session sur des machines hors Tier 0**
+
+*Tier 0 accounts allowed to log on to non-Tier 0 machines*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `gpo_user_rights` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1078.002, T1003.004 |
+
+Une GPO accorde à un compte ou groupe Tier 0 du domaine (Admins du domaine, Administrateurs de l'entreprise, comptes privilégiés…) un droit d'ouverture de session sur des ordinateurs hors Tier 0 : ouvrir une session en tant que service (SeServiceLogonRight) ou en tant que tâche (SeBatchLogonRight), dont le mot de passe est alors stocké en secret LSA sur la machine, ou ouvrir une session locale ou Bureau à distance (SeInteractiveLogonRight, SeRemoteInteractiveLogonRight), qui laisse les identifiants en mémoire. Un administrateur de cette machine récupère ces secrets et prend le contrôle du domaine : c'est la rupture du modèle de tiering. Les groupes BUILTIN (Administrateurs, Opérateurs de sauvegarde…) désignent les groupes locaux d'un serveur membre et ne sont pas signalés.
+
+Condition :
+
+```
+obj.logonRight && len(obj.tier0Domain) > 0 && obj.otherHostsCount > 0
+```
+
+**Correction** (effort 2) : Retirer les principaux Tier 0 du droit dans cette GPO et faire tourner les services et tâches avec un compte du tier de la machine (de préférence un compte de service géré). Compléter par les droits de refus (Interdire l'ouverture de session locale, par le Bureau à distance, en tant que service et en tant que tâche) pour les groupes Tier 0 sur les GPO des Tier 1 et 2, ou par des silos d'authentification. Changer ensuite le mot de passe des comptes Tier 0 concernés, qui ont pu être exposés.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-016 - Liste les droits d'utilisateur sensibles accordés par une GPO.
+.DESCRIPTION
+    Diagnostic en lecture seule : lit la section [Privilege Rights] du modèle
+    de sécurité de la GPO dans SYSVOL et traduit les SID. La modification se
+    fait dans la console de gestion des stratégies de groupe ; -Backup
+    sauvegarde d'abord la GPO (Backup-GPO).
+.EXAMPLE
+    .\RMP-PROTO-016.ps1 -Name 'Default Domain Controllers Policy' -Backup
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)] [string] $Name,
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [switch] $Backup,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-016')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$sensitive = 'SeDebugPrivilege','SeTcbPrivilege','SeBackupPrivilege','SeRestorePrivilege','SeTakeOwnershipPrivilege',
+    'SeLoadDriverPrivilege','SeImpersonatePrivilege','SeAssignPrimaryTokenPrivilege','SeCreateTokenPrivilege',
+    'SeManageVolumePrivilege','SeSecurityPrivilege','SeSystemEnvironmentPrivilege','SeRelabelPrivilege',
+    'SeTrustedCredManAccessPrivilege','SeEnableDelegationPrivilege','SeSyncAgentPrivilege',
+    'SeServiceLogonRight','SeBatchLogonRight','SeInteractiveLogonRight','SeRemoteInteractiveLogonRight'
+$gpo = Get-GPO -Name $Name -Domain $Domain
+$inf = "\\$Domain\SYSVOL\$Domain\Policies\{$($gpo.Id)}\Machine\Microsoft\Windows NT\SecEdit\GptTmpl.inf"
+if (-not (Test-Path -LiteralPath $inf)) { Write-Host "La GPO $Name ne définit aucun droit d'utilisateur."; return }
+$section = $false
+foreach ($line in Get-Content -LiteralPath $inf) {
+    if ($line -match '^\s*\[(.+)\]\s*$') { $section = ($Matches[1] -eq 'Privilege Rights'); continue }
+    if (-not $section -or $line -notmatch '^\s*(\w+)\s*=\s*(.*)$') { continue }
+    $right = $Matches[1]
+    if ($right -notin $sensitive) { continue }
+    $names = foreach ($t in ($Matches[2] -split ',') | Where-Object { $_.Trim() }) {
+        $t = $t.Trim()
+        if ($t.StartsWith('*')) {
+            try { (New-Object System.Security.Principal.SecurityIdentifier($t.Substring(1))).Translate([System.Security.Principal.NTAccount]).Value }
+            catch { $t }
+        } else { $t }
+    }
+    [pscustomobject]@{ Droit = $right; Titulaires = ($names -join ', ') }
+}
+if ($Backup) {
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant modification des droits (RMP-PROTO-016)' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
 }
 ```
 
