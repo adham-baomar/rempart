@@ -67,6 +67,24 @@ func TestAnalyzeSnapshot(t *testing.T) {
 	if code, _, _ := analyzeCLI(t, path, "-o", repPath, "--html", repPath); code != ExitUsage {
 		t.Errorf("même fichier : %d", code)
 	}
+	csvPath := filepath.Join(dir, "defauts.csv")
+	if code, out, _ = analyzeCLI(t, path, "--csv", csvPath); code != ExitOK || !strings.Contains(out, "Export CSV : "+csvPath) {
+		t.Fatalf("--csv : %d %s", code, out)
+	}
+	if b, err := os.ReadFile(csvPath); err != nil || !strings.HasPrefix(string(b), "\uFEFFdomaine;date_collecte;regle;") ||
+		!strings.Contains(string(b), ";RMP-PROTO-002;") {
+		t.Fatalf("export CSV : %v\n%s", err, b)
+	}
+	if code, out, _ = analyzeCLI(t, path, "--format", "csv", "--csv-delimiter", ",", "--csv-no-bom"); code != ExitOK ||
+		!strings.HasPrefix(out, "domaine,date_collecte,regle,") {
+		t.Fatalf("--format csv : %d %s", code, out)
+	}
+	if code, _, _ := analyzeCLI(t, path, "--csv", csvPath, "--sarif", csvPath); code != ExitUsage {
+		t.Errorf("même fichier CSV/SARIF : %d", code)
+	}
+	if code, _, _ := analyzeCLI(t, path, "--csv-delimiter", "|"); code != ExitUsage {
+		t.Errorf("séparateur invalide : %d", code)
+	}
 
 	// Règle externe invalide : erreur explicite.
 	rdir := filepath.Join(dir, "rules")

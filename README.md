@@ -147,7 +147,7 @@ comptent pas dans le score. Elles ne sont jamais comptées comme conformes.
 |---|---|
 | `rempart collect` | Collecte en lecture seule et écrit un snapshot JSON (droits 0600). |
 | `rempart inspect <snapshot>` | Affiche les données enrichies : comptes privilégiés, autorités, modèles. |
-| `rempart analyze <snapshot>` | Évalue les règles. `-o` rapport JSON, `--html` rapport HTML autonome, `--sarif` export SARIF 2.1.0, `--rules-dir` règles supplémentaires. |
+| `rempart analyze <snapshot>` | Évalue les règles. `-o` rapport JSON, `--html` rapport HTML autonome, `--sarif` export SARIF 2.1.0, `--csv` export CSV des défauts (un objet par ligne, `;` et BOM UTF-8 pour Excel ; `--csv-delimiter`, `--csv-no-bom`), `--rules-dir` règles supplémentaires. |
 | `rempart diff <ancien> <nouveau>` | Compare deux rapports : défauts apparus, aggravés, corrigés. `--fail-on-regression` rend le code 3 en cas de recul. |
 | `rempart rules` | Liste les règles (`--format text`, `markdown` ou `json`) et valide celles de `--rules-dir`. |
 | `rempart version` | Affiche la version, le commit et la date de compilation. |

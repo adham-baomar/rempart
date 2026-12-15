@@ -3,6 +3,17 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+### Ajouté
+
+- **Export CSV des défauts** : `rempart analyze --csv defauts.csv` (ou `--format csv`), une
+  ligne par objet en défaut avec règle, sévérité, objet, DN, Tier 0, message, correction,
+  références ANSSI et MITRE, et l'empreinte SARIF pour suivre un constat d'un audit à
+  l'autre. Séparateur `;` et BOM UTF-8 par défaut (Excel en français) ; `--csv-delimiter`
+  (`;`, `,`, `tab`) et `--csv-no-bom`. Les cellules commençant par `=`, `+`, `-` ou `@`
+  sont neutralisées (injection de formules).
+
 ## [1.1.0] - 2026-12-15
 
 51 règles (38 en 1.0.0). Nouvelle collecte recommandée : les snapshots 1.0.0 n'ont ni les

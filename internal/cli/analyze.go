@@ -5,8 +5,9 @@
 // Aucun accès réseau : l'analyse peut se faire sur un autre poste que la
 // collecte. Le score suit docs/PHASE1-ARCHITECTURE.md §5 ; --output écrit le
 // rapport JSON complet (schemas/report.schema.json) et --html le rapport HTML
-// autonome, --sarif l'export SARIF 2.1.0. --format choisit ce qui est écrit
-// sur la sortie standard.
+// autonome, --sarif l'export SARIF 2.1.0 et --csv l'export CSV des défauts
+// (un objet par ligne). --format choisit ce qui est écrit sur la sortie
+// standard.
 package cli
 
 import (
@@ -31,18 +32,29 @@ import (
 var severityOrder = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 func newAnalyzeCommand(a *app) *cobra.Command {
-	var rulesDir, format, output, htmlOut, sarifOut string
+	var rulesDir, format, output, htmlOut, sarifOut, csvOut, csvDelim string
+	var csvNoBOM bool
 	cmd := &cobra.Command{
 		Use:   "analyze <snapshot.json>",
 		Short: "Évalue les règles sur un snapshot (sans connexion au domaine)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if format != "text" && format != "json" && format != "html" && format != "sarif" {
-				return newUsageError("--format : text, json, html ou sarif attendu, reçu %q", format)
+			if format != "text" && format != "json" && format != "html" && format != "sarif" && format != "csv" {
+				return newUsageError("--format : text, json, html, sarif ou csv attendu, reçu %q", format)
 			}
-			if sameFile(output, htmlOut) || sameFile(output, sarifOut) || sameFile(htmlOut, sarifOut) {
-				return newUsageError("--output, --html et --sarif doivent désigner des fichiers différents")
+			outs := []string{output, htmlOut, sarifOut, csvOut}
+			for i := range outs {
+				for j := i + 1; j < len(outs); j++ {
+					if sameFile(outs[i], outs[j]) {
+						return newUsageError("--output, --html, --sarif et --csv doivent désigner des fichiers différents")
+					}
+				}
 			}
+			delim, err := report.ParseCSVDelimiter(csvDelim)
+			if err != nil {
+				return newUsageError("--csv-delimiter : %v", err)
+			}
+			csvOpt := report.CSVOptions{Delimiter: delim, NoBOM: csvNoBOM}
 			f, err := os.Open(args[0])
 			if err != nil {
 				return newUsageError("snapshot illisible : %v", err)
@@ -89,6 +101,11 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 					return err
 				}
 			}
+			if csvOut != "" {
+				if err := rep.WriteCSVFile(csvOut, csvOpt); err != nil {
+					return err
+				}
+			}
 			out := cmd.OutOrStdout()
 			switch format {
 			case "json":
@@ -97,6 +114,8 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 				return rep.WriteHTML(out)
 			case "sarif":
 				return rep.WriteSARIF(out)
+			case "csv":
+				return rep.WriteCSV(out, csvOpt)
 			}
 			printScore(out, rep.Score, findings)
 			printFindings(out, snap, findings, er.Warnings)
@@ -109,15 +128,21 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			if sarifOut != "" {
 				fmt.Fprintf(out, "Export SARIF : %s\n", sarifOut)
 			}
+			if csvOut != "" {
+				fmt.Fprintf(out, "Export CSV : %s (%d ligne(s) de défaut)\n", csvOut, csvRows(rep))
+			}
 			return nil
 		},
 	}
 	fl := cmd.Flags()
 	fl.StringVar(&rulesDir, "rules-dir", "", "répertoire de règles YAML supplémentaires (une règle de même identifiant remplace la règle intégrée)")
-	fl.StringVar(&format, "format", "text", "sortie standard : text (lisible), json, html ou sarif (rapport complet)")
+	fl.StringVar(&format, "format", "text", "sortie standard : text (lisible), json, html, sarif (rapport complet) ou csv (défauts)")
 	fl.StringVarP(&output, "output", "o", "", "écrire aussi le rapport JSON complet dans ce fichier (droits 0600)")
 	fl.StringVar(&htmlOut, "html", "", "écrire aussi le rapport HTML autonome dans ce fichier (droits 0600)")
 	fl.StringVar(&sarifOut, "sarif", "", "écrire aussi l'export SARIF 2.1.0 dans ce fichier (droits 0600)")
+	fl.StringVar(&csvOut, "csv", "", "écrire aussi l'export CSV des défauts, un objet par ligne, dans ce fichier (droits 0600)")
+	fl.StringVar(&csvDelim, "csv-delimiter", ";", "séparateur CSV : ; (Excel en français), , ou tab")
+	fl.BoolVar(&csvNoBOM, "csv-no-bom", false, "ne pas écrire le BOM UTF-8 en tête du CSV (Excel en a besoin pour les accents)")
 	return cmd
 }
 
@@ -201,6 +226,17 @@ func printScore(w io.Writer, sc scoring.Result, fs []rules.Finding) {
 		}
 	}
 	fmt.Fprintln(w)
+}
+
+// csvRows compte les lignes de défaut de l'export CSV (une par objet).
+func csvRows(rep *report.Report) int {
+	n := 0
+	for _, f := range rep.Findings {
+		if f.Status == rules.StatusFail {
+			n += len(f.Matches)
+		}
+	}
+	return n
 }
 
 // sameFile indique si deux chemins de sortie non vides désignent le même fichier.
