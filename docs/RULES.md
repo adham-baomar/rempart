@@ -3078,12 +3078,12 @@ if ($changed -and $PSCmdlet.ShouldProcess($TargetDN, "Retirer les droits de $Tru
 | Sévérité | faible |
 | Niveau ANSSI | 3 |
 | Poids | 3 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `member_servers` |
 | Sources requises | `ldap` |
 | Références | MITRE ATT&CK T1078.002 |
 
-Un serveur membre actif (Windows Server, connecté depuis moins de 90 jours, hors contrôleurs de domaine) n'est rangé ni sous l'UO Tier 1 ni sous l'UO Tier 0, et ne relève pas du Tier 0 par ailleurs (groupe Tier 0, autorité de certification). Il échappe au modèle de tiering : les GPO de restriction de connexion et les délégations prévues pour le Tier 1 ne s'y appliquent pas, et les délégations sur son UO ne sont pas analysées comme des chemins vers le Tier 1. Les administrateurs qui s'y connectent exposent leurs secrets à quiconque contrôle cette UO.
+Un serveur membre actif (Windows Server, connecté depuis moins de 90 jours, hors contrôleurs de domaine) n'est rangé sous aucune UO de tiering (T0, T1 ou T2) et ne relève pas du Tier 0 par ailleurs (groupe Tier 0, autorité de certification) : personne ne l'a classé. Un serveur rangé sous l'UO Tier 2 n'est pas signalé : c'est un classement délibéré (serveur utilisé comme un poste de travail, par exemple), visible dans le bloc « Tiering détecté ». Un serveur non classé échappe au modèle de tiering : les GPO de restriction de connexion et les délégations prévues pour le Tier 1 ne s'y appliquent pas, et les délégations sur son UO ne sont pas analysées comme des chemins vers le Tier 1. Les administrateurs qui s'y connectent exposent leurs secrets à quiconque contrôle cette UO.
 
 Condition :
 
@@ -3092,7 +3092,7 @@ obj.enabled && obj.tier == "" &&
 obj.lastLogonDays >= 0 && obj.lastLogonDays <= 90
 ```
 
-**Correction** (effort 2) : Déplacer le serveur sous l'UO du tier qui l'administre (en général l'UO des serveurs Tier 1), ou sous l'UO Tier 0 s'il héberge un service Tier 0 (ADFS, Entra Connect, PKI, sauvegarde des DC…). Le déplacement change les GPO qui s'appliquent au serveur : comparer les GPO liées aux deux UO avant de déplacer, puis lancer gpupdate /force sur le serveur.
+**Correction** (effort 2) : Déplacer le serveur sous l'UO du tier qui l'administre (en général l'UO des serveurs Tier 1), sous l'UO Tier 0 s'il héberge un service Tier 0 (ADFS, Entra Connect, PKI, sauvegarde des DC…), ou sous l'UO Tier 2 s'il est utilisé comme un poste de travail (aucune session T0 ou T1 dessus). Le déplacement change les GPO qui s'appliquent au serveur : comparer les GPO liées aux deux UO avant de déplacer, puis lancer gpupdate /force sur le serveur.
 
 <details><summary>Script PowerShell</summary>
 

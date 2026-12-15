@@ -21,7 +21,7 @@ import (
 )
 
 func newInspectCommand(a *app) *cobra.Command {
-	var tier0OUs, tier1OUs []string
+	var tier0OUs, tier1OUs, tier2OUs []string
 	cmd := &cobra.Command{
 		Use:   "inspect <snapshot.json>",
 		Short: "Affiche les données enrichies d'un snapshot (sans connexion au domaine)",
@@ -36,13 +36,14 @@ func newInspectCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			r := enrich.BuildWith(snap, snap.Meta.StartedAt, enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs})
+			r := enrich.BuildWith(snap, snap.Meta.StartedAt, enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs})
 			printInspect(cmd.OutOrStdout(), snap, r)
 			return nil
 		},
 	}
 	cmd.Flags().StringArrayVar(&tier1OUs, "tier1-ou", nil, "DN d'une UO Tier 1 (répétable) ; remplace la détection automatique")
 	cmd.Flags().StringArrayVar(&tier0OUs, "tier0-ou", nil, "DN d'une UO Tier 0 (répétable) ; remplace la détection automatique")
+	cmd.Flags().StringArrayVar(&tier2OUs, "tier2-ou", nil, "DN d'une UO Tier 2 (répétable) ; remplace la détection automatique")
 	return cmd
 }
 
@@ -144,7 +145,7 @@ func printInspect(w io.Writer, snap *model.Snapshot, r *enrich.Result) {
 				listSuffix(" ; inscription : ", t.LowPrivEnrollers), listSuffix(" ; modifiable par : ", t.LowPrivWriters), acl)
 		}
 		fmt.Fprintf(w, "  (%d modèles non publiés ignorés)\n", unpublished)
-		fmt.Fprintln(w, "  * détection provisoire : la décision finale reviendra au moteur de règles (Phase 5)")
+		fmt.Fprintln(w, "  * repère indicatif : les règles RMP-PKI-* de « rempart analyze » font foi")
 	}
 	for _, msg := range r.Warnings {
 		fmt.Fprintf(w, "avertissement : %s\n", msg)

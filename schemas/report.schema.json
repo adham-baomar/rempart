@@ -124,6 +124,7 @@
       "properties": {
         "tier0_ous": { "type": "array", "items": { "$ref": "#/$defs/tierOU" } },
         "tier1_ous": { "type": "array", "items": { "$ref": "#/$defs/tierOU" } },
+        "tier2_ous": { "type": "array", "items": { "$ref": "#/$defs/tierOU" } },
         "tier1_reason": { "type": "string" },
         "tier0_hosts": { "type": "array", "items": { "type": "string" } }
       }

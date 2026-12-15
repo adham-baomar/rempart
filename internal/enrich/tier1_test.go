@@ -6,6 +6,7 @@
 //	DC=corp,DC=test
 //	├── OU=ADMIN
 //	│   ├── OU=T0          SRV-T0 (serveur Tier 0 par son UO)
+//	│   ├── OU=T2          Helpdesk T2 ; OU=COMPUTERS : SRV-WS (serveur rangé avec les postes)
 //	│   └── OU=T1          Everyone : écriture de gPLink sur OU=GROUPS
 //	│       ├── OU=SERVERS lien « T1 Servers Policy » ; contrôle total pour Helpdesk T2,
 //	│       │              Helpdesk (qui atteint déjà le Tier 0) et GG-ADM-T1 (légitime) ; PAW-T1
@@ -32,6 +33,8 @@ const (
 	ouT1      = "OU=T1," + ouAdmin
 	ouServers = "OU=SERVERS," + ouT1
 	ouGroups  = "OU=GROUPS," + ouT1
+	ouT2      = "OU=T2," + ouAdmin
+	ouT2PC    = "OU=COMPUTERS," + ouT2
 	gpoT1     = "CN={11111111-0000-0000-0000-000000000009}," + policies
 )
 
@@ -57,6 +60,7 @@ func tier1Snapshot(t *testing.T) *model.Snapshot {
 	admT1 := group("GG-ADM-T1", sidAdmT1, t1admin.DN, dn("alice"))
 	admT1.DN = "CN=GG-ADM-T1," + ouGroups
 	helpT2 := group("Helpdesk T2", sidHelpT2)
+	helpT2.DN = "CN=Helpdesk T2," + ouT2
 	helpT2.SecurityDescriptor = sd(t, sidDA, full, allowObj(sidChain, winsec.RightDSWriteProperty, winsec.AttrMember))
 	snap.Groups = append(snap.Groups, admT1, helpT2, group("T1 GPO Writers", sidGPOW))
 
@@ -74,8 +78,10 @@ func tier1Snapshot(t *testing.T) *model.Snapshot {
 		server("SRV-APP", "srv-app.corp.test", "CN=Computers,"+base, 3601),
 		server("CA01", "ca01.corp.test", "CN=Computers,"+base, 3602), // hôte de CORP-CA (testSnapshot)
 		server("SRV-T0", "srv-t0.corp.test", ouT0, 3603),
+		server("SRV-WS", "srv-ws.corp.test", ouT2PC, 3605),
 	)
-	ws := snap.Computers[len(snap.Computers)-1]
+	ws0 := snap.Computers[len(snap.Computers)-2] // SRV-T0, copié pour PC01
+	ws := ws0
 	ws.Name, ws.SAMAccountName, ws.DN, ws.OperatingSystem = "PC01", "PC01$", "CN=PC01,CN=Computers,"+base, "Windows 11 Entreprise"
 	ws.SID = dom.WithRID(3604)
 	snap.Computers = append(snap.Computers, ws)
@@ -87,6 +93,8 @@ func tier1Snapshot(t *testing.T) *model.Snapshot {
 		model.Container{Object: obj(ouAdmin, "ADMIN", sd(t, sidDA, full), "organizationalUnit")},
 		model.Container{Object: obj(ouT0, "T0", sd(t, sidDA, full), "organizationalUnit")},
 		model.Container{Object: obj(ouT1, "T1", sd(t, sidDA, full), "organizationalUnit")},
+		model.Container{Object: obj(ouT2, "T2", sd(t, sidDA, full), "organizationalUnit")},
+		model.Container{Object: obj(ouT2PC, "COMPUTERS", sd(t, sidDA, full), "organizationalUnit")},
 		model.Container{Object: obj(ouServers, "SERVERS", sd(t, sidDA, full,
 			allow(sidHelpT2, winsec.DSGenericAll), allow(sidHelp, winsec.DSGenericAll), allow(sidAdmT1, winsec.DSGenericAll)),
 			"organizationalUnit"),
@@ -120,6 +128,10 @@ func TestTieringDetection(t *testing.T) {
 	if !slices.Equal(t0, []string{ouT0, ouTier0}) {
 		t.Errorf("UO Tier 0 : %v", t0)
 	}
+	if len(tg.Tier2OUs) != 1 || tg.Tier2OUs[0].DN != ouT2 || tg.Tier2OUs[0].OUs != 2 || tg.Tier2OUs[0].Groups != 1 ||
+		tg.Tier2OUs[0].Computers != 1 {
+		t.Errorf("UO Tier 2 : %+v", tg.Tier2OUs)
+	}
 	if !slices.Equal(tg.Tier0Hosts, []string{"CA01$"}) {
 		t.Errorf("hôtes Tier 0 : %v", tg.Tier0Hosts)
 	}
@@ -137,7 +149,7 @@ func TestTieringDetection(t *testing.T) {
 	for name, want := range map[string]string{
 		"PAW-T1$": Tier1, "SRV-APP$": TierNone, "CA01$": Tier0, "SRV-T0$": Tier0,
 		"t1admin": Tier1, "t0admin": Tier0, "alice": TierNone, "Administrator": Tier0,
-		"GG-ADM-T1": Tier1, "Domain Admins": Tier0, "Helpdesk T2": TierNone,
+		"GG-ADM-T1": Tier1, "Domain Admins": Tier0, "Helpdesk T2": Tier2, "SRV-WS$": Tier2,
 	} {
 		if tiers[name] != want {
 			t.Errorf("%s : tier %q, attendu %q", name, tiers[name], want)
@@ -150,11 +162,11 @@ func TestTieringDetection(t *testing.T) {
 		servers = append(servers, s.SAMAccountName)
 		reasons[s.SAMAccountName] = s.TierReason
 	}
-	if !slices.Equal(servers, []string{"CA01$", "PAW-T1$", "SRV-APP$", "SRV-T0$"}) {
+	if !slices.Equal(servers, []string{"CA01$", "PAW-T1$", "SRV-APP$", "SRV-T0$", "SRV-WS$"}) {
 		t.Errorf("serveurs membres : %v", servers)
 	}
 	if reasons["CA01$"] != "serveur d'autorité de certification" || reasons["SRV-APP$"] != "hors des UO de tiering" ||
-		reasons["PAW-T1$"] != "rangé sous "+ouT1 {
+		reasons["PAW-T1$"] != "rangé sous "+ouT1 || reasons["SRV-WS$"] != "rangé dans le Tier 2 (postes de travail) sous "+ouT2 {
 		t.Errorf("raisons : %v", reasons)
 	}
 	if len(r.Unavailable) != 0 {
@@ -252,7 +264,7 @@ func TestTieringUnavailable(t *testing.T) {
 func TestTierOUName(t *testing.T) {
 	for name, want := range map[string]string{
 		"T1": "1", "t1": "1", "Tier 1": "1", "TIER1": "1", "Tier-1": "1", "Tier_1": "1", "T0": "0", "Tier 0": "0",
-		"T2": "", "Tier 10": "", "T1-Servers": "", "AT1": "",
+		"T2": "2", "Tier 2": "2", "T3": "", "Tier 10": "", "T1-Servers": "", "AT1": "",
 	} {
 		m := tierOUName.FindStringSubmatch(name)
 		got := ""

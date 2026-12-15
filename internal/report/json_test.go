@@ -41,7 +41,7 @@ func sample(t *testing.T) *Report {
 	}
 	rep := Build(snap, findings, "v0.1.0", time.Date(2026, 12, 14, 11, 0, 0, 0, time.UTC))
 	rep.Tiering = &Tiering{
-		Tier0OUs: []TierOU{}, Tier0Hosts: []string{"CA01$"},
+		Tier0OUs: []TierOU{}, Tier2OUs: []TierOU{}, Tier0Hosts: []string{"CA01$"},
 		Tier1OUs: []TierOU{{DN: "OU=T1,OU=ADMIN,DC=corp,DC=test", Source: "auto", OUs: 3, Computers: 1, Users: 1,
 			Groups: 2, GPOs: []string{"T1 Servers Policy"}}},
 	}

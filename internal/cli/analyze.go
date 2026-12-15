@@ -33,7 +33,7 @@ var severityOrder = map[string]int{"critical": 0, "high": 1, "medium": 2, "low":
 
 func newAnalyzeCommand(a *app) *cobra.Command {
 	var rulesDir, format, output, htmlOut, sarifOut, csvOut, csvDelim string
-	var tier0OUs, tier1OUs []string
+	var tier0OUs, tier1OUs, tier2OUs []string
 	var csvNoBOM bool
 	cmd := &cobra.Command{
 		Use:   "analyze <snapshot.json>",
@@ -82,7 +82,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			er := enrich.BuildWith(snap, snap.Meta.StartedAt, enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs})
+			er := enrich.BuildWith(snap, snap.Meta.StartedAt, enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs})
 			findings := engine.Run(snap, er)
 			sortFindings(findings)
 
@@ -145,6 +145,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 	fl.StringVar(&sarifOut, "sarif", "", "écrire aussi l'export SARIF 2.1.0 dans ce fichier (droits 0600)")
 	fl.StringArrayVar(&tier1OUs, "tier1-ou", nil, "DN d'une UO Tier 1 (répétable) ; remplace la détection automatique des UO nommées T1, Tier 1…")
 	fl.StringArrayVar(&tier0OUs, "tier0-ou", nil, "DN d'une UO Tier 0 (répétable) ; remplace la détection automatique des UO nommées T0, Tier 0…")
+	fl.StringArrayVar(&tier2OUs, "tier2-ou", nil, "DN d'une UO Tier 2, postes de travail (répétable) ; remplace la détection automatique des UO nommées T2, Tier 2…")
 	fl.StringVar(&csvOut, "csv", "", "écrire aussi l'export CSV des défauts, un objet par ligne, dans ce fichier (droits 0600)")
 	fl.StringVar(&csvDelim, "csv-delimiter", ";", "séparateur CSV : ; (Excel en français), , ou tab")
 	fl.BoolVar(&csvNoBOM, "csv-no-bom", false, "ne pas écrire le BOM UTF-8 en tête du CSV (Excel en a besoin pour les accents)")
@@ -259,6 +260,9 @@ func printTiering(w io.Writer, t *enrich.Tiering) {
 	}
 	for _, o := range t.Tier0OUs {
 		line("Tier 0", o)
+	}
+	for _, o := range t.Tier2OUs {
+		line("Tier 2", o)
 	}
 	if len(t.Tier0Hosts) > 0 {
 		fmt.Fprintf(w, "  Autorités de certification (Tier 0) : %s\n", strings.Join(t.Tier0Hosts, ", "))

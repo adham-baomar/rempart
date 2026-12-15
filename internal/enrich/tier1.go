@@ -9,8 +9,9 @@
 //
 // Détection : une UO dont le nom (premier RDN) est T1, Tier 1, Tier1, Tier-1
 // ou Tier_1 (casse ignorée) est une UO Tier 1 ; même chose avec 0 pour le
-// Tier 0. Les options --tier0-ou et --tier1-ou remplacent la détection
-// automatique du tier concerné. Une UO imbriquée dans une UO du même tier
+// Tier 0 et 2 pour le Tier 2 (postes de travail). Les options --tier0-ou,
+// --tier1-ou et --tier2-ou remplacent la détection automatique du tier
+// concerné. Une UO imbriquée dans une UO du même tier
 // n'est pas répétée ; un objet sous deux UO de tiers différents relève de la
 // plus proche.
 //
@@ -20,7 +21,9 @@
 //     sous une UO Tier 0 ;
 //   - Tier 1 : rangé sous une UO Tier 1 (comptes, groupes, ordinateurs,
 //     sous-UO), plus les GPO liées à ces UO ;
-//   - sinon, aucun tier (Tier 2 ou non classé).
+//   - Tier 2 : rangé sous une UO Tier 2 (postes de travail) ; pour l'analyse
+//     du Tier 1, un objet Tier 2 est traité comme un objet sans tier ;
+//   - sinon, aucun tier (non classé).
 //
 // Chemins vers le Tier 1 (collection tier1_paths) : même calcul que vers le
 // Tier 0 (paths.go), avec pour cibles les objets Tier 1. Pour ne pas rapporter
@@ -52,6 +55,7 @@ const (
 	TierNone = ""
 	Tier0    = "tier0"
 	Tier1    = "tier1"
+	Tier2    = "tier2"
 )
 
 // Options règle l'enrichissement.
@@ -60,6 +64,7 @@ type Options struct {
 	// du tier concerné.
 	Tier0OUs []string
 	Tier1OUs []string
+	Tier2OUs []string
 }
 
 // TierOU décrit une UO de tiering retenue et son contenu.
@@ -78,6 +83,10 @@ type TierOU struct {
 type Tiering struct {
 	Tier0OUs []TierOU `json:"tier0Ous"`
 	Tier1OUs []TierOU `json:"tier1Ous"`
+	// Tier2OUs : UO des postes de travail et de leurs administrateurs. Leurs
+	// objets ne sont ni des cibles ni des principaux de confiance pour le
+	// Tier 1 ; l'UO sert à expliquer où est rangé un serveur.
+	Tier2OUs []TierOU `json:"tier2Ous"`
 	// Tier1Reason : vide si le Tier 1 est analysé, sinon la raison.
 	Tier1Reason string `json:"tier1Reason,omitempty"`
 	// Tier0Hosts : serveurs d'autorités de certification d'entreprise classés
@@ -97,7 +106,7 @@ type tierScope struct {
 }
 
 // tierOUName reconnaît « T1 », « Tier 1 », « Tier-1 », « Tier_1 », « Tier1 ».
-var tierOUName = regexp.MustCompile(`(?i)^(?:t|tier)[ _-]?([01])$`)
+var tierOUName = regexp.MustCompile(`(?i)^(?:t|tier)[ _-]?([012])$`)
 
 // tierOfDN renvoie le tier de l'UO la plus proche qui contient dn, ou -1.
 func (t *Tiering) tierOfDN(dn string) int {
@@ -127,7 +136,7 @@ type MemberServer struct {
 
 // detectTiering retient les UO de tiering.
 func detectTiering(snap *model.Snapshot, opt Options) *Tiering {
-	t := &Tiering{Tier0OUs: []TierOU{}, Tier1OUs: []TierOU{}, Tier0Hosts: []string{}}
+	t := &Tiering{Tier0OUs: []TierOU{}, Tier1OUs: []TierOU{}, Tier2OUs: []TierOU{}, Tier0Hosts: []string{}}
 	cs := snap.Containers
 	if cs == nil {
 		t.Tier1Reason = "UO non collectées (snapshot sans la source ldap_containers) : relancer la collecte"
@@ -178,7 +187,8 @@ func detectTiering(snap *model.Snapshot, opt Options) *Tiering {
 	}
 	t.Tier0OUs = nonNilOUs(pick(0, opt.Tier0OUs))
 	t.Tier1OUs = nonNilOUs(pick(1, opt.Tier1OUs))
-	for _, o := range append(append([]TierOU{}, t.Tier0OUs...), t.Tier1OUs...) {
+	t.Tier2OUs = nonNilOUs(pick(2, opt.Tier2OUs))
+	for _, o := range t.all() {
 		t.ous = append(t.ous, tierScope{dn: strings.ToLower(o.DN), tier: o.Tier})
 	}
 	// La plus profonde d'abord : un objet relève de l'UO de tiering la plus proche.
@@ -239,6 +249,7 @@ func detectTiering(snap *model.Snapshot, opt Options) *Tiering {
 	}
 	count(t.Tier0OUs)
 	count(t.Tier1OUs)
+	count(t.Tier2OUs)
 	return t
 }
 
@@ -330,6 +341,8 @@ func (t *Tiering) applyTiers(snap *model.Snapshot, users []User, computers []Com
 			ms.TierReason = "membre d'un groupe Tier 0"
 		case isCA:
 			ms.TierReason = "serveur d'autorité de certification"
+		case c.Tier == Tier2:
+			ms.TierReason = "rangé dans le Tier 2 (postes de travail) sous " + t.closestOUDN(c.DistinguishedName)
 		case c.Tier != TierNone:
 			ms.TierReason = "rangé sous " + t.closestOUDN(c.DistinguishedName)
 		default:
@@ -344,6 +357,8 @@ func (t *Tiering) applyTiers(snap *model.Snapshot, users []User, computers []Com
 			g.Tier = Tier0
 		case t.tierOfDN(g.DistinguishedName) == 1:
 			g.Tier = Tier1
+		case t.tierOfDN(g.DistinguishedName) == 2:
+			g.Tier = Tier2
 		}
 	}
 	sort.Strings(hosts)
@@ -358,14 +373,23 @@ func (t *Tiering) accountTier(a *Account, caHost bool) string {
 		return Tier0
 	case t.tierOfDN(a.DistinguishedName) == 1:
 		return Tier1
+	case t.tierOfDN(a.DistinguishedName) == 2:
+		return Tier2
 	}
 	return TierNone
+}
+
+// all renvoie les UO de tiering de tous les tiers.
+func (t *Tiering) all() []TierOU {
+	out := append([]TierOU{}, t.Tier0OUs...)
+	out = append(out, t.Tier1OUs...)
+	return append(out, t.Tier2OUs...)
 }
 
 // closestOUDN renvoie le DN (casse d'origine) de l'UO de tiering la plus proche.
 func (t *Tiering) closestOUDN(dn string) string {
 	c := t.closestOU(dn)
-	for _, o := range append(append([]TierOU{}, t.Tier0OUs...), t.Tier1OUs...) {
+	for _, o := range t.all() {
 		if strings.ToLower(o.DN) == c {
 			return o.DN
 		}
@@ -450,7 +474,10 @@ func (d *Directory) Tier1Paths(edges []ControlEdge, t *Tiering, snap *model.Snap
 			continue
 		}
 		src := d.bySID[sid]
-		if src == nil || src.Privileged || t.tierOfDN(src.DN) >= 0 {
+		if src == nil {
+			continue
+		}
+		if tier := t.tierOfDN(src.DN); src.Privileged || tier == 0 || tier == 1 {
 			continue
 		}
 		cp := g.path(src, dist, next)

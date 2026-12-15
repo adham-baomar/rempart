@@ -47,6 +47,7 @@ type Report struct {
 type Tiering struct {
 	Tier0OUs    []TierOU `json:"tier0_ous"`
 	Tier1OUs    []TierOU `json:"tier1_ous"`
+	Tier2OUs    []TierOU `json:"tier2_ous"`
 	Tier1Reason string   `json:"tier1_reason,omitempty"` // vide si le Tier 1 est analysé
 	Tier0Hosts  []string `json:"tier0_hosts"`            // serveurs d'autorités hors UO Tier 0
 }
@@ -75,7 +76,7 @@ func TieringOf(t *enrich.Tiering) *Tiering {
 		}
 		return out
 	}
-	return &Tiering{Tier0OUs: conv(t.Tier0OUs), Tier1OUs: conv(t.Tier1OUs), Tier1Reason: t.Tier1Reason,
+	return &Tiering{Tier0OUs: conv(t.Tier0OUs), Tier1OUs: conv(t.Tier1OUs), Tier2OUs: conv(t.Tier2OUs), Tier1Reason: t.Tier1Reason,
 		Tier0Hosts: nonNil(t.Tier0Hosts)}
 }
 

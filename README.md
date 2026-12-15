@@ -147,7 +147,7 @@ comptent pas dans le score. Elles ne sont jamais comptées comme conformes.
 |---|---|
 | `rempart collect` | Collecte en lecture seule et écrit un snapshot JSON (droits 0600). |
 | `rempart inspect <snapshot>` | Affiche les données enrichies : comptes privilégiés, tiering détecté (UO, objets et serveurs Tier 1, chemins vers le Tier 1), autorités, modèles. |
-| `rempart analyze <snapshot>` | Évalue les règles. `-o` rapport JSON, `--html` rapport HTML autonome, `--sarif` export SARIF 2.1.0, `--csv` export CSV des défauts (un objet par ligne, `;` et BOM UTF-8 pour Excel ; `--csv-delimiter`, `--csv-no-bom`), `--tier1-ou` / `--tier0-ou` UO de tiering imposées (sinon détection des UO nommées T1, Tier 1…), `--rules-dir` règles supplémentaires. |
+| `rempart analyze <snapshot>` | Évalue les règles. `-o` rapport JSON, `--html` rapport HTML autonome, `--sarif` export SARIF 2.1.0, `--csv` export CSV des défauts (un objet par ligne, `;` et BOM UTF-8 pour Excel ; `--csv-delimiter`, `--csv-no-bom`), `--tier0-ou` / `--tier1-ou` / `--tier2-ou` UO de tiering imposées (sinon détection des UO nommées T0, T1, T2, Tier 1…), `--rules-dir` règles supplémentaires. |
 | `rempart diff <ancien> <nouveau>` | Compare deux rapports : défauts apparus, aggravés, corrigés. `--fail-on-regression` rend le code 3 en cas de recul. |
 | `rempart rules` | Liste les règles (`--format text`, `markdown` ou `json`) et valide celles de `--rules-dir`. |
 | `rempart version` | Affiche la version, le commit et la date de compilation. |

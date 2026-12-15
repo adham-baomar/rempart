@@ -186,7 +186,9 @@ func batchCases() []batchCase {
 		for _, o := range opts {
 			o(&c)
 		}
-		return enrich.MemberServer{Computer: c, ParentDN: "OU=Serveurs,DC=corp,DC=local"}
+		reason := map[string]string{enrich.TierNone: "hors des UO de tiering", enrich.Tier2: "rangé dans le Tier 2 (postes de travail)",
+			enrich.Tier1: "rangé sous OU=T1", enrich.Tier0: "serveur d'autorité de certification"}[tier]
+		return enrich.MemberServer{Computer: c, ParentDN: "OU=Serveurs,DC=corp,DC=local", TierReason: reason}
 	}
 	return []batchCase{
 		{"RMP-PRIV-001", enrich.Result{Users: users(
@@ -396,10 +398,11 @@ func batchCases() []batchCase {
 		{"RMP-ACL-011", servers(
 			srv("SRV-HIT", enrich.TierNone),
 			srv("SRV-T1", enrich.Tier1),
+			srv("SRV-T2", enrich.Tier2, func(c *enrich.Computer) { c.DistinguishedName = "CN=SRV-T2,OU=COMPUTERS,OU=T2,DC=corp,DC=local" }),
 			srv("SRV-CA", enrich.Tier0),
 			srv("SRV-STALE", enrich.TierNone, func(c *enrich.Computer) { c.LastLogonDays = 200 }),
 			srv("SRV-OFF", enrich.TierNone, func(c *enrich.Computer) { disabled(&c.Account) }),
-		), []string{"SRV-HIT"}, "SRV-HIT (Windows Server 2022 Standard, dernière connexion il y a 1 jour(s)) est rangé dans OU=Serveurs,DC=corp,DC=local"},
+		), []string{"SRV-HIT"}, "SRV-HIT (Windows Server 2022 Standard, dernière connexion il y a 1 jour(s)) est rangé dans OU=Serveurs,DC=corp,DC=local : hors des UO de tiering."},
 
 		{"RMP-PKI-002", enrich.Result{Templates: []enrich.Template{
 			tpl("HitAny", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{model.EKUAnyPurpose} }),
