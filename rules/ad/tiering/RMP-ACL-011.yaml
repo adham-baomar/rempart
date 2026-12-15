@@ -1,0 +1,94 @@
+# rules/ad/tiering/RMP-ACL-011.yaml
+id: RMP-ACL-011
+schema_version: 1
+revision: 1
+status: stable
+title: Serveurs membres rangés hors des UO de tiering
+description: >
+  Un serveur membre actif (Windows Server, connecté depuis moins de 90 jours,
+  hors contrôleurs de domaine) n'est rangé ni sous l'UO Tier 1 ni sous l'UO
+  Tier 0, et ne relève pas du Tier 0 par ailleurs (groupe Tier 0, autorité de
+  certification). Il échappe au modèle de tiering : les GPO de restriction de
+  connexion et les délégations prévues pour le Tier 1 ne s'y appliquent pas, et
+  les délégations sur son UO ne sont pas analysées comme des chemins vers le
+  Tier 1. Les administrateurs qui s'y connectent exposent leurs secrets à
+  quiconque contrôle cette UO.
+i18n:
+  en:
+    title: Member servers outside the tiering OUs
+category: acl_delegation
+severity: low
+anssi_level: 3
+weight: 3
+saturation: 10
+tiering: any
+tags: [tier1, tiering, servers]
+references:
+  mitre:
+    - T1078.002
+target:
+  collection: member_servers
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.enabled && obj.tier == "" &&
+    obj.lastLogonDays >= 0 && obj.lastLogonDays <= 90
+evidence:
+  fields:
+    - sAMAccountName
+    - operatingSystem
+    - parentDn
+    - lastLogonDays
+  message: >-
+    {{ .sAMAccountName }} ({{ .operatingSystem }}, dernière connexion il y a {{ .lastLogonDays }} jour(s)) est rangé dans {{ .parentDn }}, hors des UO de tiering.
+remediation:
+  summary: >
+    Déplacer le serveur sous l'UO du tier qui l'administre (en général l'UO
+    des serveurs Tier 1), ou sous l'UO Tier 0 s'il héberge un service Tier 0
+    (ADFS, Entra Connect, PKI, sauvegarde des DC…). Le déplacement change les
+    GPO qui s'appliquent au serveur : comparer les GPO liées aux deux UO
+    avant de déplacer, puis lancer gpupdate /force sur le serveur.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-011 - Déplace des serveurs membres sous une UO de tiering.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Pour chaque serveur, la
+        position d'origine est sauvegardée en CSV (pour revenir en arrière
+        avec Move-ADObject), puis les GPO liées à l'UO d'origine et à l'UO
+        cible sont affichées, enfin le serveur est déplacé.
+    .EXAMPLE
+        .\RMP-ACL-011.ps1 -Computer 'MS-APP01','MS-FILE01' -TargetOU 'OU=SERVERS,OU=T1,OU=ADMIN,DC=corp,DC=local' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string[]] $Computer,
+        [Parameter(Mandatory = $true)] [string] $TargetOU,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $target = Get-ADOrganizationalUnit -Identity $TargetOU -Server $Server -Properties gPLink
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $backup = Join-Path $BackupDirectory "RMP-ACL-011_$stamp.csv"
+    foreach ($name in $Computer) {
+        $c = Get-ADComputer -Identity $name -Server $Server
+        $from = $c.DistinguishedName -replace '^CN=(?:[^,\\]|\\.)+,', ''
+        [pscustomobject]@{ Name = $c.Name; ObjectGUID = $c.ObjectGUID; OriginalOU = $from } |
+            Export-Csv -Path $backup -Append -NoTypeInformation -Encoding UTF8 -WhatIf:$false
+        $src = Get-ADObject -Identity $from -Server $Server -Properties gPLink
+        Write-Host "$($c.Name) : $from -> $($target.DistinguishedName)"
+        Write-Host "  GPO liées à l'origine : $($src.gPLink)"
+        Write-Host "  GPO liées à la cible  : $($target.gPLink)"
+        if ($PSCmdlet.ShouldProcess($c.DistinguishedName, "Déplacer vers $($target.DistinguishedName)")) {
+            Move-ADObject -Identity $c.ObjectGUID -TargetPath $target.DistinguishedName -Server $Server
+        }
+    }
+    Write-Host "Positions d'origine : $backup"

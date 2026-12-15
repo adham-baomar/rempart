@@ -14,13 +14,13 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 - **Hors ligne.** La collecte produit un snapshot JSON. Analyse, rapports et comparaisons se
   font ensuite sans connexion au domaine, sur n'importe quel poste.
 - **Un seul binaire.** Écrit en Go, sans dépendance à installer, pour Windows, Linux et macOS.
-- **Règles lisibles.** 51 règles YAML, validées par un schéma JSON. Vous pouvez en
+- **Règles lisibles.** 54 règles YAML, validées par un schéma JSON. Vous pouvez en
   ajouter ou remplacer une règle intégrée sans recompiler.
 
 > English summary: Rempart is a read-only Active Directory and AD CS security auditing tool.
 > It collects a JSON snapshot over LDAP (plus SYSVOL ACLs and CA registry on Windows), then
-> evaluates 51 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16, control
-> paths to Tier 0, trusts, SID history, password policies including PSOs, LAPS). It outputs a 0–100 maturity score, JSON, standalone
+> evaluates 54 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16, control
+> paths to Tier 0 and Tier 1 (OU-based tiering model), trusts, SID history, password policies including PSOs, LAPS). It outputs a 0–100 maturity score, JSON, standalone
 > HTML and SARIF reports, and PowerShell remediation scripts that only simulate unless run
 > with `-Apply`. Apache-2.0 licensed. The user interface is in French.
 
@@ -45,7 +45,7 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 | Comptes privilégiés | 10 | mot de passe sans expiration, krbtgt non renouvelé, DnsAdmins, adminCount orphelin, historique de SID, PSO plus faible que le domaine |
 | Kerberos | 10 | Kerberoasting et AS-REP roasting, délégation non contrainte, DES et RC4, délégation de TGT et mot de passe des approbations |
 | PKI / AD CS | 12 | ESC1, ESC2, ESC3, ESC4, ESC6, ESC7, ESC9, ESC11, ESC13, ESC16, autorités faibles |
-| ACL et délégations | 8 | RBCD sur le Tier 0, DCSync, chemins de contrôle vers le Tier 0 (UO, GPO, SYSVOL, AdminSDHolder), filtrage des SID des approbations |
+| ACL et délégations | 11 | RBCD sur le Tier 0, DCSync, chemins de contrôle vers le Tier 0 (UO, GPO, SYSVOL, AdminSDHolder) et vers le Tier 1, serveurs hors tiering, filtrage des SID des approbations |
 | Protocoles et GPO | 11 | MachineAccountQuota, politique de mots de passe et PSO, verrouillage, niveau fonctionnel, LAPS |
 
 La liste complète, avec la condition exacte, les références et le script de correction de
@@ -146,8 +146,8 @@ comptent pas dans le score. Elles ne sont jamais comptées comme conformes.
 | Commande | Rôle |
 |---|---|
 | `rempart collect` | Collecte en lecture seule et écrit un snapshot JSON (droits 0600). |
-| `rempart inspect <snapshot>` | Affiche les données enrichies : comptes privilégiés, autorités, modèles. |
-| `rempart analyze <snapshot>` | Évalue les règles. `-o` rapport JSON, `--html` rapport HTML autonome, `--sarif` export SARIF 2.1.0, `--csv` export CSV des défauts (un objet par ligne, `;` et BOM UTF-8 pour Excel ; `--csv-delimiter`, `--csv-no-bom`), `--rules-dir` règles supplémentaires. |
+| `rempart inspect <snapshot>` | Affiche les données enrichies : comptes privilégiés, tiering détecté (UO, objets et serveurs Tier 1, chemins vers le Tier 1), autorités, modèles. |
+| `rempart analyze <snapshot>` | Évalue les règles. `-o` rapport JSON, `--html` rapport HTML autonome, `--sarif` export SARIF 2.1.0, `--csv` export CSV des défauts (un objet par ligne, `;` et BOM UTF-8 pour Excel ; `--csv-delimiter`, `--csv-no-bom`), `--tier1-ou` / `--tier0-ou` UO de tiering imposées (sinon détection des UO nommées T1, Tier 1…), `--rules-dir` règles supplémentaires. |
 | `rempart diff <ancien> <nouveau>` | Compare deux rapports : défauts apparus, aggravés, corrigés. `--fail-on-regression` rend le code 3 en cas de recul. |
 | `rempart rules` | Liste les règles (`--format text`, `markdown` ou `json`) et valide celles de `--rules-dir`. |
 | `rempart version` | Affiche la version, le commit et la date de compilation. |

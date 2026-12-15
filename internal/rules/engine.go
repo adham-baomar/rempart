@@ -72,6 +72,8 @@ func collections(r *enrich.Result) map[string]any {
 		"control_paths":     r.ControlPaths,
 		"trusts":            r.Trusts,
 		"password_policies": r.PasswordPolicies,
+		"tier1_paths":       r.Tier1Paths,
+		"member_servers":    r.MemberServers,
 	}
 }
 
@@ -172,6 +174,10 @@ func (c *Compiled) Evaluate(snap *model.Snapshot, er *enrich.Result) Finding {
 	}
 	if c.where == nil {
 		f.Status, f.Reason = StatusNotEvaluated, "collection « "+c.Rule.Target.Collection+" » pas encore prise en charge"
+		return f
+	}
+	if reason, ok := er.Unavailable[c.Rule.Target.Collection]; ok {
+		f.Status, f.Reason = StatusNotEvaluated, reason
 		return f
 	}
 

@@ -35,8 +35,9 @@ func TestAnalyzeSnapshot(t *testing.T) {
 	// Domaine simulé : politique de mots de passe vide (longueur 0, pas de
 	// verrouillage) et quota de comptes ordinateurs par défaut absent.
 	for _, want := range []string{"Score ", "niveau de maturité", "Comptes privilégiés", "Protocoles et GPO",
-		"Domaine corp.test", "51 règles", "RMP-KRB-001", "RMP-PKI-001", "conforme",
-		"[DÉFAUT] RMP-PROTO-002", "[DÉFAUT] RMP-PROTO-004", "Gains rapides"} {
+		"Domaine corp.test", "54 règles", "RMP-KRB-001", "RMP-PKI-001", "conforme",
+		"[DÉFAUT] RMP-PROTO-002", "[DÉFAUT] RMP-PROTO-004", "Gains rapides",
+		"Tiering détecté", "Tier 1 non analysé : aucune UO Tier 1", "[non évaluée] RMP-ACL-009", "[non évaluée] RMP-ACL-011"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("sortie sans %q :\n%s", want, out)
 		}
@@ -66,6 +67,14 @@ func TestAnalyzeSnapshot(t *testing.T) {
 	}
 	if code, _, _ := analyzeCLI(t, path, "-o", repPath, "--html", repPath); code != ExitUsage {
 		t.Errorf("même fichier : %d", code)
+	}
+	// UO Tier 1 imposée mais absente du snapshot : avertissement et règles non évaluées.
+	if code, out, _ = analyzeCLI(t, path, "--tier1-ou", "OU=T1,DC=corp,DC=test"); code != ExitOK ||
+		!strings.Contains(out, "UO introuvable") || !strings.Contains(out, "aucune des UO données par --tier1-ou") {
+		t.Fatalf("--tier1-ou : %d %s", code, out)
+	}
+	if code, out, _ = analyzeCLI(t, path, "--format", "json"); code != ExitOK || !strings.Contains(out, `"tiering"`) {
+		t.Fatalf("JSON sans tiering : %d", code)
 	}
 	csvPath := filepath.Join(dir, "defauts.csv")
 	if code, out, _ = analyzeCLI(t, path, "--csv", csvPath); code != ExitOK || !strings.Contains(out, "Export CSV : "+csvPath) {

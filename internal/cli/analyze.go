@@ -33,6 +33,7 @@ var severityOrder = map[string]int{"critical": 0, "high": 1, "medium": 2, "low":
 
 func newAnalyzeCommand(a *app) *cobra.Command {
 	var rulesDir, format, output, htmlOut, sarifOut, csvOut, csvDelim string
+	var tier0OUs, tier1OUs []string
 	var csvNoBOM bool
 	cmd := &cobra.Command{
 		Use:   "analyze <snapshot.json>",
@@ -81,11 +82,12 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			er := enrich.Build(snap, snap.Meta.StartedAt)
+			er := enrich.BuildWith(snap, snap.Meta.StartedAt, enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs})
 			findings := engine.Run(snap, er)
 			sortFindings(findings)
 
 			rep := report.Build(snap, findings, CurrentBuildInfo().Version, time.Now())
+			rep.Tiering = report.TieringOf(er.Tiering)
 			if output != "" {
 				if err := rep.WriteFile(output); err != nil {
 					return err
@@ -118,6 +120,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 				return rep.WriteCSV(out, csvOpt)
 			}
 			printScore(out, rep.Score, findings)
+			printTiering(out, er.Tiering)
 			printFindings(out, snap, findings, er.Warnings)
 			if output != "" {
 				fmt.Fprintf(out, "\nRapport JSON : %s\n", output)
@@ -140,6 +143,8 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 	fl.StringVarP(&output, "output", "o", "", "écrire aussi le rapport JSON complet dans ce fichier (droits 0600)")
 	fl.StringVar(&htmlOut, "html", "", "écrire aussi le rapport HTML autonome dans ce fichier (droits 0600)")
 	fl.StringVar(&sarifOut, "sarif", "", "écrire aussi l'export SARIF 2.1.0 dans ce fichier (droits 0600)")
+	fl.StringArrayVar(&tier1OUs, "tier1-ou", nil, "DN d'une UO Tier 1 (répétable) ; remplace la détection automatique des UO nommées T1, Tier 1…")
+	fl.StringArrayVar(&tier0OUs, "tier0-ou", nil, "DN d'une UO Tier 0 (répétable) ; remplace la détection automatique des UO nommées T0, Tier 0…")
 	fl.StringVar(&csvOut, "csv", "", "écrire aussi l'export CSV des défauts, un objet par ligne, dans ce fichier (droits 0600)")
 	fl.StringVar(&csvDelim, "csv-delimiter", ";", "séparateur CSV : ; (Excel en français), , ou tab")
 	fl.BoolVar(&csvNoBOM, "csv-no-bom", false, "ne pas écrire le BOM UTF-8 en tête du CSV (Excel en a besoin pour les accents)")
@@ -224,6 +229,39 @@ func printScore(w io.Writer, sc scoring.Result, fs []rules.Finding) {
 		for i, q := range sc.QuickWins {
 			fmt.Fprintf(w, "  %d. %s, %s : +%.1f points, effort %d\n", i+1, q.RuleIDs[0], titles[q.RuleIDs[0]], q.Gain, q.Effort)
 		}
+	}
+	fmt.Fprintln(w)
+}
+
+// printTiering affiche les UO de tiering retenues.
+func printTiering(w io.Writer, t *enrich.Tiering) {
+	if t == nil {
+		return
+	}
+	fmt.Fprintln(w, "Tiering détecté :")
+	line := func(label string, o enrich.TierOU) {
+		src := ""
+		if o.Source == "option" {
+			src = " (option)"
+		}
+		fmt.Fprintf(w, "  %s%s %s : %d UO, %d ordinateur(s), %d compte(s), %d groupe(s)", label, src, o.DN,
+			o.OUs, o.Computers, o.Users, o.Groups)
+		if len(o.GPOs) > 0 {
+			fmt.Fprintf(w, " ; GPO liées : %s", strings.Join(o.GPOs, ", "))
+		}
+		fmt.Fprintln(w)
+	}
+	for _, o := range t.Tier1OUs {
+		line("Tier 1", o)
+	}
+	if t.Tier1Reason != "" {
+		fmt.Fprintf(w, "  Tier 1 non analysé : %s\n", t.Tier1Reason)
+	}
+	for _, o := range t.Tier0OUs {
+		line("Tier 0", o)
+	}
+	if len(t.Tier0Hosts) > 0 {
+		fmt.Fprintf(w, "  Autorités de certification (Tier 0) : %s\n", strings.Join(t.Tier0Hosts, ", "))
 	}
 	fmt.Fprintln(w)
 }

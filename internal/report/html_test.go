@@ -34,6 +34,8 @@ func TestHTMLContent(t *testing.T) {
 		"vuln1_spn_priv", `href="https://attack.mitre.org/techniques/T1558/003/"`,
 		"Pour atteindre le niveau 2", `href="#RMP-KRB-001"`, "Score indicatif",
 		"source(s) non collectée(s) : ldap_adcs", "Non évaluée", "Set-ADUser", "Copier",
+		"Tiering détecté", "OU=T1,OU=ADMIN,DC=corp,DC=test : 3 UO, 1 ordinateur(s)", "GPO liées : T1 Servers Policy",
+		"Autorités (Tier 0)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("HTML sans %q", want)

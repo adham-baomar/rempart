@@ -116,9 +116,33 @@
           }
         }
       }
+    },
+    "tiering": {
+      "description": "UO de tiering retenues (v1.2) ; absent des rapports antérieurs.",
+      "type": "object",
+      "required": ["tier0_ous", "tier1_ous", "tier0_hosts"],
+      "properties": {
+        "tier0_ous": { "type": "array", "items": { "$ref": "#/$defs/tierOU" } },
+        "tier1_ous": { "type": "array", "items": { "$ref": "#/$defs/tierOU" } },
+        "tier1_reason": { "type": "string" },
+        "tier0_hosts": { "type": "array", "items": { "type": "string" } }
+      }
     }
   },
   "$defs": {
+    "tierOU": {
+      "type": "object",
+      "required": ["dn", "source", "ous", "computers", "users", "groups", "gpos"],
+      "properties": {
+        "dn": { "type": "string" },
+        "source": { "enum": ["auto", "option"] },
+        "ous": { "type": "integer", "minimum": 0 },
+        "computers": { "type": "integer", "minimum": 0 },
+        "users": { "type": "integer", "minimum": 0 },
+        "groups": { "type": "integer", "minimum": 0 },
+        "gpos": { "type": "array", "items": { "type": "string" } }
+      }
+    },
     "quickWin": {
       "type": "object",
       "required": ["rule_ids", "gain", "effort", "ratio"],

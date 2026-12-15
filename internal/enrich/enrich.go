@@ -32,6 +32,14 @@ type Result struct {
 	// si les descripteurs de sécurité n'ont pas été collectés).
 	ControlEdges []ControlEdge
 	ControlPaths []ControlPath
+	// Tiering : UO de tiering retenues ; Tier1Paths : chemins vers le Tier 1 ;
+	// MemberServers : serveurs membres avec leur tier (voir tier1.go).
+	Tiering       *Tiering
+	Tier1Paths    []ControlPath
+	MemberServers []MemberServer
+	// Unavailable : collections qui ne peuvent pas être évaluées sur ce
+	// snapshot, avec la raison (les règles qui les lisent sont non évaluées).
+	Unavailable map[string]string
 	// Examined remplace, pour une collection, le nombre d'objets examinés
 	// affiché (control_paths : objets dont la DACL a été analysée).
 	Examined map[string]int
@@ -39,16 +47,25 @@ type Result struct {
 	Warnings []string
 }
 
-// Build enrichit un snapshot. now sert aux calculs d'expiration (date de la
-// collecte en général, pour qu'un rapport rejoué plus tard reste identique).
+// Build enrichit un snapshot avec les options par défaut. now sert aux
+// calculs d'expiration (date de la collecte en général, pour qu'un rapport
+// rejoué plus tard reste identique).
 func Build(snap *model.Snapshot, now time.Time) *Result {
+	return BuildWith(snap, now, Options{})
+}
+
+// BuildWith enrichit un snapshot avec des options (UO de tiering imposées).
+func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	r := &Result{
-		Directory: NewDirectory(snap),
-		Schema:    snap.Schema.Index(),
+		Directory:   NewDirectory(snap),
+		Schema:      snap.Schema.Index(),
+		Unavailable: map[string]string{},
 	}
 	r.Domains = enrichDomain(snap.Domain)
 	r.Users, r.Computers, r.Groups = enrichAccounts(snap, r.Directory, now)
 	r.PasswordPolicies = enrichPSO(snap, r.Directory, r.Users, r.Computers)
+	r.Tiering = detectTiering(snap, opt)
+	r.MemberServers = r.Tiering.applyTiers(snap, r.Users, r.Computers, r.Groups)
 	r.Accounts = Accounts(r.Users, r.Computers)
 	r.Trusts = enrichTrusts(snap.Trusts, now)
 	r.Templates, r.Authorities, r.Warnings = enrichADCS(snap.ADCS, r.Directory, now)
@@ -57,9 +74,22 @@ func Build(snap *model.Snapshot, now time.Time) *Result {
 	r.ControlEdges, examined, warns = r.Directory.ControlEdges(snap, r.Schema)
 	r.Examined = map[string]int{"control_paths": examined}
 	r.Warnings = append(r.Warnings, warns...)
+	r.Warnings = append(r.Warnings, r.Tiering.Warnings...)
 	r.ControlPaths = r.Directory.ControlPaths(r.ControlEdges)
 	if r.ControlPaths == nil {
 		r.ControlPaths = []ControlPath{}
+	}
+	tier0Hosts := map[string]bool{}
+	for _, c := range r.Computers {
+		if c.Tier == Tier0 {
+			tier0Hosts[c.SID] = true
+		}
+	}
+	r.Tier1Paths = r.Directory.Tier1Paths(r.ControlEdges, r.Tiering, snap, tier0Hosts)
+	r.Examined["tier1_paths"] = examined
+	if !r.Tiering.Tier1Available() {
+		r.Unavailable["tier1_paths"] = r.Tiering.Tier1Reason
+		r.Unavailable["member_servers"] = r.Tiering.Tier1Reason
 	}
 	return r
 }

@@ -141,6 +141,18 @@
   </details>
   {{ end }}
 
+  {{ with .R.Tiering }}
+  <h2>Tiering détecté</h2>
+  <div class="panel">
+    {{ if .Tier1Reason }}<p class="muted">Tier 1 non analysé : {{ .Tier1Reason }}</p>{{ end }}
+    <dl class="meta">
+      {{ range .Tier1OUs }}<dt>Tier 1 ({{ .Source }})</dt><dd>{{ .DN }} : {{ .OUs }} UO, {{ .Computers }} ordinateur(s), {{ .Users }} compte(s), {{ .Groups }} groupe(s){{ with .GPOs }} ; GPO liées : {{ join . ", " }}{{ end }}</dd>{{ end }}
+      {{ range .Tier0OUs }}<dt>Tier 0 ({{ .Source }})</dt><dd>{{ .DN }} : {{ .OUs }} UO, {{ .Computers }} ordinateur(s), {{ .Users }} compte(s), {{ .Groups }} groupe(s){{ with .GPOs }} ; GPO liées : {{ join . ", " }}{{ end }}</dd>{{ end }}
+      {{ with .Tier0Hosts }}<dt>Autorités (Tier 0)</dt><dd>{{ join . ", " }}</dd>{{ end }}
+    </dl>
+  </div>
+  {{ end }}
+
   <h2>Collecte</h2>
   <div class="panel">
     <dl class="meta">

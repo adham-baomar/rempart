@@ -5,6 +5,8 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
+54 règles (51 en 1.1.0).
+
 ### Ajouté
 
 - **Export CSV des défauts** : `rempart analyze --csv defauts.csv` (ou `--format csv`), une
@@ -13,6 +15,18 @@ selon [SemVer](https://semver.org/lang/fr/).
   l'autre. Séparateur `;` et BOM UTF-8 par défaut (Excel en français) ; `--csv-delimiter`
   (`;`, `,`, `tab`) et `--csv-no-bom`. Les cellules commençant par `=`, `+`, `-` ou `@`
   sont neutralisées (injection de formules).
+- **Tiering étendu au Tier 1**, déduit des UO : une UO nommée `T1`, `Tier 1`, `Tier1` ou
+  `Tier-1` (`T0`… pour le Tier 0) délimite les objets du tier ; `--tier1-ou` et `--tier0-ou`
+  imposent les UO. Les DC et les serveurs d'autorités de certification sont Tier 0. Le bloc
+  « Tiering détecté » (texte, JSON `tiering`, HTML, `inspect`) montre les UO retenues et
+  leur contenu. Nouvelles collections `tier1_paths` et `member_servers`, non évaluées
+  sans UO Tier 1 :
+  - RMP-ACL-009 principal hors tiering contrôlant directement un objet Tier 1 (UO, GPO
+    liée, compte, groupe, serveur) ou membre direct d'un groupe Tier 1 ;
+  - RMP-ACL-010 chemin de contrôle indirect vers le Tier 1 ;
+  - RMP-ACL-011 serveur membre actif rangé hors des UO de tiering.
+  Les chemins qui atteignent déjà le Tier 0 restent signalés par RMP-ACL-003 à 006
+  seulement. Aucune nouvelle collecte n'est requise (snapshots 1.0 et suivants).
 
 ## [1.1.0] - 2026-12-15
 

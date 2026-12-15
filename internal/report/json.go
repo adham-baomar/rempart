@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/adham75/rempart/internal/enrich"
 	"github.com/adham75/rempart/internal/fsutil"
 	"github.com/adham75/rempart/internal/model"
 	"github.com/adham75/rempart/internal/rules"
@@ -37,6 +38,45 @@ type Report struct {
 	Score         scoring.Result `json:"score"`
 	Summary       Summary        `json:"summary"`
 	Findings      []Finding      `json:"findings"`
+	// Tiering : arborescence de tiering retenue (absente des rapports
+	// antérieurs à la v1.2).
+	Tiering *Tiering `json:"tiering,omitempty"`
+}
+
+// Tiering résume les UO de tiering retenues pour l'analyse.
+type Tiering struct {
+	Tier0OUs    []TierOU `json:"tier0_ous"`
+	Tier1OUs    []TierOU `json:"tier1_ous"`
+	Tier1Reason string   `json:"tier1_reason,omitempty"` // vide si le Tier 1 est analysé
+	Tier0Hosts  []string `json:"tier0_hosts"`            // serveurs d'autorités hors UO Tier 0
+}
+
+// TierOU est une UO de tiering et son contenu.
+type TierOU struct {
+	DN        string   `json:"dn"`
+	Source    string   `json:"source"` // auto ou option
+	OUs       int      `json:"ous"`
+	Computers int      `json:"computers"`
+	Users     int      `json:"users"`
+	Groups    int      `json:"groups"`
+	GPOs      []string `json:"gpos"`
+}
+
+// TieringOf convertit le résultat de l'enrichissement.
+func TieringOf(t *enrich.Tiering) *Tiering {
+	if t == nil {
+		return nil
+	}
+	conv := func(in []enrich.TierOU) []TierOU {
+		out := make([]TierOU, 0, len(in))
+		for _, o := range in {
+			out = append(out, TierOU{DN: o.DN, Source: o.Source, OUs: o.OUs, Computers: o.Computers,
+				Users: o.Users, Groups: o.Groups, GPOs: nonNil(o.GPOs)})
+		}
+		return out
+	}
+	return &Tiering{Tier0OUs: conv(t.Tier0OUs), Tier1OUs: conv(t.Tier1OUs), Tier1Reason: t.Tier1Reason,
+		Tier0Hosts: nonNil(t.Tier0Hosts)}
 }
 
 // Tool identifie le binaire qui a produit le rapport.

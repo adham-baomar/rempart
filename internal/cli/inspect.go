@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -20,7 +21,8 @@ import (
 )
 
 func newInspectCommand(a *app) *cobra.Command {
-	return &cobra.Command{
+	var tier0OUs, tier1OUs []string
+	cmd := &cobra.Command{
 		Use:   "inspect <snapshot.json>",
 		Short: "Affiche les données enrichies d'un snapshot (sans connexion au domaine)",
 		Args:  cobra.ExactArgs(1),
@@ -34,11 +36,14 @@ func newInspectCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			r := enrich.Build(snap, snap.Meta.StartedAt)
+			r := enrich.BuildWith(snap, snap.Meta.StartedAt, enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs})
 			printInspect(cmd.OutOrStdout(), snap, r)
 			return nil
 		},
 	}
+	cmd.Flags().StringArrayVar(&tier1OUs, "tier1-ou", nil, "DN d'une UO Tier 1 (répétable) ; remplace la détection automatique")
+	cmd.Flags().StringArrayVar(&tier0OUs, "tier0-ou", nil, "DN d'une UO Tier 0 (répétable) ; remplace la détection automatique")
+	return cmd
 }
 
 func printInspect(w io.Writer, snap *model.Snapshot, r *enrich.Result) {
@@ -61,7 +66,33 @@ func printInspect(w io.Writer, snap *model.Snapshot, r *enrich.Result) {
 		}
 	}
 	fmt.Fprintf(w, "Comptes privilégiés actifs (%d) : %s\n", len(priv), strings.Join(priv, ", "))
-	fmt.Fprintf(w, "Principaux ouverts à tous (%d) : %s\n", len(open), strings.Join(open, ", "))
+	fmt.Fprintf(w, "Principaux ouverts à tous (%d) : %s\n\n", len(open), strings.Join(open, ", "))
+
+	printTiering(w, r.Tiering)
+	if r.Tiering.Tier1Available() {
+		var t1 []string
+		for _, p := range r.Directory.Principals() {
+			if p.Kind == enrich.KindUser || p.Kind == enrich.KindComputer || p.Kind == enrich.KindGroup {
+				if r.Tiering.TierOf(p.DN) == 1 {
+					t1 = append(t1, p.Name)
+				}
+			}
+		}
+		sort.Strings(t1)
+		fmt.Fprintf(w, "Objets Tier 1 (%d) : %s\n", len(t1), strings.Join(t1, ", "))
+		fmt.Fprintln(w, "Serveurs membres :")
+		for _, s := range r.MemberServers {
+			tier := s.Tier
+			if tier == "" {
+				tier = "aucun"
+			}
+			fmt.Fprintf(w, "  %-20s tier %-6s %s\n", s.SAMAccountName, tier, s.TierReason)
+		}
+		fmt.Fprintf(w, "Chemins vers le Tier 1 (%d) :\n", len(r.Tier1Paths))
+		for _, p := range r.Tier1Paths {
+			fmt.Fprintf(w, "  %s : %s\n", p.Name, strings.Join(p.Steps, " ; "))
+		}
+	}
 
 	if snap.ADCS == nil {
 		fmt.Fprintln(w, "\nAD CS : non collecté")

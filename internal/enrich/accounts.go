@@ -64,6 +64,9 @@ type Account struct {
 	EffectiveReversibleEncryption bool   `json:"effectiveReversibleEncryption" expr:"effectiveReversibleEncryption"`
 	WeakerPasswordPolicy          bool   `json:"weakerPasswordPolicy" expr:"weakerPasswordPolicy"`
 
+	// Tier : tier0, tier1 ou vide (voir tier1.go).
+	Tier string `json:"tier" expr:"tier"`
+
 	PrimaryGroupID uint32 `json:"primaryGroupId" expr:"primaryGroupId"`
 	CreatedDays    int    `json:"createdDays" expr:"createdDays"` // -1 si whenCreated inconnu
 
@@ -125,6 +128,8 @@ type Group struct {
 	// Authenticated Users…) membres du groupe, directement ou non.
 	WellKnownMemberSIDs []string `json:"wellKnownMemberSids" expr:"wellKnownMemberSids"`
 	WellKnownMembers    []string `json:"wellKnownMembers" expr:"wellKnownMembers"`
+	// Tier : tier0, tier1 ou vide (voir tier1.go).
+	Tier string `json:"tier" expr:"tier"`
 }
 
 // RID du groupe Protected Users (domaine).

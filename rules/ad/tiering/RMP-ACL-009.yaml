@@ -1,0 +1,119 @@
+# rules/ad/tiering/RMP-ACL-009.yaml
+id: RMP-ACL-009
+schema_version: 1
+revision: 1
+status: stable
+title: Principaux hors tiering contrôlant directement un objet Tier 1
+description: >
+  Un principal qui n'appartient ni au Tier 0 ni au Tier 1 (compte ou groupe
+  rangé hors des UO de tiering, ou principal ouvert à tous) détient un droit
+  abusable sur un objet Tier 1, ou est membre direct d'un groupe Tier 1. Les
+  objets Tier 1 sont ceux rangés sous l'UO Tier 1 (détectée par son nom T1,
+  Tier 1… ou donnée par --tier1-ou) : comptes et groupes d'administration des
+  serveurs, serveurs, sous-UO, ainsi que les GPO liées à ces UO. Une délégation
+  sur l'UO (ACL héritées, liaison d'une GPO) ou le droit de modifier une GPO
+  liée suffit à exécuter du code sur les serveurs avec les droits SYSTEM, puis
+  à récupérer les secrets des administrateurs Tier 1 qui s'y connectent. Les
+  chemins qui atteignent déjà le Tier 0 relèvent de RMP-ACL-003 à 006 et ne
+  sont pas répétés.
+i18n:
+  en:
+    title: Principals outside the tiering model directly controlling a Tier 1 object
+category: acl_delegation
+severity: high
+anssi_level: 2
+weight: 7
+saturation: 5
+tiering: any
+tags: [acl, tier1, tiering, control-path, gpo]
+references:
+  mitre:
+    - T1222.001
+    - T1098
+    - T1484.001
+target:
+  collection: tier1_paths
+  requires: [ldap, ldap_sd]
+condition:
+  engine: expr
+  # Un seul pas : droit direct (éventuellement propagé par héritage ou GPO),
+  # ou appartenance directe à un groupe Tier 1.
+  where: |
+    obj.direct || obj.length == 1
+evidence:
+  fields:
+    - name
+    - sourceKind
+    - openToAll
+    - target
+    - steps
+    - firstTargetDn
+  message: >-
+    {{ .name }} ({{ .sourceKind }}{{ if .openToAll }}, ouvert à tous{{ end }}) atteint {{ .target }} (Tier 1) : {{ join .steps " ; " }}.
+remediation:
+  summary: >
+    Retirer le droit indiqué sur le premier objet du chemin (firstTargetDn :
+    UO Tier 1, GPO liée, compte, groupe ou serveur Tier 1). Pour une GPO,
+    vérifier aussi les droits sur son dossier SYSVOL. Pour un membre d'un
+    groupe Tier 1, le retirer du groupe. Si la délégation est voulue, le
+    principal doit lui-même relever du Tier 1 : compte dédié, rangé sous l'UO
+    Tier 1, utilisé depuis un poste d'administration Tier 1.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-009 - Retire les ACE explicites d'un principal sur un objet Tier 1,
+        ou retire un membre d'un groupe Tier 1.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier.
+        Jeu « ACE » (-TargetDN, -Trustee) : l'ACL de l'objet est sauvegardée en
+        SDDL, puis seules les ACE explicites d'autorisation accordées à -Trustee
+        sont retirées ; une ACE héritée se corrige sur l'UO parente indiquée.
+        Jeu « Membre » (-GroupDN, -Member) : la liste des membres directs est
+        sauvegardée, puis -Member est retiré du groupe.
+    .EXAMPLE
+        .\RMP-ACL-009.ps1 -TargetDN 'OU=SERVERS,OU=T1,OU=ADMIN,DC=corp,DC=local' -Trustee 'CORP\Helpdesk' -Apply
+    .EXAMPLE
+        .\RMP-ACL-009.ps1 -GroupDN 'CN=GG-ADM-T1,OU=GROUPS,OU=T1,OU=ADMIN,DC=corp,DC=local' -Member 'jdupont' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High', DefaultParameterSetName = 'Ace')]
+    param(
+        [Parameter(Mandatory = $true, ParameterSetName = 'Ace')] [string] $TargetDN,
+        [Parameter(Mandatory = $true, ParameterSetName = 'Ace')] [string] $Trustee,
+        [Parameter(Mandatory = $true, ParameterSetName = 'Member')] [string] $GroupDN,
+        [Parameter(Mandatory = $true, ParameterSetName = 'Member')] [string] $Member,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    if ($PSCmdlet.ParameterSetName -eq 'Member') {
+        $members = Get-ADGroupMember -Identity $GroupDN -Server $Server
+        $members | Select-Object Name, SamAccountName, ObjectClass, DistinguishedName |
+            Export-Csv -Path (Join-Path $BackupDirectory "RMP-ACL-009_members_$stamp.csv") -NoTypeInformation -Encoding UTF8 -WhatIf:$false
+        if ($PSCmdlet.ShouldProcess($GroupDN, "Retirer $Member")) {
+            Remove-ADGroupMember -Identity $GroupDN -Members $Member -Server $Server -Confirm:$false
+        }
+        return
+    }
+    if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+        New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+    }
+    $path = "RMPAD:\$TargetDN"
+    $acl = Get-Acl -Path $path
+    $acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-009_$stamp.sddl") -Encoding UTF8 -WhatIf:$false
+    $sid = (New-Object System.Security.Principal.NTAccount($Trustee)).Translate([System.Security.Principal.SecurityIdentifier])
+    $mine = @($acl.Access | Where-Object {
+        try { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) -eq $sid } catch { $false } })
+    $mine | Format-Table AccessControlType, ActiveDirectoryRights, ObjectType, InheritanceType, IsInherited -AutoSize
+    $changed = $false
+    foreach ($ace in $mine) {
+        if ($ace.IsInherited) { Write-Warning "ACE héritée ($($ace.ActiveDirectoryRights)) : à corriger sur l'UO parente."; continue }
+        if ($ace.AccessControlType -eq 'Allow') { [void]$acl.RemoveAccessRuleSpecific($ace); $changed = $true }
+    }
+    if ($changed -and $PSCmdlet.ShouldProcess($TargetDN, "Retirer les droits de $Trustee")) { Set-Acl -Path $path -AclObject $acl }

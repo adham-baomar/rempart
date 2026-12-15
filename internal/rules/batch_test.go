@@ -164,6 +164,30 @@ func batchCases() []batchCase {
 		f(&p)
 		return p
 	}
+	// Chemins vers le Tier 1 : par défaut, contrôle total de l'UO des serveurs
+	// Tier 1 par un groupe sans tier.
+	t1paths := func(ps ...enrich.ControlPath) enrich.Result { return enrich.Result{Tier1Paths: ps} }
+	t1path := func(name string, f func(*enrich.ControlPath)) enrich.ControlPath {
+		dn := "OU=SERVERS,OU=T1,OU=ADMIN,DC=corp,DC=local"
+		p := enrich.ControlPath{
+			Name: name, SourceKind: "group", Enabled: true, Target: "SERVERS", TargetKind: "ou", TargetDN: dn,
+			FirstTarget: "SERVERS", FirstTargetDN: dn, Length: 1, Direct: true, LastRights: []string{"GenericAll"},
+			Steps: []string{name + " : GenericAll sur SERVERS"}, Rights: []string{"GenericAll"}, TargetTier: 1,
+		}
+		f(&p)
+		return p
+	}
+	servers := func(ms ...enrich.MemberServer) enrich.Result { return enrich.Result{MemberServers: ms} }
+	srv := func(name, tier string, opts ...func(*enrich.Computer)) enrich.MemberServer {
+		c := pc(name, func(c *enrich.Computer) {
+			c.OperatingSystem, c.Tier = "Windows Server 2022 Standard", tier
+			c.DistinguishedName = "CN=" + name + ",OU=Serveurs,DC=corp,DC=local"
+		})
+		for _, o := range opts {
+			o(&c)
+		}
+		return enrich.MemberServer{Computer: c, ParentDN: "OU=Serveurs,DC=corp,DC=local"}
+	}
 	return []batchCase{
 		{"RMP-PRIV-001", enrich.Result{Users: users(
 			acct("hit_adm", priv, func(a *enrich.Account) { a.PasswordNeverExpires = true }),
@@ -351,6 +375,32 @@ func batchCases() []batchCase {
 			pc("PC-NOLAPS"),
 		), []string{"PC-STUCK"}, "Windows LAPS) expiré depuis 120 jours"},
 
+		{"RMP-ACL-009", t1paths(
+			t1path("hit_helpdesk", func(p *enrich.ControlPath) {}),
+			t1path("hit_member", func(p *enrich.ControlPath) {
+				p.SourceKind, p.Direct, p.Length = "user", false, 1
+				p.Target, p.TargetKind, p.FirstTarget, p.FirstTargetDN = "GG-ADM-T1", "group", "", ""
+				p.Steps, p.Rights, p.LastRights = []string{"hit_member est membre de GG-ADM-T1"}, []string{}, []string{}
+			}),
+			t1path("hit_everyone", func(p *enrich.ControlPath) { p.OpenToAll, p.SourceKind = true, "wellknown" }),
+			t1path("ok_chain", func(p *enrich.ControlPath) { p.Direct, p.Length = false, 2 }),
+		), []string{"hit_everyone", "hit_helpdesk", "hit_member"}, "hit_everyone (wellknown, ouvert à tous) atteint SERVERS (Tier 1)"},
+		{"RMP-ACL-010", t1paths(
+			t1path("hit_chain", func(p *enrich.ControlPath) {
+				p.Direct, p.Length = false, 2
+				p.Steps = []string{"hit_chain : AddMember sur GG-Delegation", "GG-Delegation : WriteGPLink sur SERVERS"}
+			}),
+			t1path("ok_direct", func(p *enrich.ControlPath) {}),
+			t1path("ok_member", func(p *enrich.ControlPath) { p.Direct, p.Length = false, 1 }),
+		), []string{"hit_chain"}, "hit_chain : AddMember sur GG-Delegation ; GG-Delegation : WriteGPLink sur SERVERS"},
+		{"RMP-ACL-011", servers(
+			srv("SRV-HIT", enrich.TierNone),
+			srv("SRV-T1", enrich.Tier1),
+			srv("SRV-CA", enrich.Tier0),
+			srv("SRV-STALE", enrich.TierNone, func(c *enrich.Computer) { c.LastLogonDays = 200 }),
+			srv("SRV-OFF", enrich.TierNone, func(c *enrich.Computer) { disabled(&c.Account) }),
+		), []string{"SRV-HIT"}, "SRV-HIT (Windows Server 2022 Standard, dernière connexion il y a 1 jour(s)) est rangé dans OU=Serveurs,DC=corp,DC=local"},
+
 		{"RMP-PKI-002", enrich.Result{Templates: []enrich.Template{
 			tpl("HitAny", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{model.EKUAnyPurpose} }),
 			tpl("HitNoEKU", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{} }),
@@ -528,6 +578,8 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.Domains = slices.DeleteFunc(slices.Clone(er.Domains), func(d enrich.Domain) bool { return in(d.Name) })
 	er.ControlPaths = slices.DeleteFunc(slices.Clone(er.ControlPaths), func(p enrich.ControlPath) bool { return in(p.Name) })
 	er.Trusts = slices.DeleteFunc(slices.Clone(er.Trusts), func(t enrich.Trust) bool { return in(t.Partner) })
+	er.Tier1Paths = slices.DeleteFunc(slices.Clone(er.Tier1Paths), func(p enrich.ControlPath) bool { return in(p.Name) })
+	er.MemberServers = slices.DeleteFunc(slices.Clone(er.MemberServers), func(m enrich.MemberServer) bool { return in(m.SAMAccountName) })
 	er.PasswordPolicies = slices.DeleteFunc(slices.Clone(er.PasswordPolicies), func(p enrich.PasswordPolicy) bool { return in(p.Name) })
 	return er
 }
@@ -547,7 +599,7 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 51 {
-		t.Errorf("%d règles intégrées, 51 attendues", len(rs))
+	if len(rs) != 54 {
+		t.Errorf("%d règles intégrées, 54 attendues", len(rs))
 	}
 }

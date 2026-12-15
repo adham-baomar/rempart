@@ -204,7 +204,9 @@
             "cert_templates",
             "cert_authorities",
             "acl_edges",
-            "control_paths"
+            "control_paths",
+            "tier1_paths",
+            "member_servers"
           ]
         },
         "requires": {
