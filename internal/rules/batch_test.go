@@ -57,6 +57,21 @@ func pso(name string, opts ...func(*enrich.PasswordPolicy)) enrich.PasswordPolic
 
 func psos(ps ...enrich.PasswordPolicy) enrich.Result { return enrich.Result{PasswordPolicies: ps} }
 
+// pc construit un poste Windows actif, sans LAPS.
+func pc(name string, opts ...func(*enrich.Computer)) enrich.Computer {
+	c := enrich.Computer{
+		Account:         acct(name, computer),
+		DNSHostName:     strings.ToLower(name) + ".corp.local",
+		OperatingSystem: "Windows 11 Entreprise", LAPSExpiredDays: -1,
+	}
+	for _, o := range opts {
+		o(&c)
+	}
+	return c
+}
+
+func pcs(cs ...enrich.Computer) enrich.Result { return enrich.Result{Computers: cs} }
+
 func users(as ...enrich.Account) []enrich.User {
 	out := make([]enrich.User, len(as))
 	for i, a := range as {
@@ -317,6 +332,25 @@ func batchCases() []batchCase {
 			acct("ok_admin_strong", priv, func(a *enrich.Account) { a.PSO, a.EffectiveMinPasswordLength = "PSO-Admins", 16 }),
 		), []string{"hit_admin"}, "PSO PSO-Faible, longueur minimale 8"},
 
+		{"RMP-PROTO-010", pcs(
+			pc("PC-HIT"),
+			pc("SRV-HIT", func(c *enrich.Computer) { c.OperatingSystem, c.LastLogonDays = "Windows Server 2022 Standard", 60 }),
+			pc("PC-LAPS", func(c *enrich.Computer) { c.LAPS, c.LAPSExpiredDays = "windows", 0 }),
+			pc("PC-LEGACY", func(c *enrich.Computer) { c.LAPS, c.LAPSExpiredDays = "legacy", 0 }),
+			pc("DC-OK", func(c *enrich.Computer) { dc(&c.Account) }),
+			pc("PC-STALE", func(c *enrich.Computer) { c.LastLogonDays = 200 }),
+			pc("PC-NEVER", func(c *enrich.Computer) { c.LastLogonDays = -1 }),
+			pc("PC-OFF", func(c *enrich.Computer) { disabled(&c.Account) }),
+			pc("NAS-OK", func(c *enrich.Computer) { c.OperatingSystem = "Samba" }),
+		), []string{"PC-HIT", "SRV-HIT"}, "PC-HIT (Windows 11 Entreprise, dernière connexion il y a 1 jour(s)) : aucun mot de passe LAPS"},
+
+		{"RMP-PROTO-011", pcs(
+			pc("PC-STUCK", func(c *enrich.Computer) { c.LAPS, c.LAPSExpiredDays = "windows", 120 }),
+			pc("PC-RECENT", func(c *enrich.Computer) { c.LAPS, c.LAPSExpiredDays = "windows", 10 }),
+			pc("PC-ASLEEP", func(c *enrich.Computer) { c.LAPS, c.LAPSExpiredDays, c.LastLogonDays = "legacy", 120, 90 }),
+			pc("PC-NOLAPS"),
+		), []string{"PC-STUCK"}, "Windows LAPS) expiré depuis 120 jours"},
+
 		{"RMP-PKI-002", enrich.Result{Templates: []enrich.Template{
 			tpl("HitAny", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{model.EKUAnyPurpose} }),
 			tpl("HitNoEKU", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{} }),
@@ -486,6 +520,7 @@ func TestBatchRules(t *testing.T) {
 func removeHits(er enrich.Result, hits []string) enrich.Result {
 	in := func(n string) bool { return slices.Contains(hits, n) }
 	er.Users = slices.DeleteFunc(slices.Clone(er.Users), func(u enrich.User) bool { return in(u.SAMAccountName) })
+	er.Computers = slices.DeleteFunc(slices.Clone(er.Computers), func(c enrich.Computer) bool { return in(c.SAMAccountName) })
 	er.Accounts = slices.DeleteFunc(slices.Clone(er.Accounts), func(a enrich.Account) bool { return in(a.SAMAccountName) })
 	er.Groups = slices.DeleteFunc(slices.Clone(er.Groups), func(g enrich.Group) bool { return in(g.SAMAccountName) })
 	er.Templates = slices.DeleteFunc(slices.Clone(er.Templates), func(t enrich.Template) bool { return in(t.Name) })
@@ -512,7 +547,7 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 49 {
-		t.Errorf("%d règles intégrées, 49 attendues", len(rs))
+	if len(rs) != 51 {
+		t.Errorf("%d règles intégrées, 51 attendues", len(rs))
 	}
 }

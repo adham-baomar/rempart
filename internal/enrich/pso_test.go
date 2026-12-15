@@ -5,6 +5,7 @@ package enrich
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/adham75/rempart/internal/model"
 	"github.com/adham75/rempart/internal/winsec"
@@ -118,5 +119,27 @@ func TestNoPSO(t *testing.T) {
 		if a.PSO != "" || a.EffectiveMinPasswordLength != 12 || !a.EffectiveComplexity || !a.EffectiveReversibleEncryption || a.WeakerPasswordPolicy {
 			t.Errorf("%s : %+v", a.SAMAccountName, a)
 		}
+	}
+}
+
+func TestLAPSExpiredDays(t *testing.T) {
+	past := collectNow.AddDate(0, 0, -45)
+	future := collectNow.AddDate(0, 0, 10)
+	for _, tc := range []struct {
+		exp  *time.Time
+		want int
+	}{{nil, -1}, {&future, 0}, {&collectNow, 0}, {&past, 45}} {
+		if got := lapsExpiredDays(tc.exp, collectNow); got != tc.want {
+			t.Errorf("%v : %d, attendu %d", tc.exp, got, tc.want)
+		}
+	}
+	snap := testSnapshot(t)
+	snap.Computers = []model.Computer{{
+		Principal: model.Principal{Object: model.Object{DN: "CN=PC1,DC=corp,DC=test"}, SID: dom.WithRID(4000), SAMAccountName: "PC1$"},
+		Account:   model.Account{Enabled: true, PrimaryGroupID: 515}, LAPSKind: "windows", LAPSExpiration: &past,
+	}}
+	r := Build(snap, collectNow)
+	if len(r.Computers) != 1 || r.Computers[0].LAPS != "windows" || r.Computers[0].LAPSExpiredDays != 45 {
+		t.Errorf("ordinateur : %+v", r.Computers)
 	}
 }

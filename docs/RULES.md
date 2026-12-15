@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-49 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+51 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -75,7 +75,9 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-004](#rmp-proto-004) | moyenne | Aucun verrouillage de compte après échecs d'authentification |
 | [RMP-PROTO-007](#rmp-proto-007) | moyenne | Stratégie de mot de passe affinée (PSO) trop faible |
 | [RMP-PROTO-009](#rmp-proto-009) | moyenne | Stratégie de mot de passe affinée (PSO) sans verrouillage de compte |
+| [RMP-PROTO-010](#rmp-proto-010) | moyenne | Ordinateurs Windows actifs sans LAPS |
 | [RMP-PROTO-005](#rmp-proto-005) | faible | Niveau fonctionnel du domaine inférieur à Windows Server 2016 |
+| [RMP-PROTO-011](#rmp-proto-011) | faible | Mot de passe LAPS expiré depuis plus de 30 jours sur un ordinateur actif |
 
 ## Comptes privilégiés
 
@@ -3358,6 +3360,70 @@ if ($PSCmdlet.ShouldProcess($pso.DistinguishedName, "Verrouillage après $Thresh
 
 </details>
 
+### RMP-PROTO-010
+
+**Ordinateurs Windows actifs sans LAPS**
+
+*Active Windows computers without LAPS*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 2 |
+| Poids | 5 |
+| Statut | stable (révision 1) |
+| Collection | `computers` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1078.003, T1550.002 |
+
+Un ordinateur Windows actif (connecté au domaine depuis moins de 90 jours), autre qu'un contrôleur de domaine, n'a aucun mot de passe administrateur local géré par LAPS dans l'annuaire : ni Windows LAPS (msLAPS-PasswordExpirationTime), ni l'ancien LAPS (ms-Mcs-AdmPwdExpirationTime). Son compte administrateur local a probablement le même mot de passe que sur d'autres postes, issu du master ou d'un script : compromettre un poste permet alors de rebondir sur tous les autres par pass-the-hash. Un ordinateur dont LAPS sauvegarde le mot de passe dans Entra ID seulement apparaît aussi : ce cas se vérifie dans Entra ID.
+
+Condition :
+
+```
+obj.enabled && !obj.domainController && obj.laps == "" &&
+obj.operatingSystem contains "Windows" &&
+obj.lastLogonDays >= 0 && obj.lastLogonDays <= 90
+```
+
+**Correction** (effort 3) : Déployer Windows LAPS (intégré à Windows depuis avril 2023) : étendre le schéma (Update-LapsADSchema), autoriser les ordinateurs à écrire leur mot de passe (Set-LapsADComputerSelfPermission sur leurs UO), puis activer la stratégie « Configurer la sauvegarde du mot de passe » vers Active Directory par GPO, avec le chiffrement du mot de passe. Restreindre la lecture des mots de passe aux seuls administrateurs du tier concerné.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-010 - Diagnostic en lecture seule du déploiement de LAPS.
+.DESCRIPTION
+    L'extension du schéma pour Windows LAPS est irréversible : le script ne
+    modifie rien. Il indique si le schéma est prêt, puis liste les
+    ordinateurs Windows actifs sans mot de passe LAPS, par UO, pour cibler
+    la GPO de déploiement. Aucun mot de passe n'est lu.
+#>
+[CmdletBinding()]
+param([ValidateRange(1, 3650)] [int] $ActiveDays = 90)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$schemaNC = (Get-ADRootDSE).schemaNamingContext
+foreach ($attr in 'msLAPS-PasswordExpirationTime', 'ms-Mcs-AdmPwdExpirationTime') {
+    $found = Get-ADObject -SearchBase $schemaNC -LDAPFilter "(lDAPDisplayName=$attr)" | Select-Object -First 1
+    Write-Host ("Schéma {0} : {1}" -f $attr, $(if ($found) { 'présent' } else { 'absent' }))
+}
+$since = (Get-Date).AddDays(-$ActiveDays)
+$props = 'OperatingSystem', 'LastLogonDate', 'msLAPS-PasswordExpirationTime', 'ms-Mcs-AdmPwdExpirationTime', 'PrimaryGroupID'
+$props = $props | Where-Object { $_ -notlike '*Expiration*' -or (Get-ADObject -SearchBase $schemaNC -LDAPFilter "(lDAPDisplayName=$_)") }
+Get-ADComputer -Filter { Enabled -eq $true -and OperatingSystem -like '*Windows*' } -Properties $props |
+    Where-Object { $_.PrimaryGroupID -notin 516, 521 -and $_.LastLogonDate -ge $since -and
+        -not ($_.PSObject.Properties['msLAPS-PasswordExpirationTime'] -and $_.'msLAPS-PasswordExpirationTime') -and
+        -not ($_.PSObject.Properties['ms-Mcs-AdmPwdExpirationTime'] -and $_.'ms-Mcs-AdmPwdExpirationTime') } |
+    Select-Object Name, OperatingSystem, LastLogonDate, @{ n = 'UO'; e = { $_.DistinguishedName -replace '^CN=[^,]+,', '' } } |
+    Sort-Object UO, Name | Format-Table -AutoSize
+```
+
+</details>
+
 ### RMP-PROTO-005
 
 **Niveau fonctionnel du domaine inférieur à Windows Server 2016**
@@ -3404,6 +3470,65 @@ $d = Get-ADDomain
 "Domaine : $($d.DNSRoot), niveau $($d.DomainMode) ; forêt : $((Get-ADForest).ForestMode)"
 Get-ADDomainController -Filter * | Sort-Object OperatingSystem |
     Format-Table HostName, OperatingSystem, OperatingSystemVersion, IsReadOnly -AutoSize
+```
+
+</details>
+
+### RMP-PROTO-011
+
+**Mot de passe LAPS expiré depuis plus de 30 jours sur un ordinateur actif**
+
+*LAPS password expired for more than 30 days on an active computer*
+
+| | |
+|---|---|
+| Sévérité | faible |
+| Niveau ANSSI | 3 |
+| Poids | 3 |
+| Statut | stable (révision 1) |
+| Collection | `computers` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1078.003 |
+
+Le mot de passe administrateur local géré par LAPS d'un ordinateur actif (connecté au domaine depuis moins de 30 jours) a expiré depuis plus de 30 jours sans être renouvelé. Le client LAPS ne fait plus son travail : GPO qui ne s'applique plus, client désinstallé, droits d'écriture retirés, ou ancien LAPS remplacé sans migration. Le mot de passe stocké ne change plus et a pu être lu par de nombreuses personnes depuis sa création.
+
+Condition :
+
+```
+obj.enabled && !obj.domainController && obj.laps != "" && obj.lapsExpiredDays > 30 &&
+obj.lastLogonDays >= 0 && obj.lastLogonDays <= 30
+```
+
+**Correction** (effort 2) : Vérifier sur l'ordinateur le journal Microsoft-Windows-LAPS/Operational (Windows LAPS) ou l'application de la GPO et du client AdmPwd (ancien LAPS), corriger la cause, puis forcer un renouvellement (Invoke-LapsPolicyProcessing ou Reset-LapsPassword sur le poste pour Windows LAPS). Si l'ancien LAPS a été abandonné, migrer vers Windows LAPS.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-011 - Diagnostic en lecture seule des mots de passe LAPS non renouvelés.
+.DESCRIPTION
+    Liste les ordinateurs actifs dont le mot de passe LAPS a expiré depuis
+    plus de -Days jours, avec la date d'expiration et la dernière
+    connexion. Le renouvellement se lance sur l'ordinateur lui-même
+    (Reset-LapsPassword) : le script ne modifie rien et ne lit aucun mot de
+    passe.
+#>
+[CmdletBinding()]
+param([ValidateRange(1, 3650)] [int] $Days = 30)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$limit = (Get-Date).AddDays(-$Days)
+$schemaNC = (Get-ADRootDSE).schemaNamingContext
+foreach ($attr in 'msLAPS-PasswordExpirationTime', 'ms-Mcs-AdmPwdExpirationTime') {
+    if (-not (Get-ADObject -SearchBase $schemaNC -LDAPFilter "(lDAPDisplayName=$attr)")) { continue }
+    Get-ADComputer -LDAPFilter "($attr=*)" -Properties $attr, LastLogonDate, Enabled |
+        Where-Object { $_.Enabled -and [DateTime]::FromFileTimeUtc([Int64]$_.$attr) -lt $limit -and $_.LastLogonDate -ge (Get-Date).AddDays(-30) } |
+        Select-Object Name, @{ n = 'LAPS'; e = { $attr } }, @{ n = 'Expiration'; e = { [DateTime]::FromFileTimeUtc([Int64]$_.$attr) } }, LastLogonDate |
+        Format-Table -AutoSize
+}
 ```
 
 </details>

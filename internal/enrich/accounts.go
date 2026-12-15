@@ -102,6 +102,11 @@ type Computer struct {
 	DNSHostName     string `json:"dnsHostName" expr:"dnsHostName"`
 	OperatingSystem string `json:"operatingSystem" expr:"operatingSystem"`
 	LAPS            string `json:"laps" expr:"laps"` // "", "legacy", "windows"
+	// LAPSExpiredDays : jours écoulés depuis l'expiration du mot de passe LAPS
+	// (0 s'il n'est pas expiré, -1 sans LAPS). Un mot de passe expiré depuis
+	// longtemps sur un ordinateur actif signale un client LAPS qui ne le
+	// renouvelle plus.
+	LAPSExpiredDays int `json:"lapsExpiredDays" expr:"lapsExpiredDays"`
 }
 
 // Group est un groupe enrichi.
@@ -201,6 +206,7 @@ func enrichAccounts(snap *model.Snapshot, d *Directory, now time.Time) ([]User, 
 		computers = append(computers, Computer{
 			Account:     d.account(AccountComputer, c.Principal, c.Account, dcs, now),
 			DNSHostName: c.DNSHostName, OperatingSystem: c.OperatingSystem, LAPS: c.LAPSKind,
+			LAPSExpiredDays: lapsExpiredDays(c.LAPSExpiration, now),
 		})
 	}
 	groups := make([]Group, 0, len(snap.Groups))
@@ -365,4 +371,16 @@ func (d *Directory) dangerousSIDHistory(sids []winsec.SID) []string {
 		}
 	}
 	return out
+}
+
+// lapsExpiredDays renvoie le nombre de jours écoulés depuis l'expiration du
+// mot de passe LAPS : -1 sans LAPS, 0 s'il n'est pas encore expiré.
+func lapsExpiredDays(exp *time.Time, now time.Time) int {
+	if exp == nil {
+		return -1
+	}
+	if !now.After(*exp) {
+		return 0
+	}
+	return int(now.Sub(*exp).Hours() / 24)
 }

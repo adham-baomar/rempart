@@ -1,0 +1,86 @@
+# rules/ad/protocols/RMP-PROTO-010.yaml
+id: RMP-PROTO-010
+schema_version: 1
+revision: 1
+status: stable
+title: Ordinateurs Windows actifs sans LAPS
+description: >
+  Un ordinateur Windows actif (connecté au domaine depuis moins de 90 jours),
+  autre qu'un contrôleur de domaine, n'a aucun mot de passe administrateur
+  local géré par LAPS dans l'annuaire : ni Windows LAPS
+  (msLAPS-PasswordExpirationTime), ni l'ancien LAPS
+  (ms-Mcs-AdmPwdExpirationTime). Son compte administrateur local a
+  probablement le même mot de passe que sur d'autres postes, issu du master ou
+  d'un script : compromettre un poste permet alors de rebondir sur tous les
+  autres par pass-the-hash. Un ordinateur dont LAPS sauvegarde le mot de passe
+  dans Entra ID seulement apparaît aussi : ce cas se vérifie dans Entra ID.
+i18n:
+  en:
+    title: Active Windows computers without LAPS
+category: protocols_gpo
+severity: medium
+anssi_level: 2
+weight: 5
+saturation: 10
+tiering: any
+tags: [laps, local-admin, lateral-movement]
+references:
+  mitre:
+    - T1078.003
+    - T1550.002
+target:
+  collection: computers
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.enabled && !obj.domainController && obj.laps == "" &&
+    obj.operatingSystem contains "Windows" &&
+    obj.lastLogonDays >= 0 && obj.lastLogonDays <= 90
+evidence:
+  fields:
+    - sAMAccountName
+    - dnsHostName
+    - operatingSystem
+    - lastLogonDays
+  message: >-
+    {{ .sAMAccountName }} ({{ .operatingSystem }}, dernière connexion il y a {{ .lastLogonDays }} jour(s)) : aucun mot de passe LAPS dans l'annuaire.
+remediation:
+  summary: >
+    Déployer Windows LAPS (intégré à Windows depuis avril 2023) : étendre le
+    schéma (Update-LapsADSchema), autoriser les ordinateurs à écrire leur mot
+    de passe (Set-LapsADComputerSelfPermission sur leurs UO), puis activer la
+    stratégie « Configurer la sauvegarde du mot de passe » vers Active
+    Directory par GPO, avec le chiffrement du mot de passe. Restreindre la
+    lecture des mots de passe aux seuls administrateurs du tier concerné.
+  effort: 3
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PROTO-010 - Diagnostic en lecture seule du déploiement de LAPS.
+    .DESCRIPTION
+        L'extension du schéma pour Windows LAPS est irréversible : le script ne
+        modifie rien. Il indique si le schéma est prêt, puis liste les
+        ordinateurs Windows actifs sans mot de passe LAPS, par UO, pour cibler
+        la GPO de déploiement. Aucun mot de passe n'est lu.
+    #>
+    [CmdletBinding()]
+    param([ValidateRange(1, 3650)] [int] $ActiveDays = 90)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $schemaNC = (Get-ADRootDSE).schemaNamingContext
+    foreach ($attr in 'msLAPS-PasswordExpirationTime', 'ms-Mcs-AdmPwdExpirationTime') {
+        $found = Get-ADObject -SearchBase $schemaNC -LDAPFilter "(lDAPDisplayName=$attr)" | Select-Object -First 1
+        Write-Host ("Schéma {0} : {1}" -f $attr, $(if ($found) { 'présent' } else { 'absent' }))
+    }
+    $since = (Get-Date).AddDays(-$ActiveDays)
+    $props = 'OperatingSystem', 'LastLogonDate', 'msLAPS-PasswordExpirationTime', 'ms-Mcs-AdmPwdExpirationTime', 'PrimaryGroupID'
+    $props = $props | Where-Object { $_ -notlike '*Expiration*' -or (Get-ADObject -SearchBase $schemaNC -LDAPFilter "(lDAPDisplayName=$_)") }
+    Get-ADComputer -Filter { Enabled -eq $true -and OperatingSystem -like '*Windows*' } -Properties $props |
+        Where-Object { $_.PrimaryGroupID -notin 516, 521 -and $_.LastLogonDate -ge $since -and
+            -not ($_.PSObject.Properties['msLAPS-PasswordExpirationTime'] -and $_.'msLAPS-PasswordExpirationTime') -and
+            -not ($_.PSObject.Properties['ms-Mcs-AdmPwdExpirationTime'] -and $_.'ms-Mcs-AdmPwdExpirationTime') } |
+        Select-Object Name, OperatingSystem, LastLogonDate, @{ n = 'UO'; e = { $_.DistinguishedName -replace '^CN=[^,]+,', '' } } |
+        Sort-Object UO, Name | Format-Table -AutoSize

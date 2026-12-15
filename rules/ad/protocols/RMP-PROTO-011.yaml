@@ -1,0 +1,77 @@
+# rules/ad/protocols/RMP-PROTO-011.yaml
+id: RMP-PROTO-011
+schema_version: 1
+revision: 1
+status: stable
+title: Mot de passe LAPS expiré depuis plus de 30 jours sur un ordinateur actif
+description: >
+  Le mot de passe administrateur local géré par LAPS d'un ordinateur actif
+  (connecté au domaine depuis moins de 30 jours) a expiré depuis plus de 30
+  jours sans être renouvelé. Le client LAPS ne fait plus son travail : GPO
+  qui ne s'applique plus, client désinstallé, droits d'écriture retirés, ou
+  ancien LAPS remplacé sans migration. Le mot de passe stocké ne change plus
+  et a pu être lu par de nombreuses personnes depuis sa création.
+i18n:
+  en:
+    title: LAPS password expired for more than 30 days on an active computer
+category: protocols_gpo
+severity: low
+anssi_level: 3
+weight: 3
+saturation: 10
+tiering: any
+tags: [laps, local-admin]
+references:
+  mitre:
+    - T1078.003
+target:
+  collection: computers
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.enabled && !obj.domainController && obj.laps != "" && obj.lapsExpiredDays > 30 &&
+    obj.lastLogonDays >= 0 && obj.lastLogonDays <= 30
+evidence:
+  fields:
+    - sAMAccountName
+    - laps
+    - lapsExpiredDays
+    - lastLogonDays
+  message: >-
+    {{ .sAMAccountName }} : mot de passe LAPS ({{ if eq .laps "windows" }}Windows LAPS{{ else }}ancien LAPS{{ end }}) expiré depuis {{ .lapsExpiredDays }} jours,
+    dernière connexion il y a {{ .lastLogonDays }} jour(s).
+remediation:
+  summary: >
+    Vérifier sur l'ordinateur le journal Microsoft-Windows-LAPS/Operational
+    (Windows LAPS) ou l'application de la GPO et du client AdmPwd (ancien LAPS),
+    corriger la cause, puis forcer un renouvellement (Invoke-LapsPolicyProcessing
+    ou Reset-LapsPassword sur le poste pour Windows LAPS). Si l'ancien LAPS a
+    été abandonné, migrer vers Windows LAPS.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PROTO-011 - Diagnostic en lecture seule des mots de passe LAPS non renouvelés.
+    .DESCRIPTION
+        Liste les ordinateurs actifs dont le mot de passe LAPS a expiré depuis
+        plus de -Days jours, avec la date d'expiration et la dernière
+        connexion. Le renouvellement se lance sur l'ordinateur lui-même
+        (Reset-LapsPassword) : le script ne modifie rien et ne lit aucun mot de
+        passe.
+    #>
+    [CmdletBinding()]
+    param([ValidateRange(1, 3650)] [int] $Days = 30)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $limit = (Get-Date).AddDays(-$Days)
+    $schemaNC = (Get-ADRootDSE).schemaNamingContext
+    foreach ($attr in 'msLAPS-PasswordExpirationTime', 'ms-Mcs-AdmPwdExpirationTime') {
+        if (-not (Get-ADObject -SearchBase $schemaNC -LDAPFilter "(lDAPDisplayName=$attr)")) { continue }
+        Get-ADComputer -LDAPFilter "($attr=*)" -Properties $attr, LastLogonDate, Enabled |
+            Where-Object { $_.Enabled -and [DateTime]::FromFileTimeUtc([Int64]$_.$attr) -lt $limit -and $_.LastLogonDate -ge (Get-Date).AddDays(-30) } |
+            Select-Object Name, @{ n = 'LAPS'; e = { $attr } }, @{ n = 'Expiration'; e = { [DateTime]::FromFileTimeUtc([Int64]$_.$attr) } }, LastLogonDate |
+            Format-Table -AutoSize
+    }
