@@ -1,0 +1,82 @@
+# rules/ad/trusts/RMP-ACL-007.yaml
+id: RMP-ACL-007
+schema_version: 1
+revision: 1
+status: stable
+title: Approbation externe sortante sans filtrage des SID
+description: >
+  Le domaine audité approuve un domaine externe (hors de sa forêt) sans filtrage
+  des SID (attribut QUARANTINED_DOMAIN absent). Un administrateur du domaine
+  partenaire, ou un attaquant qui le contrôle, peut alors placer dans
+  l'historique de SID d'un de ses comptes le SID d'un groupe privilégié du
+  domaine audité (Admins du domaine, par exemple) et en obtenir les droits.
+  Compromettre le partenaire revient à compromettre le domaine audité.
+i18n:
+  en:
+    title: Outbound external trust without SID filtering
+category: acl_delegation
+severity: critical
+anssi_level: 1
+weight: 9
+saturation: 1
+tiering: any
+tags: [trust, sid-filtering, sid-history]
+references:
+  anssi:
+    - id: vuln1_trusts_domain_notfiltered
+      relation: exact
+  mitre:
+    - T1134.005
+target:
+  collection: trusts
+  requires: [ldap, ldap_trusts]
+condition:
+  engine: expr
+  where: |
+    obj.outbound && obj.external && !obj.sidFiltering
+evidence:
+  fields:
+    - partner
+    - flatName
+    - direction
+    - kind
+  message: >-
+    Approbation {{ .kind }} {{ .direction }} avec {{ .partner }} : filtrage des SID désactivé.
+remediation:
+  summary: >
+    Activer le filtrage des SID (quarantaine) sur l'approbation, depuis le
+    domaine audité. Avant, vérifier qu'aucune migration en cours n'a besoin de
+    l'historique de SID des comptes du partenaire : ces comptes perdront les
+    droits accordés par leur ancien SID.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-007 - Active le filtrage des SID (quarantaine) d'une approbation externe.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. L'état de l'approbation est
+        sauvegardé (Export-Clixml) avant toute modification. À lancer depuis le
+        domaine audité (domaine approbateur), avec un compte Admins du domaine.
+    .EXAMPLE
+        .\RMP-ACL-007.ps1 -Partner partenaire.example -Apply
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)] [string] $Partner,
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $domain = (Get-ADDomain).DNSRoot
+    $trust = Get-ADTrust -Identity $Partner -Properties *
+    $backup = Join-Path $BackupDirectory "RMP-ACL-007_$($Partner)_$(Get-Date -Format 'yyyyMMdd-HHmmss').xml"
+    $trust | Export-Clixml -Path $backup
+    Write-Host "État de l'approbation sauvegardé dans $backup"
+    Write-Host ("Filtrage des SID actuel : {0}" -f $trust.SIDFilteringQuarantined)
+    $cmd = "netdom trust $domain /domain:$Partner /quarantine:Yes"
+    if (-not $Apply) { Write-Warning "Mode simulation, commande qui serait lancée : $cmd"; return }
+    & netdom.exe trust $domain "/domain:$Partner" /quarantine:Yes
+    if ($LASTEXITCODE -ne 0) { throw "netdom a échoué (code $LASTEXITCODE)" }

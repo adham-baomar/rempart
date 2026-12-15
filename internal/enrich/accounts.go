@@ -50,6 +50,10 @@ type Account struct {
 	HasRBCD         bool     `json:"hasRbcd" expr:"hasRbcd"`                 // msDS-AllowedToActOnBehalfOfOtherIdentity
 	KeyCredentials  int      `json:"keyCredentials" expr:"keyCredentials"`   // msDS-KeyCredentialLink
 	SIDHistoryCount int      `json:"sidHistoryCount" expr:"sidHistoryCount"` // sIDHistory
+	// SIDHistory : SID de sIDHistory ; DangerousSIDHistory : ceux qui donnent
+	// des droits inattendus (voir dangerousSIDHistory).
+	SIDHistory          []string `json:"sidHistory" expr:"sidHistory"`
+	DangerousSIDHistory []string `json:"dangerousSidHistory" expr:"dangerousSidHistory"`
 
 	PrimaryGroupID uint32 `json:"primaryGroupId" expr:"primaryGroupId"`
 	CreatedDays    int    `json:"createdDays" expr:"createdDays"` // -1 si whenCreated inconnu
@@ -122,6 +126,7 @@ func (d *Directory) account(kind string, p model.Principal, a model.Account, dcs
 		RC4Allowed: model.RC4Allowed(a.SupportedEncryptionTypes), DESAllowed: model.DESAllowed(a.SupportedEncryptionTypes),
 		DelegatesTo: nonNil(a.AllowedToDelegateTo), HasRBCD: len(a.AllowedToActOnBehalf) > 0,
 		KeyCredentials: a.KeyCredentialLinks, SIDHistoryCount: len(p.SIDHistory),
+		SIDHistory: sidStrings(p.SIDHistory), DangerousSIDHistory: d.dangerousSIDHistory(p.SIDHistory),
 		PrivilegedVia: []string{}, MemberOf: []string{}, RBCDPrincipals: []string{},
 
 		PrimaryGroupID: a.PrimaryGroupID, CreatedDays: -1,
@@ -316,4 +321,39 @@ func (n dcNames) match(spn string) bool {
 		host = host[:i]
 	}
 	return n[host]
+}
+
+func sidStrings(sids []winsec.SID) []string {
+	out := make([]string, 0, len(sids))
+	for _, s := range sids {
+		out = append(out, s.String())
+	}
+	return out
+}
+
+// dangerousSIDHistory renvoie, avec leur nom quand il est connu, les SID
+// d'historique qui donnent des droits inattendus :
+//   - un SID du domaine audité lui-même : un historique de SID n'a de sens
+//     qu'après une migration depuis un autre domaine ; un SID local est une
+//     porte dérobée classique (injection de SID d'un compte privilégié) ;
+//   - un SID bien connu d'un domaine quelconque (RID inférieur à 1000 :
+//     Administrator, Domain Admins, Enterprise Admins…) ;
+//   - un SID de groupe intégré (S-1-5-32-…, Administrators, Account Operators…).
+func (d *Directory) dangerousSIDHistory(sids []winsec.SID) []string {
+	out := []string{}
+	for _, s := range sids {
+		str := s.String()
+		dom, isDomain := s.Domain()
+		switch {
+		case isDomain && !d.domain.IsZero() && dom.Equal(d.domain),
+			isDomain && s.RID() < 1000,
+			strings.HasPrefix(str, "S-1-5-32-"):
+			name := d.Lookup(s).Name
+			if name != str {
+				name = name + " (" + str + ")"
+			}
+			out = append(out, name)
+		}
+	}
+	return out
 }

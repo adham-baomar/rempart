@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-38 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+45 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -13,6 +13,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | `ldap_schema` | schéma et droits étendus | toujours |
 | `ldap_adcs` | modèles, autorités, NTAuth | toujours |
 | `ldap_containers` | UO, conteneurs, GPO, AdminSDHolder | toujours |
+| `ldap_trusts` | relations d'approbation | toujours |
 | `smb_sysvol` | ACL des dossiers de GPO dans SYSVOL | Windows, `--auth sspi` |
 | `rpc_registry` | registre des autorités de certification | Windows, `--auth sspi` |
 
@@ -26,8 +27,10 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PRIV-003](#rmp-priv-003) | élevée | Mot de passe du compte krbtgt non renouvelé depuis plus d'un an |
 | [RMP-PRIV-005](#rmp-priv-005) | élevée | Utilisateurs dont le groupe principal n'est pas celui par défaut |
 | [RMP-PRIV-006](#rmp-priv-006) | élevée | Le groupe DnsAdmins contient des membres |
+| [RMP-PRIV-008](#rmp-priv-008) | élevée | Historique de SID dangereux sur un compte |
 | [RMP-PRIV-004](#rmp-priv-004) | moyenne | Comptes privilégiés actifs mais inutilisés depuis plus de 90 jours |
 | [RMP-PRIV-007](#rmp-priv-007) | faible | Comptes marqués adminCount sans appartenance privilégiée |
+| [RMP-PRIV-009](#rmp-priv-009) | faible | Comptes actifs avec un historique de SID |
 | **Kerberos** | | |
 | [RMP-KRB-001](#rmp-krb-001) | critique | Comptes privilégiés exposés au Kerberoasting (SPN) |
 | [RMP-KRB-002](#rmp-krb-002) | critique | Comptes privilégiés sans pré-authentification Kerberos (AS-REP roasting) |
@@ -35,7 +38,10 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-KRB-006](#rmp-krb-006) | critique | Délégation contrainte vers un service d'un contrôleur de domaine |
 | [RMP-KRB-003](#rmp-krb-003) | élevée | Comptes sans pré-authentification Kerberos (AS-REP roasting) |
 | [RMP-KRB-005](#rmp-krb-005) | élevée | Comptes autorisant le chiffrement DES pour Kerberos |
+| [RMP-KRB-009](#rmp-krb-009) | élevée | Approbation dont le mot de passe n'est plus renouvelé depuis plus d'un an |
 | [RMP-KRB-007](#rmp-krb-007) | moyenne | Comptes de service (SPN) acceptant RC4 |
+| [RMP-KRB-008](#rmp-krb-008) | moyenne | Approbation de forêt entrante autorisant la délégation de TGT |
+| [RMP-KRB-010](#rmp-krb-010) | moyenne | Approbation limitée au chiffrement RC4 |
 | **PKI / AD CS** | | |
 | [RMP-PKI-001](#rmp-pki-001) | critique | ESC1 : modèle de certificat permettant l'usurpation d'identité par sujet fourni |
 | [RMP-PKI-002](#rmp-pki-002) | critique | ESC2 : modèle de certificat « tout usage » ouvert à l'inscription |
@@ -54,6 +60,8 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-ACL-003](#rmp-acl-003) | critique | Principaux non privilégiés contrôlant directement un objet Tier 0 |
 | [RMP-ACL-004](#rmp-acl-004) | critique | Droits de réplication (DCSync) accordés à un principal non privilégié |
 | [RMP-ACL-006](#rmp-acl-006) | critique | Chemin vers le Tier 0 ouvert à tous les utilisateurs |
+| [RMP-ACL-007](#rmp-acl-007) | critique | Approbation externe sortante sans filtrage des SID |
+| [RMP-ACL-008](#rmp-acl-008) | critique | Approbation de forêt sortante acceptant l'historique des SID |
 | [RMP-ACL-005](#rmp-acl-005) | élevée | Chemins de contrôle indirects vers le Tier 0 |
 | [RMP-ACL-002](#rmp-acl-002) | moyenne | Identifiants de clé (msDS-KeyCredentialLink) sur des comptes privilégiés |
 | **Protocoles et GPO** | | |
@@ -378,6 +386,68 @@ if ($PSCmdlet.ShouldProcess('DnsAdmins', "Retirer $($members.Count) membre(s)"))
 
 </details>
 
+### RMP-PRIV-008
+
+**Historique de SID dangereux sur un compte**
+
+*Dangerous SID history on an account*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 7 |
+| Statut | stable (révision 1) |
+| Collection | `accounts` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln2_sidhistory_dangerous` (exact) ; MITRE ATT&CK T1134.005 |
+
+Un compte porte dans son attribut sIDHistory un SID qui lui donne des droits inattendus : un SID du domaine audité lui-même (l'historique de SID ne sert qu'aux migrations entre domaines), un SID bien connu d'un domaine (RID inférieur à 1000 : Administrator, Admins du domaine, Admins de l'entreprise) ou un SID de groupe intégré (S-1-5-32-…). C'est une technique de persistance connue : le compte obtient les droits du SID injecté sans apparaître dans le groupe correspondant.
+
+Condition :
+
+```
+len(obj.dangerousSidHistory) > 0
+```
+
+**Correction** (effort 2) : Vérifier l'origine de l'historique (migration documentée ou compromission) puis retirer les SID en cause de l'attribut sIDHistory. Traiter le compte comme compromis tant que l'origine n'est pas établie.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-008 - Diagnostic en lecture seule de l'historique de SID d'un compte.
+.DESCRIPTION
+    Un SID retiré de sIDHistory ne peut pas y être remis sans nouvelle
+    migration : le script n'enlève rien. Il sauvegarde l'historique et
+    affiche la commande de retrait, à lancer après validation.
+.EXAMPLE
+    .\RMP-PRIV-008.ps1 -Identity jdupont
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)] [string] $Identity,
+    [string] $BackupDirectory = $env:TEMP
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$obj = Get-ADObject -Filter "sAMAccountName -eq '$Identity'" -Properties sIDHistory
+if (-not $obj) { throw "Compte $Identity introuvable" }
+$backup = Join-Path $BackupDirectory "RMP-PRIV-008_$($Identity)_$(Get-Date -Format 'yyyyMMdd-HHmmss').txt"
+$obj.sIDHistory | ForEach-Object { $_.Value } | Set-Content -Path $backup -Encoding UTF8
+Write-Host "Historique de SID sauvegardé dans $backup :"
+foreach ($sid in $obj.sIDHistory) {
+    $name = try { $sid.Translate([System.Security.Principal.NTAccount]).Value } catch { '(inconnu)' }
+    Write-Host "  $($sid.Value) $name"
+    Write-Host "    Retrait : Set-ADObject -Identity '$($obj.DistinguishedName)' -Remove @{ sIDHistory = '$($sid.Value)' }"
+}
+```
+
+</details>
+
 ### RMP-PRIV-004
 
 **Comptes privilégiés actifs mais inutilisés depuis plus de 90 jours**
@@ -506,6 +576,57 @@ foreach ($sam in $SamAccountName) {
         Set-Acl -Path $path -AclObject $acl
     }
 }
+```
+
+</details>
+
+### RMP-PRIV-009
+
+**Comptes actifs avec un historique de SID**
+
+*Enabled accounts with SID history*
+
+| | |
+|---|---|
+| Sévérité | faible |
+| Niveau ANSSI | 3 |
+| Poids | 2 |
+| Statut | stable (révision 1) |
+| Collection | `accounts` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln3_sidhistory_present` (exact) ; MITRE ATT&CK T1134.005 |
+
+Un compte actif conserve un historique de SID (sIDHistory) issu d'une migration. Tant que l'historique existe, le compte garde les droits de son ancien SID dans les domaines qui l'acceptent, et chaque SID est une possibilité d'abus si le filtrage des SID est relâché. Une fois les ACL reprises dans le domaine cible, l'historique doit être nettoyé. Les SID dangereux sont traités par RMP-PRIV-008.
+
+Condition :
+
+```
+obj.enabled && obj.sidHistoryCount > 0 && len(obj.dangerousSidHistory) == 0
+```
+
+**Correction** (effort 3) : Une fois la migration terminée et les ACL reprises avec les SID du domaine cible, retirer l'historique de SID des comptes migrés.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-009 - Inventaire en lecture seule des comptes ayant un historique de SID.
+.DESCRIPTION
+    Le retrait d'un SID de sIDHistory ne peut pas être annulé : le script
+    exporte l'inventaire (CSV) pour préparer le nettoyage et ne modifie rien.
+#>
+[CmdletBinding()]
+param([string] $BackupDirectory = $env:TEMP)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$out = Join-Path $BackupDirectory "RMP-PRIV-009_$(Get-Date -Format 'yyyyMMdd-HHmmss').csv"
+Get-ADObject -LDAPFilter '(sIDHistory=*)' -Properties sAMAccountName, sIDHistory |
+    Select-Object sAMAccountName, DistinguishedName, @{ n = 'SIDHistory'; e = { ($_.sIDHistory | ForEach-Object Value) -join ';' } } |
+    Export-Csv -Path $out -NoTypeInformation -Encoding UTF8
+Write-Host "Inventaire écrit dans $out"
 ```
 
 </details>
@@ -902,6 +1023,60 @@ foreach ($sam in $SamAccountName) {
 
 </details>
 
+### RMP-KRB-009
+
+**Approbation dont le mot de passe n'est plus renouvelé depuis plus d'un an**
+
+*Trust whose password has not been renewed for over a year*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 5 |
+| Statut | stable (révision 1) |
+| Collection | `trusts` |
+| Sources requises | `ldap`, `ldap_trusts` |
+| Références | ANSSI `vuln2_trusts_accounts` (related) ; MITRE ATT&CK T1482 |
+
+Le mot de passe d'une approbation est renouvelé automatiquement tous les 30 jours, ce qui modifie l'objet trustedDomain. Un objet inchangé depuis plus d'un an signale une approbation dont le mot de passe n'est plus renouvelé : le partenaire n'existe plus ou n'est plus joignable. La clé d'approbation reste alors valable indéfiniment, et une approbation inutile élargit la surface d'attaque.
+
+Condition :
+
+```
+!obj.mit && obj.direction != "désactivée" && obj.changedDays > 365
+```
+
+**Correction** (effort 2) : Vérifier l'approbation (netdom trust /verify). Si le partenaire n'existe plus, supprimer l'approbation des deux côtés ; sinon rétablir la communication entre les contrôleurs de domaine pour que le mot de passe soit de nouveau renouvelé.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-KRB-009 - Diagnostic en lecture seule des approbations inactives.
+.DESCRIPTION
+    La suppression d'une approbation ne peut pas être annulée : le script ne
+    fait que vérifier les approbations et afficher la commande de
+    suppression, à lancer après validation.
+#>
+[CmdletBinding()]
+param([int] $Days = 365)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$domain = (Get-ADDomain).DNSRoot
+$limit = (Get-Date).AddDays(-$Days)
+Get-ADTrust -Filter * -Properties whenChanged | Where-Object { $_.whenChanged -lt $limit } | ForEach-Object {
+    Write-Host ("{0} : inchangée depuis le {1:yyyy-MM-dd}" -f $_.Target, $_.whenChanged)
+    & netdom.exe trust $domain "/domain:$($_.Target)" /verify
+    Write-Host "  Si le partenaire n'existe plus : netdom trust $domain /domain:$($_.Target) /remove"
+}
+```
+
+</details>
+
 ### RMP-KRB-007
 
 **Comptes de service (SPN) acceptant RC4**
@@ -960,6 +1135,128 @@ foreach ($sam in $SamAccountName) {
     if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'msDS-SupportedEncryptionTypes = 24 (AES)')) {
         Set-ADUser -Identity $u -Server $Server -Replace @{ 'msDS-SupportedEncryptionTypes' = 24 }
     }
+}
+```
+
+</details>
+
+### RMP-KRB-008
+
+**Approbation de forêt entrante autorisant la délégation de TGT**
+
+*Inbound forest trust allowing TGT delegation*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `trusts` |
+| Sources requises | `ldap`, `ldap_trusts` |
+| Références | ANSSI `vuln3_trusts_tgt_deleg` (exact) ; MITRE ATT&CK T1558 |
+
+Une forêt partenaire approuve le domaine audité et la délégation de TGT est autorisée sur l'approbation (CROSS_ORGANIZATION_ENABLE_TGT_DELEGATION). Un serveur en délégation non contrainte d'une forêt reçoit alors le TGT des comptes de l'autre forêt qui s'y connectent : compromettre ce serveur donne l'identité de ces comptes, administrateurs compris. Microsoft bloque cette délégation par défaut depuis les mises à jour de juillet 2019.
+
+Condition :
+
+```
+obj.inbound && obj.forest && obj.tgtDelegation
+```
+
+**Correction** (effort 2) : Désactiver la délégation de TGT sur l'approbation (netdom trust /EnableTGTDelegation:No), sauf besoin documenté d'une application en délégation non contrainte entre forêts. Préférer la délégation contrainte basée sur les ressources.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-KRB-008 - Diagnostic en lecture seule de la délégation de TGT sur les approbations de forêt.
+.DESCRIPTION
+    Le réglage se fait avec netdom depuis la forêt qui approuve (domaine
+    approbateur). Le script liste les approbations concernées et affiche la
+    commande à lancer ; il ne modifie rien.
+#>
+[CmdletBinding()]
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$forest = (Get-ADForest).RootDomain
+Get-ADTrust -Filter 'ForestTransitive -eq $true' -Properties trustAttributes | ForEach-Object {
+    $tgt = ($_.trustAttributes -band 0x800) -ne 0
+    Write-Host ("{0} : sens {1}, délégation de TGT {2}" -f $_.Target, $_.Direction, $(if ($tgt) { 'autorisée' } else { 'bloquée' }))
+    if ($tgt) {
+        Write-Host "  À lancer dans la forêt approbatrice : netdom trust <forêt approbatrice> /domain:<forêt approuvée> /EnableTGTDelegation:No"
+        Write-Host "  Ici, la forêt approuvée est $forest et la forêt approbatrice est $($_.Target)."
+    }
+}
+```
+
+</details>
+
+### RMP-KRB-010
+
+**Approbation limitée au chiffrement RC4**
+
+*Trust limited to RC4 encryption*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 3 |
+| Statut | stable (révision 1) |
+| Collection | `trusts` |
+| Sources requises | `ldap`, `ldap_trusts` |
+| Références | MITRE ATT&CK T1558 |
+
+L'approbation impose RC4 (USES_RC4_ENCRYPTION) ou déclare des types de chiffrement sans AES. Les tickets inter-domaines sont alors chiffrés avec une clé RC4, dérivée sans sel du mot de passe d'approbation, plus exposée aux attaques hors ligne. Une approbation dont l'attribut msDS-SupportedEncryptionTypes est absent n'est pas signalée : elle suit les types par défaut des contrôleurs de domaine.
+
+Condition :
+
+```
+!obj.mit && obj.rc4Only
+```
+
+**Correction** (effort 2) : Déclarer AES sur l'approbation, des deux côtés (case « L'autre domaine prend en charge le chiffrement AES Kerberos » ou msDS-SupportedEncryptionTypes = 24), après avoir vérifié que les contrôleurs des deux domaines gèrent AES.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-KRB-010 - Déclare AES (msDS-SupportedEncryptionTypes = 24) sur un objet d'approbation.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. La valeur actuelle est
+    sauvegardée avant toute modification. Le même réglage doit être fait
+    dans le domaine partenaire.
+.EXAMPLE
+    .\RMP-KRB-010.ps1 -Partner partenaire.example -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $Partner,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$trust = Get-ADTrust -Identity $Partner -Server $Server -Properties 'msDS-SupportedEncryptionTypes', trustAttributes
+$backup = Join-Path $BackupDirectory "RMP-KRB-010_$($Partner)_$(Get-Date -Format 'yyyyMMdd-HHmmss').txt"
+"msDS-SupportedEncryptionTypes=$($trust.'msDS-SupportedEncryptionTypes') trustAttributes=$($trust.trustAttributes)" |
+    Set-Content -Path $backup -Encoding UTF8 -WhatIf:$false
+Write-Host "Valeurs sauvegardées dans $backup"
+if ($PSCmdlet.ShouldProcess($trust.DistinguishedName, 'msDS-SupportedEncryptionTypes = 24 (AES128 + AES256)')) {
+    Set-ADObject -Identity $trust.DistinguishedName -Server $Server -Replace @{ 'msDS-SupportedEncryptionTypes' = 24 }
+}
+if (($trust.trustAttributes -band 0x80) -ne 0) {
+    Write-Warning 'USES_RC4_ENCRYPTION (0x80) est présent : le retirer avec ksetup /delenctypeattr ou l''interface des approbations.'
 }
 ```
 
@@ -2250,6 +2547,132 @@ if ($ResetOwner -and $owner -eq $sid) {
     $changed = $true
 }
 if ($changed -and $PSCmdlet.ShouldProcess($TargetDN, "Retirer les droits de $Trustee")) { Set-Acl -Path $path -AclObject $acl }
+```
+
+</details>
+
+### RMP-ACL-007
+
+**Approbation externe sortante sans filtrage des SID**
+
+*Outbound external trust without SID filtering*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 9 |
+| Statut | stable (révision 1) |
+| Collection | `trusts` |
+| Sources requises | `ldap`, `ldap_trusts` |
+| Références | ANSSI `vuln1_trusts_domain_notfiltered` (exact) ; MITRE ATT&CK T1134.005 |
+
+Le domaine audité approuve un domaine externe (hors de sa forêt) sans filtrage des SID (attribut QUARANTINED_DOMAIN absent). Un administrateur du domaine partenaire, ou un attaquant qui le contrôle, peut alors placer dans l'historique de SID d'un de ses comptes le SID d'un groupe privilégié du domaine audité (Admins du domaine, par exemple) et en obtenir les droits. Compromettre le partenaire revient à compromettre le domaine audité.
+
+Condition :
+
+```
+obj.outbound && obj.external && !obj.sidFiltering
+```
+
+**Correction** (effort 2) : Activer le filtrage des SID (quarantaine) sur l'approbation, depuis le domaine audité. Avant, vérifier qu'aucune migration en cours n'a besoin de l'historique de SID des comptes du partenaire : ces comptes perdront les droits accordés par leur ancien SID.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-ACL-007 - Active le filtrage des SID (quarantaine) d'une approbation externe.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. L'état de l'approbation est
+    sauvegardé (Export-Clixml) avant toute modification. À lancer depuis le
+    domaine audité (domaine approbateur), avec un compte Admins du domaine.
+.EXAMPLE
+    .\RMP-ACL-007.ps1 -Partner partenaire.example -Apply
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)] [string] $Partner,
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$domain = (Get-ADDomain).DNSRoot
+$trust = Get-ADTrust -Identity $Partner -Properties *
+$backup = Join-Path $BackupDirectory "RMP-ACL-007_$($Partner)_$(Get-Date -Format 'yyyyMMdd-HHmmss').xml"
+$trust | Export-Clixml -Path $backup
+Write-Host "État de l'approbation sauvegardé dans $backup"
+Write-Host ("Filtrage des SID actuel : {0}" -f $trust.SIDFilteringQuarantined)
+$cmd = "netdom trust $domain /domain:$Partner /quarantine:Yes"
+if (-not $Apply) { Write-Warning "Mode simulation, commande qui serait lancée : $cmd"; return }
+& netdom.exe trust $domain "/domain:$Partner" /quarantine:Yes
+if ($LASTEXITCODE -ne 0) { throw "netdom a échoué (code $LASTEXITCODE)" }
+```
+
+</details>
+
+### RMP-ACL-008
+
+**Approbation de forêt sortante acceptant l'historique des SID**
+
+*Outbound forest trust accepting SID history*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 8 |
+| Statut | stable (révision 1) |
+| Collection | `trusts` |
+| Sources requises | `ldap`, `ldap_trusts` |
+| Références | ANSSI `vuln1_trusts_forest_sidhistory` (exact) ; MITRE ATT&CK T1134.005 |
+
+Le domaine audité approuve une autre forêt en acceptant l'historique des SID (attribut TREAT_AS_EXTERNAL, « netdom /EnableSIDHistory:Yes »). Le filtrage est alors celui d'une approbation externe : les SID du domaine audité dont le RID est supérieur ou égal à 1000 traversent l'approbation. Un attaquant qui contrôle la forêt partenaire peut se faire passer pour membre de tout groupe créé dans le domaine audité, y compris des groupes d'administration délégués, et rebondir vers le Tier 0.
+
+Condition :
+
+```
+obj.outbound && obj.forest && obj.sidHistoryEnabled
+```
+
+**Correction** (effort 2) : Désactiver l'historique des SID sur l'approbation de forêt une fois les migrations de comptes terminées.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-ACL-008 - Désactive l'historique des SID d'une approbation de forêt.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. L'état de l'approbation est
+    sauvegardé (Export-Clixml) avant toute modification. À lancer depuis la
+    racine de la forêt auditée, avec un compte Admins de l'entreprise.
+.EXAMPLE
+    .\RMP-ACL-008.ps1 -Partner foret-partenaire.example -Apply
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)] [string] $Partner,
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$forest = (Get-ADForest).RootDomain
+$trust = Get-ADTrust -Identity $Partner -Properties *
+$backup = Join-Path $BackupDirectory "RMP-ACL-008_$($Partner)_$(Get-Date -Format 'yyyyMMdd-HHmmss').xml"
+$trust | Export-Clixml -Path $backup
+Write-Host "État de l'approbation sauvegardé dans $backup"
+Write-Host ("Historique des SID accepté : {0}" -f $trust.SIDHistoryEnabled)
+$cmd = "netdom trust $forest /domain:$Partner /EnableSIDHistory:No"
+if (-not $Apply) { Write-Warning "Mode simulation, commande qui serait lancée : $cmd"; return }
+& netdom.exe trust $forest "/domain:$Partner" /EnableSIDHistory:No
+if ($LASTEXITCODE -ne 0) { throw "netdom a échoué (code $LASTEXITCODE)" }
 ```
 
 </details>

@@ -21,7 +21,7 @@ func acct(name string, opts ...func(*enrich.Account)) enrich.Account {
 		Kind: enrich.AccountUser, SAMAccountName: name, DistinguishedName: "CN=" + name + ",DC=corp,DC=local",
 		RID: 1200, Enabled: true, PrimaryGroupID: 513, PasswordAgeDays: 30, LastLogonDays: 1, CreatedDays: 400,
 		ServicePrincipalNames: []string{}, PrivilegedVia: []string{}, MemberOf: []string{"Domain Users"},
-		DelegatesTo: []string{}, RBCDPrincipals: []string{},
+		DelegatesTo: []string{}, RBCDPrincipals: []string{}, SIDHistory: []string{}, DangerousSIDHistory: []string{},
 	}
 	for _, o := range opts {
 		o(&a)
@@ -104,6 +104,19 @@ func batchCases() []batchCase {
 		f(&a)
 		return a
 	}
+	// Approbation de forêt bidirectionnelle saine (filtrage des SID, AES).
+	trust := func(partner string, f func(*enrich.Trust)) enrich.Trust {
+		t := enrich.Trust{
+			Partner: partner, FlatName: strings.ToUpper(strings.Split(partner, ".")[0]),
+			Direction: "bidirectionnelle", Inbound: true, Outbound: true, Kind: "forêt", Forest: true,
+			Transitive: true, SIDFiltering: true, AES: true, ChangedDays: 10, Attributes: model.TrustForestTransitive,
+		}
+		f(&t)
+		return t
+	}
+	external := func(t *enrich.Trust) { t.Kind, t.Forest, t.External, t.Transitive = "externe", false, true, false }
+	inboundOnly := func(t *enrich.Trust) { t.Direction, t.Outbound = "entrante", false }
+	trusts := func(ts ...enrich.Trust) enrich.Result { return enrich.Result{Trusts: ts} }
 	paths := func(ps ...enrich.ControlPath) enrich.Result {
 		return enrich.Result{ControlPaths: ps}
 	}
@@ -208,6 +221,57 @@ func batchCases() []batchCase {
 			acct("ok_nospn", rc4),
 			msa(acct("ok_gmsa$", withSPN, rc4)),
 		)}, []string{"hit_svc"}, "RC4 accepté"},
+
+		{"RMP-ACL-007", trusts(
+			trust("hit.external", func(t *enrich.Trust) { external(t); t.SIDFiltering = false }),
+			trust("ok.filtered", external),
+			trust("ok.inbound", func(t *enrich.Trust) { external(t); inboundOnly(t); t.SIDFiltering = false }),
+			trust("ok.forest", func(*enrich.Trust) {}),
+		), []string{"hit.external"}, "filtrage des SID désactivé"},
+
+		{"RMP-ACL-008", trusts(
+			trust("hit.forest", func(t *enrich.Trust) { t.SIDHistoryEnabled, t.SIDFiltering = true, false }),
+			trust("ok.inbound", func(t *enrich.Trust) { inboundOnly(t); t.SIDHistoryEnabled = true }),
+			trust("ok.forest", func(*enrich.Trust) {}),
+		), []string{"hit.forest"}, "historique des SID accepté"},
+
+		{"RMP-KRB-008", trusts(
+			trust("hit.tgt", func(t *enrich.Trust) { t.TGTDelegation = true }),
+			trust("ok.outbound", func(t *enrich.Trust) { t.Direction, t.Inbound, t.TGTDelegation = "sortante", false, true }),
+			trust("ok.forest", func(*enrich.Trust) {}),
+		), []string{"hit.tgt"}, "délégation de TGT autorisée"},
+
+		{"RMP-KRB-009", trusts(
+			trust("hit.stale", func(t *enrich.Trust) { t.ChangedDays = 800 }),
+			trust("ok.mit", func(t *enrich.Trust) { t.Kind, t.Forest, t.MIT, t.ChangedDays = "MIT", false, true, 800 }),
+			trust("ok.unknown", func(t *enrich.Trust) { t.ChangedDays = -1 }),
+			trust("ok.fresh", func(*enrich.Trust) {}),
+		), []string{"hit.stale"}, "inchangé depuis 800 jours"},
+
+		{"RMP-KRB-010", trusts(
+			trust("hit.rc4", func(t *enrich.Trust) { t.AES, t.RC4Only = false, true }),
+			trust("ok.default", func(t *enrich.Trust) { t.AES = false }),
+			trust("ok.mit", func(t *enrich.Trust) { t.MIT, t.RC4Only = true, true }),
+		), []string{"hit.rc4"}, "RC4 seul"},
+
+		{"RMP-PRIV-008", accounts(
+			acct("hit_inject", func(a *enrich.Account) {
+				a.SIDHistoryCount, a.SIDHistory = 1, []string{"S-1-5-21-1-2-3-512"}
+				a.DangerousSIDHistory = []string{"Domain Admins (S-1-5-21-1-2-3-512)"}
+			}),
+			acct("ok_migrated", func(a *enrich.Account) { a.SIDHistoryCount, a.SIDHistory = 1, []string{"S-1-5-21-9-9-9-1500"} }),
+			acct("ok_plain"),
+		), []string{"hit_inject"}, "Domain Admins (S-1-5-21-1-2-3-512)"},
+
+		{"RMP-PRIV-009", accounts(
+			acct("hit_migrated", func(a *enrich.Account) { a.SIDHistoryCount, a.SIDHistory = 1, []string{"S-1-5-21-9-9-9-1500"} }),
+			acct("ok_disabled", disabled, func(a *enrich.Account) { a.SIDHistoryCount, a.SIDHistory = 1, []string{"S-1-5-21-9-9-9-1501"} }),
+			acct("ok_dangerous", func(a *enrich.Account) {
+				a.SIDHistoryCount, a.SIDHistory = 1, []string{"S-1-5-21-1-2-3-512"}
+				a.DangerousSIDHistory = []string{"Domain Admins"}
+			}),
+			acct("ok_plain"),
+		), []string{"hit_migrated"}, "S-1-5-21-9-9-9-1500"},
 
 		{"RMP-PKI-002", enrich.Result{Templates: []enrich.Template{
 			tpl("HitAny", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{model.EKUAnyPurpose} }),
@@ -339,7 +403,7 @@ func TestBatchRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry}}}
+	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts}}}
 	for _, tc := range batchCases() {
 		t.Run(tc.id, func(t *testing.T) {
 			c, err := Compile(byID(t, rs, tc.id))
@@ -384,6 +448,7 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.Authorities = slices.DeleteFunc(slices.Clone(er.Authorities), func(a enrich.Authority) bool { return in(a.Name) })
 	er.Domains = slices.DeleteFunc(slices.Clone(er.Domains), func(d enrich.Domain) bool { return in(d.Name) })
 	er.ControlPaths = slices.DeleteFunc(slices.Clone(er.ControlPaths), func(p enrich.ControlPath) bool { return in(p.Name) })
+	er.Trusts = slices.DeleteFunc(slices.Clone(er.Trusts), func(t enrich.Trust) bool { return in(t.Partner) })
 	return er
 }
 
@@ -402,7 +467,7 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 38 {
-		t.Errorf("%d règles intégrées, 38 attendues", len(rs))
+	if len(rs) != 45 {
+		t.Errorf("%d règles intégrées, 45 attendues", len(rs))
 	}
 }

@@ -38,6 +38,7 @@ type Session interface {
 	CollectSchema(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.Schema, []string, error)
 	CollectADCS(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.ADCS, []string, error)
 	CollectContainers(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.Containers, []string, error)
+	CollectTrusts(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) ([]model.Trust, []string, error)
 	Close() error
 }
 
@@ -249,6 +250,16 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		snap.Meta.Stats["gpos"] = len(containers.GPOs)
 	}
 
+	trusts, w, err := sess.CollectTrusts(ctx, rd, opts.Collect)
+	trustsFailed, err := optionalFailed("trusts", w, err)
+	if err != nil {
+		return nil, err
+	}
+	if !trustsFailed {
+		snap.Trusts = trusts
+		snap.Meta.Stats["trusts"] = len(trusts)
+	}
+
 	// SYSVOL : après les GPO, sur le DC interrogé. Non bloquant.
 	sysvolOK := false
 	if opts.Sysvol.Enabled && snap.Containers != nil && len(snap.Containers.GPOs) > 0 {
@@ -325,6 +336,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	}
 	if !containersFailed {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPContainers)
+	}
+	if !trustsFailed {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPTrusts)
 	}
 	if sysvolOK {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceSMBSysvol)

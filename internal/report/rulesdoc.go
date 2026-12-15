@@ -85,6 +85,7 @@ func WriteRulesMarkdown(w io.Writer, rs []*rules.Rule) error {
 	b.WriteString("| `ldap_schema` | schéma et droits étendus | toujours |\n")
 	b.WriteString("| `ldap_adcs` | modèles, autorités, NTAuth | toujours |\n")
 	b.WriteString("| `ldap_containers` | UO, conteneurs, GPO, AdminSDHolder | toujours |\n")
+	b.WriteString("| `ldap_trusts` | relations d'approbation | toujours |\n")
 	b.WriteString("| `smb_sysvol` | ACL des dossiers de GPO dans SYSVOL | Windows, `--auth sspi` |\n")
 	b.WriteString("| `rpc_registry` | registre des autorités de certification | Windows, `--auth sspi` |\n\n")
 

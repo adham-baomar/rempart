@@ -1,0 +1,80 @@
+# rules/ad/trusts/RMP-KRB-010.yaml
+id: RMP-KRB-010
+schema_version: 1
+revision: 1
+status: stable
+title: Approbation limitée au chiffrement RC4
+description: >
+  L'approbation impose RC4 (USES_RC4_ENCRYPTION) ou déclare des types de
+  chiffrement sans AES. Les tickets inter-domaines sont alors chiffrés avec une
+  clé RC4, dérivée sans sel du mot de passe d'approbation, plus exposée aux
+  attaques hors ligne. Une approbation dont l'attribut
+  msDS-SupportedEncryptionTypes est absent n'est pas signalée : elle suit les
+  types par défaut des contrôleurs de domaine.
+i18n:
+  en:
+    title: Trust limited to RC4 encryption
+category: kerberos
+severity: medium
+anssi_level: 3
+weight: 3
+saturation: 3
+tiering: any
+tags: [trust, rc4, encryption]
+references:
+  mitre:
+    - T1558
+target:
+  collection: trusts
+  requires: [ldap, ldap_trusts]
+condition:
+  engine: expr
+  where: |
+    !obj.mit && obj.rc4Only
+evidence:
+  fields:
+    - partner
+    - kind
+    - attributes
+  message: >-
+    Approbation {{ .kind }} avec {{ .partner }} : AES non déclaré, RC4 seul.
+remediation:
+  summary: >
+    Déclarer AES sur l'approbation, des deux côtés (case « L'autre domaine prend
+    en charge le chiffrement AES Kerberos » ou msDS-SupportedEncryptionTypes =
+    24), après avoir vérifié que les contrôleurs des deux domaines gèrent AES.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-KRB-010 - Déclare AES (msDS-SupportedEncryptionTypes = 24) sur un objet d'approbation.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. La valeur actuelle est
+        sauvegardée avant toute modification. Le même réglage doit être fait
+        dans le domaine partenaire.
+    .EXAMPLE
+        .\RMP-KRB-010.ps1 -Partner partenaire.example -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $Partner,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $trust = Get-ADTrust -Identity $Partner -Server $Server -Properties 'msDS-SupportedEncryptionTypes', trustAttributes
+    $backup = Join-Path $BackupDirectory "RMP-KRB-010_$($Partner)_$(Get-Date -Format 'yyyyMMdd-HHmmss').txt"
+    "msDS-SupportedEncryptionTypes=$($trust.'msDS-SupportedEncryptionTypes') trustAttributes=$($trust.trustAttributes)" |
+        Set-Content -Path $backup -Encoding UTF8 -WhatIf:$false
+    Write-Host "Valeurs sauvegardées dans $backup"
+    if ($PSCmdlet.ShouldProcess($trust.DistinguishedName, 'msDS-SupportedEncryptionTypes = 24 (AES128 + AES256)')) {
+        Set-ADObject -Identity $trust.DistinguishedName -Server $Server -Replace @{ 'msDS-SupportedEncryptionTypes' = 24 }
+    }
+    if (($trust.trustAttributes -band 0x80) -ne 0) {
+        Write-Warning 'USES_RC4_ENCRYPTION (0x80) est présent : le retirer avec ksetup /delenctypeattr ou l''interface des approbations.'
+    }

@@ -1,0 +1,67 @@
+# rules/ad/privileged/RMP-PRIV-009.yaml
+id: RMP-PRIV-009
+schema_version: 1
+revision: 1
+status: stable
+title: Comptes actifs avec un historique de SID
+description: >
+  Un compte actif conserve un historique de SID (sIDHistory) issu d'une
+  migration. Tant que l'historique existe, le compte garde les droits de son
+  ancien SID dans les domaines qui l'acceptent, et chaque SID est une
+  possibilité d'abus si le filtrage des SID est relâché. Une fois les ACL
+  reprises dans le domaine cible, l'historique doit être nettoyé. Les SID
+  dangereux sont traités par RMP-PRIV-008.
+i18n:
+  en:
+    title: Enabled accounts with SID history
+category: privileged_accounts
+severity: low
+anssi_level: 3
+weight: 2
+saturation: 10
+tiering: any
+tags: [sid-history, migration]
+references:
+  anssi:
+    - id: vuln3_sidhistory_present
+      relation: exact
+  mitre:
+    - T1134.005
+target:
+  collection: accounts
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.enabled && obj.sidHistoryCount > 0 && len(obj.dangerousSidHistory) == 0
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - sidHistory
+  message: >-
+    {{ .sAMAccountName }} : historique de SID {{ join .sidHistory ", " }}.
+remediation:
+  summary: >
+    Une fois la migration terminée et les ACL reprises avec les SID du domaine
+    cible, retirer l'historique de SID des comptes migrés.
+  effort: 3
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-009 - Inventaire en lecture seule des comptes ayant un historique de SID.
+    .DESCRIPTION
+        Le retrait d'un SID de sIDHistory ne peut pas être annulé : le script
+        exporte l'inventaire (CSV) pour préparer le nettoyage et ne modifie rien.
+    #>
+    [CmdletBinding()]
+    param([string] $BackupDirectory = $env:TEMP)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $out = Join-Path $BackupDirectory "RMP-PRIV-009_$(Get-Date -Format 'yyyyMMdd-HHmmss').csv"
+    Get-ADObject -LDAPFilter '(sIDHistory=*)' -Properties sAMAccountName, sIDHistory |
+        Select-Object sAMAccountName, DistinguishedName, @{ n = 'SIDHistory'; e = { ($_.sIDHistory | ForEach-Object Value) -join ';' } } |
+        Export-Csv -Path $out -NoTypeInformation -Encoding UTF8
+    Write-Host "Inventaire écrit dans $out"

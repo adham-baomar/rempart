@@ -219,6 +219,7 @@
               "smb_sysvol",
               "rpc_ca",
               "rpc_registry",
+              "ldap_trusts",
               "http_ca"
             ]
           }

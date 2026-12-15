@@ -1,0 +1,80 @@
+# rules/ad/privileged/RMP-PRIV-008.yaml
+id: RMP-PRIV-008
+schema_version: 1
+revision: 1
+status: stable
+title: Historique de SID dangereux sur un compte
+description: >
+  Un compte porte dans son attribut sIDHistory un SID qui lui donne des droits
+  inattendus : un SID du domaine audité lui-même (l'historique de SID ne sert
+  qu'aux migrations entre domaines), un SID bien connu d'un domaine (RID
+  inférieur à 1000 : Administrator, Admins du domaine, Admins de l'entreprise)
+  ou un SID de groupe intégré (S-1-5-32-…). C'est une technique de persistance
+  connue : le compte obtient les droits du SID injecté sans apparaître dans le
+  groupe correspondant.
+i18n:
+  en:
+    title: Dangerous SID history on an account
+category: privileged_accounts
+severity: high
+anssi_level: 2
+weight: 7
+saturation: 1
+tiering: any
+tags: [sid-history, persistence]
+references:
+  anssi:
+    - id: vuln2_sidhistory_dangerous
+      relation: exact
+  mitre:
+    - T1134.005
+target:
+  collection: accounts
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    len(obj.dangerousSidHistory) > 0
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - dangerousSidHistory
+  message: >-
+    {{ .sAMAccountName }} : historique de SID dangereux {{ join .dangerousSidHistory ", " }}.
+remediation:
+  summary: >
+    Vérifier l'origine de l'historique (migration documentée ou compromission)
+    puis retirer les SID en cause de l'attribut sIDHistory. Traiter le compte
+    comme compromis tant que l'origine n'est pas établie.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-008 - Diagnostic en lecture seule de l'historique de SID d'un compte.
+    .DESCRIPTION
+        Un SID retiré de sIDHistory ne peut pas y être remis sans nouvelle
+        migration : le script n'enlève rien. Il sauvegarde l'historique et
+        affiche la commande de retrait, à lancer après validation.
+    .EXAMPLE
+        .\RMP-PRIV-008.ps1 -Identity jdupont
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)] [string] $Identity,
+        [string] $BackupDirectory = $env:TEMP
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $obj = Get-ADObject -Filter "sAMAccountName -eq '$Identity'" -Properties sIDHistory
+    if (-not $obj) { throw "Compte $Identity introuvable" }
+    $backup = Join-Path $BackupDirectory "RMP-PRIV-008_$($Identity)_$(Get-Date -Format 'yyyyMMdd-HHmmss').txt"
+    $obj.sIDHistory | ForEach-Object { $_.Value } | Set-Content -Path $backup -Encoding UTF8
+    Write-Host "Historique de SID sauvegardé dans $backup :"
+    foreach ($sid in $obj.sIDHistory) {
+        $name = try { $sid.Translate([System.Security.Principal.NTAccount]).Value } catch { '(inconnu)' }
+        Write-Host "  $($sid.Value) $name"
+        Write-Host "    Retrait : Set-ADObject -Identity '$($obj.DistinguishedName)' -Remove @{ sIDHistory = '$($sid.Value)' }"
+    }

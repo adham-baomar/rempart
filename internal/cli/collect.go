@@ -274,6 +274,9 @@ func printCollectSummary(w io.Writer, s *model.Snapshot, path string) {
 		}
 		fmt.Fprintf(w, "  structure     %d conteneurs et UO, %d GPO%s, AdminSDHolder %s\n", len(c.Items), len(c.GPOs), sysvol, holder)
 	}
+	if s.Trusts != nil {
+		fmt.Fprintf(w, "  approbations  %d\n", len(s.Trusts))
+	}
 	fmt.Fprintf(w, "  sources       %s\n", strings.Join(s.Meta.Sources, ", "))
 	fmt.Fprintf(w, "  avertissements %d, collections en échec %d\n", len(s.Meta.Warnings), len(s.Meta.Errors))
 	for _, e := range s.Meta.Errors {

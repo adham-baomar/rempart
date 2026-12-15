@@ -1,0 +1,73 @@
+# rules/ad/trusts/RMP-KRB-008.yaml
+id: RMP-KRB-008
+schema_version: 1
+revision: 1
+status: stable
+title: Approbation de forêt entrante autorisant la délégation de TGT
+description: >
+  Une forêt partenaire approuve le domaine audité et la délégation de TGT est
+  autorisée sur l'approbation (CROSS_ORGANIZATION_ENABLE_TGT_DELEGATION). Un
+  serveur en délégation non contrainte d'une forêt reçoit alors le TGT des
+  comptes de l'autre forêt qui s'y connectent : compromettre ce serveur donne
+  l'identité de ces comptes, administrateurs compris. Microsoft bloque cette
+  délégation par défaut depuis les mises à jour de juillet 2019.
+i18n:
+  en:
+    title: Inbound forest trust allowing TGT delegation
+category: kerberos
+severity: medium
+anssi_level: 3
+weight: 4
+saturation: 1
+tiering: any
+tags: [trust, delegation, kerberos]
+references:
+  anssi:
+    - id: vuln3_trusts_tgt_deleg
+      relation: exact
+  mitre:
+    - T1558
+target:
+  collection: trusts
+  requires: [ldap, ldap_trusts]
+condition:
+  engine: expr
+  where: |
+    obj.inbound && obj.forest && obj.tgtDelegation
+evidence:
+  fields:
+    - partner
+    - direction
+  message: >-
+    Approbation de forêt {{ .direction }} avec {{ .partner }} : délégation de TGT autorisée.
+remediation:
+  summary: >
+    Désactiver la délégation de TGT sur l'approbation (netdom trust
+    /EnableTGTDelegation:No), sauf besoin documenté d'une application en
+    délégation non contrainte entre forêts. Préférer la délégation contrainte
+    basée sur les ressources.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-KRB-008 - Diagnostic en lecture seule de la délégation de TGT sur les approbations de forêt.
+    .DESCRIPTION
+        Le réglage se fait avec netdom depuis la forêt qui approuve (domaine
+        approbateur). Le script liste les approbations concernées et affiche la
+        commande à lancer ; il ne modifie rien.
+    #>
+    [CmdletBinding()]
+    param()
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $forest = (Get-ADForest).RootDomain
+    Get-ADTrust -Filter 'ForestTransitive -eq $true' -Properties trustAttributes | ForEach-Object {
+        $tgt = ($_.trustAttributes -band 0x800) -ne 0
+        Write-Host ("{0} : sens {1}, délégation de TGT {2}" -f $_.Target, $_.Direction, $(if ($tgt) { 'autorisée' } else { 'bloquée' }))
+        if ($tgt) {
+            Write-Host "  À lancer dans la forêt approbatrice : netdom trust <forêt approbatrice> /domain:<forêt approuvée> /EnableTGTDelegation:No"
+            Write-Host "  Ici, la forêt approuvée est $forest et la forêt approbatrice est $($_.Target)."
+        }
+    }

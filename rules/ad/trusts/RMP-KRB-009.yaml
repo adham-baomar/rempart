@@ -1,0 +1,73 @@
+# rules/ad/trusts/RMP-KRB-009.yaml
+id: RMP-KRB-009
+schema_version: 1
+revision: 1
+status: stable
+title: Approbation dont le mot de passe n'est plus renouvelé depuis plus d'un an
+description: >
+  Le mot de passe d'une approbation est renouvelé automatiquement tous les
+  30 jours, ce qui modifie l'objet trustedDomain. Un objet inchangé depuis plus
+  d'un an signale une approbation dont le mot de passe n'est plus renouvelé :
+  le partenaire n'existe plus ou n'est plus joignable. La clé d'approbation reste
+  alors valable indéfiniment, et une approbation inutile élargit la surface
+  d'attaque.
+i18n:
+  en:
+    title: Trust whose password has not been renewed for over a year
+category: kerberos
+severity: high
+anssi_level: 2
+weight: 5
+saturation: 3
+tiering: any
+tags: [trust, password]
+references:
+  anssi:
+    - id: vuln2_trusts_accounts
+      relation: related
+  mitre:
+    - T1482
+target:
+  collection: trusts
+  requires: [ldap, ldap_trusts]
+condition:
+  engine: expr
+  where: |
+    !obj.mit && obj.direction != "désactivée" && obj.changedDays > 365
+evidence:
+  fields:
+    - partner
+    - kind
+    - direction
+    - changedDays
+  message: >-
+    Approbation {{ .kind }} {{ .direction }} avec {{ .partner }} : objet inchangé depuis {{ .changedDays }} jours.
+remediation:
+  summary: >
+    Vérifier l'approbation (netdom trust /verify). Si le partenaire n'existe
+    plus, supprimer l'approbation des deux côtés ; sinon rétablir la
+    communication entre les contrôleurs de domaine pour que le mot de passe soit
+    de nouveau renouvelé.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-KRB-009 - Diagnostic en lecture seule des approbations inactives.
+    .DESCRIPTION
+        La suppression d'une approbation ne peut pas être annulée : le script ne
+        fait que vérifier les approbations et afficher la commande de
+        suppression, à lancer après validation.
+    #>
+    [CmdletBinding()]
+    param([int] $Days = 365)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $domain = (Get-ADDomain).DNSRoot
+    $limit = (Get-Date).AddDays(-$Days)
+    Get-ADTrust -Filter * -Properties whenChanged | Where-Object { $_.whenChanged -lt $limit } | ForEach-Object {
+        Write-Host ("{0} : inchangée depuis le {1:yyyy-MM-dd}" -f $_.Target, $_.whenChanged)
+        & netdom.exe trust $domain "/domain:$($_.Target)" /verify
+        Write-Host "  Si le partenaire n'existe plus : netdom trust $domain /domain:$($_.Target) /remove"
+    }

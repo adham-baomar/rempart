@@ -1,0 +1,80 @@
+# rules/ad/trusts/RMP-ACL-008.yaml
+id: RMP-ACL-008
+schema_version: 1
+revision: 1
+status: stable
+title: Approbation de forêt sortante acceptant l'historique des SID
+description: >
+  Le domaine audité approuve une autre forêt en acceptant l'historique des SID
+  (attribut TREAT_AS_EXTERNAL, « netdom /EnableSIDHistory:Yes »). Le filtrage
+  est alors celui d'une approbation externe : les SID du domaine audité dont le
+  RID est supérieur ou égal à 1000 traversent l'approbation. Un attaquant qui
+  contrôle la forêt partenaire peut se faire passer pour membre de tout groupe
+  créé dans le domaine audité, y compris des groupes d'administration délégués,
+  et rebondir vers le Tier 0.
+i18n:
+  en:
+    title: Outbound forest trust accepting SID history
+category: acl_delegation
+severity: critical
+anssi_level: 1
+weight: 8
+saturation: 1
+tiering: any
+tags: [trust, sid-filtering, sid-history]
+references:
+  anssi:
+    - id: vuln1_trusts_forest_sidhistory
+      relation: exact
+  mitre:
+    - T1134.005
+target:
+  collection: trusts
+  requires: [ldap, ldap_trusts]
+condition:
+  engine: expr
+  where: |
+    obj.outbound && obj.forest && obj.sidHistoryEnabled
+evidence:
+  fields:
+    - partner
+    - flatName
+    - direction
+  message: >-
+    Approbation de forêt {{ .direction }} avec {{ .partner }} : historique des SID accepté.
+remediation:
+  summary: >
+    Désactiver l'historique des SID sur l'approbation de forêt une fois les
+    migrations de comptes terminées.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-008 - Désactive l'historique des SID d'une approbation de forêt.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. L'état de l'approbation est
+        sauvegardé (Export-Clixml) avant toute modification. À lancer depuis la
+        racine de la forêt auditée, avec un compte Admins de l'entreprise.
+    .EXAMPLE
+        .\RMP-ACL-008.ps1 -Partner foret-partenaire.example -Apply
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)] [string] $Partner,
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $forest = (Get-ADForest).RootDomain
+    $trust = Get-ADTrust -Identity $Partner -Properties *
+    $backup = Join-Path $BackupDirectory "RMP-ACL-008_$($Partner)_$(Get-Date -Format 'yyyyMMdd-HHmmss').xml"
+    $trust | Export-Clixml -Path $backup
+    Write-Host "État de l'approbation sauvegardé dans $backup"
+    Write-Host ("Historique des SID accepté : {0}" -f $trust.SIDHistoryEnabled)
+    $cmd = "netdom trust $forest /domain:$Partner /EnableSIDHistory:No"
+    if (-not $Apply) { Write-Warning "Mode simulation, commande qui serait lancée : $cmd"; return }
+    & netdom.exe trust $forest "/domain:$Partner" /EnableSIDHistory:No
+    if ($LASTEXITCODE -ne 0) { throw "netdom a échoué (code $LASTEXITCODE)" }

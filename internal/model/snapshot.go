@@ -45,6 +45,9 @@ type Snapshot struct {
 	ADCS          *ADCS      `json:"adcs,omitempty"`
 	// Containers : UO, conteneurs, GPO et AdminSDHolder (source ldap_containers).
 	Containers *Containers `json:"containers,omitempty"`
+	// Trusts : relations d'approbation (source ldap_trusts). nil si non
+	// collectées, vide si le domaine n'en a aucune.
+	Trusts []Trust `json:"trusts,omitempty"`
 }
 
 // Meta décrit la collecte elle-même (preuves et contexte du rapport).

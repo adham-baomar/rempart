@@ -29,6 +29,7 @@ type Session struct {
 	SchemaErr   error
 	ADCSErr     error
 	ContErr     error
+	TrustErr    error
 	LastCred    ldapc.Credentials // identifiants reçus par Bind
 	LastOptions ldapc.CollectOptions
 	Closed      bool
@@ -198,4 +199,18 @@ func (s *Session) CollectContainers(context.Context, *ldapc.RootDSE, ldapc.Colle
 		},
 		AdminSDHolder: &holder,
 	}, nil, nil
+}
+
+// CollectTrusts renvoie une approbation de forêt bidirectionnelle filtrée.
+func (s *Session) CollectTrusts(context.Context, *ldapc.RootDSE, ldapc.CollectOptions) ([]model.Trust, []string, error) {
+	if s.TrustErr != nil {
+		return nil, nil, s.TrustErr
+	}
+	return []model.Trust{{
+		Object:  model.Object{DN: "CN=partner.test,CN=System,DC=corp,DC=test", Name: "partner.test"},
+		Partner: "partner.test", FlatName: "PARTNER", SID: "S-1-5-21-111-222-333",
+		Direction:  model.TrustDirectionInbound | model.TrustDirectionOutbound,
+		Type:       model.TrustTypeUplevel,
+		Attributes: model.TrustForestTransitive,
+	}}, nil, nil
 }

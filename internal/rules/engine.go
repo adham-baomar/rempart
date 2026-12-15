@@ -70,6 +70,7 @@ func collections(r *enrich.Result) map[string]any {
 		"cert_templates":   r.Templates,
 		"cert_authorities": r.Authorities,
 		"control_paths":    r.ControlPaths,
+		"trusts":           r.Trusts,
 	}
 }
 
@@ -230,7 +231,7 @@ func (c *Compiled) match(obj any, env map[string]any) (Match, error) {
 // objectName choisit un nom lisible : sAMAccountName, sinon name.
 func objectName(obj any) string {
 	v := reflect.ValueOf(obj)
-	for _, field := range []string{"SAMAccountName", "Name"} {
+	for _, field := range []string{"SAMAccountName", "Name", "Partner"} {
 		if f := v.FieldByName(field); f.IsValid() && f.Kind() == reflect.String && f.String() != "" {
 			return f.String()
 		}
