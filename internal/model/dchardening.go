@@ -32,9 +32,16 @@ const (
 	ValAuditReceivingNTLM   = "AuditReceivingNTLMTraffic"
 	ValAuditNTLMInDomain    = "AuditNTLMInDomain"
 	ValRestrictNTLMInDomain = "RestrictNTLMInDomain"
-	SpoolerService          = "Spooler"
-	SpoolerStateRunning     = "running"
-	SpoolerStateStopped     = "stopped"
+	// Protection de LSA et Credential Guard (v1.5).
+	RegPolicySystem      = `SOFTWARE\Policies\Microsoft\Windows\System`
+	RegPolicyDeviceGuard = `SOFTWARE\Policies\Microsoft\Windows\DeviceGuard`
+	RegDeviceGuard       = `SYSTEM\CurrentControlSet\Control\DeviceGuard`
+	ValRunAsPPL          = "RunAsPPL"
+	ValLsaCfgFlags       = "LsaCfgFlags"
+	ValEnableVBS         = "EnableVirtualizationBasedSecurity"
+	SpoolerService       = "Spooler"
+	SpoolerStateRunning  = "running"
+	SpoolerStateStopped  = "stopped"
 )
 
 // DCRegistry : valeurs lues sur un contrôleur de domaine. Une valeur absente
@@ -69,6 +76,10 @@ type DCRegistry struct {
 	AuditReceivingNTLM   *uint32 `json:"audit_receiving_ntlm,omitempty"`
 	AuditNTLMInDomain    *uint32 `json:"audit_ntlm_in_domain,omitempty"`
 	RestrictNTLMInDomain *uint32 `json:"restrict_ntlm_in_domain,omitempty"`
+	// RunAsPPL (Lsa, protection de LSA) et sa valeur de stratégie
+	// (Policies\Microsoft\Windows\System) ; facultatifs (v1.5).
+	RunAsPPL       *uint32 `json:"run_as_ppl,omitempty"`
+	RunAsPPLPolicy *uint32 `json:"run_as_ppl_policy,omitempty"`
 	// Error : registre illisible (les champs sont alors vides).
 	Error string `json:"error,omitempty"`
 }
@@ -82,12 +93,21 @@ type RegistryValue struct {
 	Key   string `json:"key"`
 	Type  int    `json:"type"`
 	Value string `json:"value"`
-	// Source : vide pour GptTmpl.inf, RegistrySourcePol pour Registry.pol.
+	// Source : vide pour GptTmpl.inf, RegistrySourcePol pour Registry.pol,
+	// RegistrySourceGPP pour les préférences de registre.
 	Source string `json:"source,omitempty"`
+	// Filtered : préférence soumise à un ciblage (Item-level targeting) que
+	// Rempart n'évalue pas ; elle n'est pas retenue comme valeur appliquée.
+	Filtered bool `json:"filtered,omitempty"`
 }
 
-// RegistrySourcePol : valeur lue dans Machine/Registry.pol.
-const RegistrySourcePol = "registry.pol"
+// Origines d'une valeur de registre de GPO.
+const (
+	// RegistrySourcePol : valeur lue dans Machine/Registry.pol.
+	RegistrySourcePol = "registry.pol"
+	// RegistrySourceGPP : préférence Machine/Preferences/Registry/Registry.xml.
+	RegistrySourceGPP = "gpp"
+)
 
 // ServiceSetting est une ligne de la section [Service General Setting] :
 // « "Spooler",4,"" » (2 automatique, 3 manuel, 4 désactivé).

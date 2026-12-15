@@ -85,6 +85,8 @@ func (winReader) Read(host string) (*model.DCRegistry, error) {
 		{model.RegMSV10, model.ValAuditReceivingNTLM, &out.AuditReceivingNTLM},
 		{model.RegNetlogonParameters, model.ValAuditNTLMInDomain, &out.AuditNTLMInDomain},
 		{model.RegNetlogonParameters, model.ValRestrictNTLMInDomain, &out.RestrictNTLMInDomain},
+		{model.RegLsa, model.ValRunAsPPL, &out.RunAsPPL},
+		{model.RegPolicySystem, model.ValRunAsPPL, &out.RunAsPPLPolicy},
 	} {
 		p, err := dword(hklm, v.path, v.name)
 		if err != nil {

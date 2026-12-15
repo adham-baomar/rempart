@@ -87,6 +87,7 @@ func collections(r *enrich.Result) map[string]any {
 type Compiled struct {
 	Rule     *Rule
 	where    *vm.Program
+	scope    *vm.Program // nil : tous les objets
 	fields   []*vm.Program
 	message  *template.Template
 	elemType reflect.Type
@@ -151,6 +152,11 @@ func Compile(r *Rule) (*Compiled, error) {
 		return nil, fmt.Errorf("%s : condition invalide : %w", r.ID, err)
 	}
 	c := &Compiled{Rule: r, where: where, elemType: elemType}
+	if strings.TrimSpace(r.Condition.Scope) != "" {
+		if c.scope, err = expr.Compile(r.Condition.Scope, append(opts, expr.AsBool())...); err != nil {
+			return nil, fmt.Errorf("%s : portée invalide : %w", r.ID, err)
+		}
+	}
 	for _, f := range r.Evidence.Fields {
 		p, err := expr.Compile("obj."+f, opts...)
 		if err != nil {
@@ -192,9 +198,22 @@ func (c *Compiled) Evaluate(snap *model.Snapshot, er *enrich.Result) Finding {
 	if n, ok := er.Examined[c.Rule.Target.Collection]; ok {
 		f.Checked = n
 	}
+	inScope := 0
 	for i := 0; i < items.Len(); i++ {
 		obj := items.Index(i).Interface()
 		env := map[string]any{"obj": obj}
+		if c.scope != nil {
+			in, err := expr.Run(c.scope, env)
+			if err != nil {
+				f.Status, f.Reason = StatusError, fmt.Sprintf("portée sur l'objet n°%d : %v", i, err)
+				f.Matches = nil
+				return f
+			}
+			if ok, _ := in.(bool); !ok {
+				continue
+			}
+			inScope++
+		}
 		out, err := expr.Run(c.where, env)
 		if err != nil {
 			f.Status, f.Reason = StatusError, fmt.Sprintf("évaluation sur l'objet n°%d : %v", i, err)
@@ -211,6 +230,9 @@ func (c *Compiled) Evaluate(snap *model.Snapshot, er *enrich.Result) Finding {
 			return f
 		}
 		f.Matches = append(f.Matches, m)
+	}
+	if c.scope != nil {
+		f.Checked = inScope
 	}
 	sort.SliceStable(f.Matches, func(i, j int) bool { return f.Matches[i].Object < f.Matches[j].Object })
 	f.Status = StatusPass

@@ -134,3 +134,78 @@ func TestEnrichHostHardening(t *testing.T) {
 		t.Errorf("défauts : %+v", h)
 	}
 }
+
+func TestEnrichLSAProtection(t *testing.T) {
+	snap := tier1Snapshot(t)
+	gRoot := "CN={66666666-0000-0000-0000-000000000001}," + policies
+	recent := collectNow.AddDate(0, 0, -1)
+	for i := range snap.Computers {
+		snap.Computers[i].LastLogonTimestamp = &recent
+		switch snap.Computers[i].SAMAccountName {
+		case "PC01$":
+			snap.Computers[i].OperatingSystem = "Windows 11 Entreprise"
+		case "SRV-APP$":
+			snap.Computers[i].OperatingSystem = "Windows Server 2025 Standard"
+		}
+	}
+	snap.Computers = append(snap.Computers, model.Computer{
+		Principal:   model.Principal{Object: model.Object{DN: "CN=DC01,OU=Domain Controllers," + base, Name: "DC01"}, SID: dom.WithRID(1000), SAMAccountName: "DC01$"},
+		Account:     model.Account{PrimaryGroupID: 516, Enabled: true, UserAccountControl: model.UACServerTrustAccount},
+		DNSHostName: "dc01.corp.test", OperatingSystem: "Windows Server 2022 Standard",
+	})
+	for i := range snap.Containers.Items {
+		if strings.EqualFold(snap.Containers.Items[i].DN, base) {
+			snap.Containers.Items[i].GPLink += "[LDAP://" + gRoot + ";0]"
+		}
+	}
+	// La stratégie RunAsPPL l'emporte sur la valeur directe de la même GPO ;
+	// la préférence Credential Guard, ciblée, est écartée.
+	snap.Containers.GPOs = append(snap.Containers.GPOs, model.GPO{
+		Object: model.Object{DN: gRoot, Name: "LSA"}, DisplayName: "LSA",
+		Content: &model.GPOContent{PolicyFile: true, RegistryValues: []model.RegistryValue{
+			{Key: model.RegPolicySystem + `\RunAsPPL`, Type: 4, Value: "1", Source: model.RegistrySourcePol},
+			{Key: model.RegLsa + `\RunAsPPL`, Type: 4, Value: "0", Source: model.RegistrySourcePol},
+			{Key: model.RegPolicyDeviceGuard + `\LsaCfgFlags`, Type: 4, Value: "2", Source: model.RegistrySourceGPP, Filtered: true},
+		}},
+	})
+	one := uint32(1)
+	snap.DCRegistry = []model.DCRegistry{{Host: "dc01.corp.test", Account: "DC01$", RunAsPPL: &one}}
+	snap.Meta.Sources = append(snap.Meta.Sources, model.SourceSMBGPOContent, model.SourceRPCDCRegistry)
+
+	by := map[string]HostHardening{}
+	for _, h := range Build(snap, collectNow).HostHardening {
+		by[h.Name] = h
+	}
+	paw := by["PAW-T1$"]
+	if paw.RunAsPPL != 1 || !paw.LSAProtected || paw.LSAProtectionState != StateUEFI || paw.RunAsPPLOrigin != "GPO « LSA »" {
+		t.Errorf("stratégie prioritaire : %+v", paw)
+	}
+	// Préférence ciblée écartée : Credential Guard non configuré.
+	if paw.LsaCfgFlags != -1 || paw.CredentialGuardState != StateNotConfigured || paw.CredentialGuardEnabled {
+		t.Errorf("Credential Guard (Server 2022) : %+v", paw)
+	}
+	if srv := by["SRV-APP$"]; srv.CredentialGuardState != StateDefault || !srv.CredentialGuardEnabled {
+		t.Errorf("Credential Guard (Server 2025) : %+v", srv)
+	}
+	if pc := by["PC01$"]; pc.CredentialGuardState != StateDefault || !pc.LSAProtected {
+		t.Errorf("Windows 11 Entreprise : %+v", pc)
+	}
+	dc := by["DC01$"]
+	if dc.RunAsPPL != 1 || dc.RunAsPPLOrigin != "registre du DC" || dc.CredentialGuardState != StateNA || dc.CredentialGuardEnabled {
+		t.Errorf("DC01 : %+v", dc)
+	}
+
+	// Sans GPO : non configuré ; poste Windows 11 signalé à part.
+	snap.Containers.GPOs = snap.Containers.GPOs[:len(snap.Containers.GPOs)-1]
+	snap.DCRegistry = nil
+	by = map[string]HostHardening{}
+	for _, h := range Build(snap, collectNow).HostHardening {
+		by[h.Name] = h
+	}
+	if pc := by["PC01$"]; pc.LSAProtectionState != StateDefaultClient || pc.LSAProtected {
+		t.Errorf("Windows 11 sans GPO : %+v", pc)
+	}
+	if paw := by["PAW-T1$"]; paw.LSAProtectionState != StateNotConfigured || paw.RunAsPPL != -1 {
+		t.Errorf("Server 2022 sans GPO : %+v", paw)
+	}
+}

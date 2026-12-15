@@ -14,12 +14,12 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 - **Hors ligne.** La collecte produit un snapshot JSON. Analyse, rapports et comparaisons se
   font ensuite sans connexion au domaine, sur n'importe quel poste.
 - **Un seul binaire.** Écrit en Go, sans dépendance à installer, pour Windows, Linux et macOS.
-- **Règles lisibles.** 72 règles YAML, validées par un schéma JSON. Vous pouvez en
+- **Règles lisibles.** 75 règles YAML, validées par un schéma JSON. Vous pouvez en
   ajouter ou remplacer une règle intégrée sans recompiler.
 
 > English summary: Rempart is a read-only Active Directory and AD CS security auditing tool.
 > It collects a JSON snapshot over LDAP (plus SYSVOL ACLs and GPO content, and CA registry on Windows), then
-> evaluates 72 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16, control
+> evaluates 75 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16, control
 > paths to Tier 0 and Tier 1 (OU-based tiering model), trusts, SID history, password policies including PSOs, LAPS). It outputs a 0–100 maturity score, JSON, standalone
 > HTML and SARIF reports, and PowerShell remediation scripts that only simulate unless run
 > with `-Apply`. Apache-2.0 licensed. The user interface is in French.
@@ -46,7 +46,7 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 | Kerberos | 10 | Kerberoasting et AS-REP roasting, délégation non contrainte, DES et RC4, délégation de TGT et mot de passe des approbations |
 | PKI / AD CS | 12 | ESC1, ESC2, ESC3, ESC4, ESC6, ESC7, ESC9, ESC11, ESC13, ESC16, autorités faibles |
 | ACL et délégations | 11 | RBCD sur le Tier 0, DCSync, chemins de contrôle vers le Tier 0 (UO, GPO, SYSVOL, AdminSDHolder) et vers le Tier 1, serveurs hors tiering, filtrage des SID des approbations |
-| Protocoles et GPO | 29 | MachineAccountQuota, politique de mots de passe et PSO, verrouillage, niveau fonctionnel, LAPS, mots de passe des préférences de GPO (cpassword), identifiants en clair dans les scripts de GPO et de NETLOGON, droits d'utilisateur accordés par GPO (SeDebug, SeBackup…, ouverture de session des comptes Tier 0), groupes restreints et groupes locaux des préférences (administrateurs et Bureau à distance des DC, du Tier 0 et du Tier 1), durcissement des DC (signature LDAP et SMB, liaison de canal, NTLMv1, Spouleur), NTLM sur les serveurs membres et les postes (NTLMv1/LM envoyés, hachage LM stocké, sécurité de session NTLMv2, audit NTLM des DC) |
+| Protocoles et GPO | 32 | MachineAccountQuota, politique de mots de passe et PSO, verrouillage, niveau fonctionnel, LAPS, mots de passe des préférences de GPO (cpassword), identifiants en clair dans les scripts de GPO et de NETLOGON, droits d'utilisateur accordés par GPO (SeDebug, SeBackup…, ouverture de session des comptes Tier 0), groupes restreints et groupes locaux des préférences (administrateurs et Bureau à distance des DC, du Tier 0 et du Tier 1), durcissement des DC (signature LDAP et SMB, liaison de canal, NTLMv1, Spouleur), NTLM sur les serveurs membres et les postes (NTLMv1/LM envoyés, hachage LM stocké, sécurité de session NTLMv2, audit NTLM des DC), protection de LSA (RunAsPPL) et Credential Guard |
 
 La liste complète, avec la condition exacte, les références et le script de correction de
 chaque règle, est dans [docs/RULES.md](docs/RULES.md). Elle est générée par
@@ -129,7 +129,7 @@ session :
 
 - **ACL des dossiers de GPO dans SYSVOL** : lisibles par défaut par les utilisateurs du
   domaine. Désactivable avec `--no-sysvol`.
-- **Contenu des GPO dans SYSVOL et scripts de NETLOGON** (préférences, scripts, droits d'utilisateur, groupes restreints et options de sécurité de GptTmpl.inf, clés de sécurité de Registry.pol) : lisibles
+- **Contenu des GPO dans SYSVOL et scripts de NETLOGON** (préférences, scripts, droits d'utilisateur, groupes restreints et options de sécurité de GptTmpl.inf, clés de sécurité de Registry.pol et des préférences de registre) : lisibles
   par défaut par les utilisateurs du domaine. Un mot de passe trouvé n'est jamais conservé
   dans le snapshot ni affiché : seuls le fichier, la ligne ou l'élément, le compte et un
   extrait où le secret est remplacé par `********` le sont.
@@ -139,16 +139,17 @@ session :
   le lire, ce qui demande souvent d'être administrateur de l'autorité. Désactivable avec
   `--no-ca-registry`.
 - **Registre des contrôleurs de domaine** (signature LDAP, liaison de canal,
-  LmCompatibilityLevel, NoLMHash, sécurité de session et audit NTLM, signature SMB, type de
-  démarrage du Spouleur) et **état du
+  LmCompatibilityLevel, NoLMHash, sécurité de session et audit NTLM, RunAsPPL, signature SMB,
+  type de démarrage du Spouleur) et **état du
   Spouleur** (gestionnaire de services) : il faut le service de registre à distance sur les
   DC et un compte administrateur du domaine. Sans cette lecture, les valeurs sont déduites
   des GPO appliquées aux DC, à défaut des valeurs par défaut de Windows. Désactivable avec
   `--no-dc-registry`.
 
 Les serveurs membres et les postes de travail ne sont pas interrogés : leur durcissement
-(NTLM) est déduit des GPO qui s'appliquent à eux (`GptTmpl.inf` et `Registry.pol`), à défaut
-des valeurs par défaut de Windows. Une valeur posée localement n'est pas vue.
+(NTLM, protection de LSA, Credential Guard) est déduit des GPO qui s'appliquent à eux
+(`GptTmpl.inf`, `Registry.pol` et préférences de registre non ciblées), à défaut des valeurs
+par défaut de Windows. Une valeur posée localement n'est pas vue.
 
 Les stratégies de mot de passe affinées (PSO) ne sont lisibles par défaut que par les
 Admins du domaine. Avec un compte standard, la collecte les signale comme illisibles et les

@@ -129,12 +129,16 @@ func hh(name string, opts ...func(*enrich.HostHardening)) enrich.HostHardening {
 		NTLMMinClientSec: 537395200, NTLMMinClientSecOrigin: "GPO « NTLM »",
 		NTLMMinServerSec: 537395200, NTLMMinServerSecOrigin: "GPO « NTLM »",
 		NTLMSessionSecure: true, NTLMSessionGaps: []string{}, AuditNTLMInDomain: -1,
+		RunAsPPL: 2, RunAsPPLOrigin: "GPO « LSA »", LSAProtected: true, LSAProtectionState: enrich.StateEnabled, LSAProtectionLabel: "activée sans verrou UEFI",
+		LsaCfgFlags: 2, LsaCfgFlagsOrigin: "GPO « CG »", VBS: 1, CredentialGuardState: enrich.StateEnabled,
+		CredentialGuardLabel: "activé sans verrou UEFI", CredentialGuardEnabled: true, OperatingSystem: "Windows 11 Entreprise",
 	}
 	switch {
 	case strings.HasPrefix(name, "DC"):
 		h.Role, h.RoleLabel, h.AuditNTLMInDomain, h.AuditNTLMInDomainOrigin, h.NTLMAudited = enrich.RoleDC, "contrôleur de domaine", 7, "registre du DC", true
+		h.Tier, h.OperatingSystem, h.CredentialGuardState, h.CredentialGuardEnabled = "tier0", "Windows Server 2022 Standard", enrich.StateNA, false
 	case strings.HasPrefix(name, "SRV"):
-		h.Role, h.RoleLabel = enrich.RoleServer, "serveur membre"
+		h.Role, h.RoleLabel, h.OperatingSystem = enrich.RoleServer, "serveur membre", "Windows Server 2022 Standard"
 	}
 	for _, o := range opts {
 		o(&h)
@@ -630,6 +634,45 @@ func batchCases() []batchCase {
 			hh("PC01$"), // pas un DC
 		), []string{"DC01$"}, "Le contrôleur de domaine DC01$ n'audite pas NTLM (AuditNTLMInDomain = 0, source : registre du DC ; AuditReceivingNTLMTraffic = 0, source : registre du DC)."},
 
+		{"RMP-PROTO-030", hosts(
+			hh("DC01$", func(h *enrich.HostHardening) {
+				h.RunAsPPL, h.LSAProtected, h.LSAProtectionState, h.RunAsPPLOrigin = -1, false, enrich.StateNotConfigured, "registre du DC (non configuré)"
+				h.LSAProtectionLabel = "non configurée (désactivée)"
+			}),
+			hh("SRV-CA$", func(h *enrich.HostHardening) {
+				h.Tier, h.RunAsPPL, h.LSAProtected, h.LSAProtectionState, h.LSAProtectionLabel = "tier0", 0, false, enrich.StateDisabled, "désactivée (RunAsPPL = 0)"
+			}),
+			hh("DC02$"),
+			hh("SRV01$", func(h *enrich.HostHardening) { h.RunAsPPL, h.LSAProtected = -1, false }), // hors Tier 0 : RMP-PROTO-031
+		), []string{"DC01$", "SRV-CA$"}, "DC01$ (contrôleur de domaine, tier0) : protection de LSA non configurée (désactivée) (source : registre du DC (non configuré))."},
+		{"RMP-PROTO-031", hosts(
+			hh("SRV01$", func(h *enrich.HostHardening) {
+				h.Tier, h.RunAsPPL, h.LSAProtected, h.LSAProtectionState, h.RunAsPPLOrigin = "tier1", -1, false, enrich.StateNotConfigured, "aucune GPO ne le configure"
+				h.LSAProtectionLabel = "non configurée (désactivée)"
+			}),
+			hh("PC01$", func(h *enrich.HostHardening) {
+				h.RunAsPPL, h.LSAProtected, h.LSAProtectionState = -1, false, enrich.StateDefaultClient
+			}),
+			hh("PC02$", func(h *enrich.HostHardening) {
+				h.RunAsPPL, h.LSAProtected, h.LSAProtectionState, h.LSAProtectionLabel = 0, false, enrich.StateDisabled, "désactivée (RunAsPPL = 0)"
+				h.RunAsPPLOrigin = "GPO « Legacy »"
+			}),
+			hh("SRV-T0$", func(h *enrich.HostHardening) { h.Tier, h.LSAProtected = "tier0", false }), // RMP-PROTO-030
+			hh("DC01$", func(h *enrich.HostHardening) { h.LSAProtected = false }),
+		), []string{"PC02$", "SRV01$"}, "PC02$ (poste de travail) : protection de LSA désactivée (RunAsPPL = 0) (source : GPO « Legacy »)."},
+		{"RMP-PROTO-032", hosts(
+			hh("SRV01$", func(h *enrich.HostHardening) {
+				h.LsaCfgFlags, h.CredentialGuardState, h.CredentialGuardEnabled, h.LsaCfgFlagsOrigin = -1, enrich.StateNotConfigured, false, "aucune GPO ne le configure"
+				h.CredentialGuardLabel = "non configuré (inactif sur ce système)"
+			}),
+			hh("PC01$", func(h *enrich.HostHardening) {
+				h.LsaCfgFlags, h.CredentialGuardState, h.CredentialGuardEnabled = 0, enrich.StateDisabled, false
+				h.CredentialGuardLabel, h.LsaCfgFlagsOrigin = "désactivé par GPO", "GPO « Legacy VPN »"
+			}),
+			hh("PC02$", func(h *enrich.HostHardening) { h.CredentialGuardState = enrich.StateDefault }),
+			hh("DC01$"),
+		), []string{"PC01$", "SRV01$"}, "PC01$ (poste de travail, Windows 11 Entreprise) : Credential Guard désactivé par GPO (LsaCfgFlags : GPO « Legacy VPN »)."},
+
 		{"RMP-PKI-002", enrich.Result{Templates: []enrich.Template{
 			tpl("HitAny", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{model.EKUAnyPurpose} }),
 			tpl("HitNoEKU", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{} }),
@@ -834,7 +877,29 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 72 {
-		t.Errorf("%d règles intégrées, 72 attendues", len(rs))
+	if len(rs) != 75 {
+		t.Errorf("%d règles intégrées, 75 attendues", len(rs))
+	}
+}
+
+// TestScope : seuls les objets de la portée sont évalués et comptés.
+func TestScope(t *testing.T) {
+	rs, err := Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := Compile(byID(t, rs, "RMP-PROTO-029"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceSMBGPOContent}}}
+	er := hosts(hh("DC01$"), hh("PC01$"), hh("SRV01$"))
+	if f := c.Evaluate(snap, &er); f.Status != StatusPass || f.Checked != 1 {
+		t.Errorf("statut %s, %d examiné(s) (1 attendu)", f.Status, f.Checked)
+	}
+	bad := *byID(t, rs, "RMP-PROTO-029")
+	bad.Condition.Scope = "obj.inconnu"
+	if _, err := Compile(&bad); err == nil || !strings.Contains(err.Error(), "portée invalide") {
+		t.Errorf("portée invalide : %v", err)
 	}
 }

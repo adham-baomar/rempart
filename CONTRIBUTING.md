@@ -64,6 +64,7 @@ existante de la même collection.
 | `target.collection` | voir ci-dessous | Objets parcourus. |
 | `target.requires` | `ldap`, `ldap_sd`, `ldap_schema`, `ldap_adcs`, `smb_sysvol`, `rpc_registry`… | Sources sans lesquelles la règle est non évaluée. |
 | `condition.where` | expression [expr](https://expr-lang.org/) | Vraie pour un objet en défaut. L'objet est `obj`. |
+| `condition.scope` | expression expr, facultative | Objets concernés par la règle : seuls ceux-là sont évalués et comptés comme examinés (par exemple `obj.role == "dc"`). |
 | `evidence` | `fields`, `message` | Champs copiés dans la preuve et message au format `text/template`. |
 | `remediation` | `summary`, `effort` (1 à 5), `powershell` | Correction proposée. |
 

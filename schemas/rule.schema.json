@@ -252,6 +252,11 @@
           "type": "string",
           "minLength": 1
         },
+        "scope": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Objets concernés (expr) : seuls ceux-là sont évalués et comptés comme examinés."
+        },
         "aggregate": {
           "type": "string"
         }

@@ -31,8 +31,10 @@ target:
   requires: [ldap, smb_gpo_content]
 condition:
   engine: expr
+  scope: |
+    obj.role == "dc"
   where: |
-    obj.role == "dc" && !obj.ntlmAudited
+    !obj.ntlmAudited
 evidence:
   fields:
     - name

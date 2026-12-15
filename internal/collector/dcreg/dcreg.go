@@ -6,7 +6,9 @@
 //	HKLM\SYSTEM\CurrentControlSet\Services\NTDS\Parameters
 //	    LDAPServerIntegrity (signature LDAP), LdapEnforceChannelBinding
 //	HKLM\SYSTEM\CurrentControlSet\Control\Lsa
-//	    LmCompatibilityLevel (LM et NTLMv1), NoLMHash
+//	    LmCompatibilityLevel (LM et NTLMv1), NoLMHash, RunAsPPL
+//	HKLM\SOFTWARE\Policies\Microsoft\Windows\System
+//	    RunAsPPL (stratégie « Configure LSASS to run as a protected process »)
 //	HKLM\SYSTEM\CurrentControlSet\Control\Lsa\MSV1_0
 //	    NTLMMinClientSec, NTLMMinServerSec, RestrictSendingNTLMTraffic,
 //	    AuditReceivingNTLMTraffic

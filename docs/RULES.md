@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-72 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+75 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -88,6 +88,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-025](#rmp-proto-025) | élevée | Signature SMB non exigée par un contrôleur de domaine |
 | [RMP-PROTO-026](#rmp-proto-026) | élevée | Ordinateurs qui envoient des réponses NTLMv1 ou LM |
 | [RMP-PROTO-027](#rmp-proto-027) | élevée | Hachage LM des mots de passe conservé |
+| [RMP-PROTO-030](#rmp-proto-030) | élevée | Protection de LSA absente sur les contrôleurs de domaine et le Tier 0 |
 | [RMP-PROTO-001](#rmp-proto-001) | moyenne | Tout utilisateur peut joindre des ordinateurs au domaine (MachineAccountQuota) |
 | [RMP-PROTO-002](#rmp-proto-002) | moyenne | Politique de mots de passe du domaine trop faible |
 | [RMP-PROTO-004](#rmp-proto-004) | moyenne | Aucun verrouillage de compte après échecs d'authentification |
@@ -97,6 +98,8 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-019](#rmp-proto-019) | moyenne | Comptes Tier 0 ajoutés par GPO aux administrateurs ou au Bureau à distance de machines hors Tier 0 |
 | [RMP-PROTO-022](#rmp-proto-022) | moyenne | Liaison de canal LDAP (EPA) non exigée par un contrôleur de domaine |
 | [RMP-PROTO-028](#rmp-proto-028) | moyenne | Sécurité de session NTLM minimale insuffisante |
+| [RMP-PROTO-031](#rmp-proto-031) | moyenne | Protection de LSA absente sur les serveurs et postes |
+| [RMP-PROTO-032](#rmp-proto-032) | moyenne | Credential Guard inactif sur les serveurs et postes |
 | [RMP-PROTO-005](#rmp-proto-005) | faible | Niveau fonctionnel du domaine inférieur à Windows Server 2016 |
 | [RMP-PROTO-011](#rmp-proto-011) | faible | Mot de passe LAPS expiré depuis plus de 30 jours sur un ordinateur actif |
 | [RMP-PROTO-029](#rmp-proto-029) | faible | Contrôleurs de domaine sans audit de NTLM |
@@ -4431,10 +4434,16 @@ Write-Host "$name = $want écrit dans la GPO « $GpoName » ; appliqué au proch
 
 Une GPO règle « Sécurité réseau : niveau d'authentification LAN Manager » (LmCompatibilityLevel) sous 3 sur un serveur membre ou un poste de travail actif : comme client, il répond aux défis NTLM en NTLMv1 (et en LM sous 2). Un attaquant qui provoque une authentification (coercition, empoisonnement LLMNR/NBT-NS, partage piégé) obtient une réponse NTLMv1 qui se ramène au hachage NT du compte, y compris celui de l'ordinateur, par tables précalculées ou cassage de DES. Windows vaut 3 par défaut (NTLMv2 seulement) : seule une GPO ou une configuration locale le dégrade. Les contrôleurs de domaine relèvent de RMP-PROTO-023. Valeur déduite des GPO qui s'appliquent à l'ordinateur (GptTmpl.inf et Registry.pol) ; une valeur posée localement n'est pas vue.
 
+Portée (objets examinés) :
+
+```
+obj.role != "dc"
+```
+
 Condition :
 
 ```
-obj.role != "dc" && obj.sendsNtlmv1
+obj.sendsNtlmv1
 ```
 
 **Correction** (effort 2) : Retirer la GPO qui abaisse le niveau, ou régler « Sécurité réseau : niveau d'authentification LAN Manager » sur « Envoyer uniquement les réponses NTLMv2. Refuser LM et NTLM » (5) dans une GPO liée aux UO des serveurs et des postes, après avoir vérifié qu'aucun ancien équipement n'exige NTLMv1.
@@ -4611,6 +4620,121 @@ foreach ($v in $values) {
     Write-Host "$($v.Name) = $($v.Want) écrit dans la GPO « $GpoName »."
 }
 Write-Host 'Appliqué au prochain rafraîchissement (gpupdate /force sur les ordinateurs, ou au prochain redémarrage).'
+```
+
+</details>
+
+### RMP-PROTO-030
+
+**Protection de LSA absente sur les contrôleurs de domaine et le Tier 0**
+
+*LSA protection missing on domain controllers and Tier 0*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `host_hardening` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1003.001 |
+
+LSASS ne tourne pas en processus protégé (RunAsPPL, « Configure LSASS to run as a protected process ») sur un contrôleur de domaine ou un ordinateur Tier 0 actif (serveur d'autorité de certification, poste d'administration…). Un attaquant administrateur local de la machine lit alors la mémoire de LSASS (Mimikatz, procdump) et y récupère les identifiants des comptes Tier 0 qui s'y sont connectés : hachages NT, tickets Kerberos, parfois mots de passe. La protection oblige à charger un pilote signé pour la contourner, ce qui est bruyant et souvent détecté. Valeur lue dans le registre des DC quand il est collecté (la stratégie l'emporte sur la valeur directe), sinon déduite des GPO (modèles d'administration, Registry.pol, préférences de registre non ciblées). Une valeur posée localement n'est pas vue.
+
+Portée (objets examinés) :
+
+```
+obj.role == "dc" || obj.tier == "tier0"
+```
+
+Condition :
+
+```
+!obj.lsaProtected
+```
+
+**Correction** (effort 2) : Activer « Configure LSASS to run as a protected process » (ou la préférence de registre RunAsPPL) dans les GPO des contrôleurs de domaine et des UO Tier 0, après une phase d'audit qui vérifie que tous les modules d'authentification et pilotes chargés par LSASS sont signés.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory, GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-030 - Protection de LSA (LSASS en processus protégé, RunAsPPL).
+.DESCRIPTION
+    Lit RunAsPPL (sur chaque contrôleur de domaine et, avec -SearchBase, sur les ordinateurs
+    de l'UO Tier 0 indiquée) dans
+    HKLM\SOFTWARE\Policies\Microsoft\Windows\System et
+    HKLM\SYSTEM\CurrentControlSet\Control\Lsa (registre à distance ; un
+    ordinateur injoignable est signalé et ignoré), et l'événement WinInit 12
+    (« LSASS.exe was started as a protected process ») du dernier démarrage
+    quand le journal Système est lisible.
+    Par défaut, simulation seulement. Avec -Apply, sauvegarde la GPO indiquée
+    (Backup-GPO) puis y écrit RunAsPPL = -Mode dans
+    HKLM\SYSTEM\CurrentControlSet\Control\Lsa (Set-GPRegistryValue) ; actif
+    au redémarrage suivant. -Mode 2 (défaut) : sans verrou UEFI, réversible
+    par GPO ; -Mode 1 : avec verrou UEFI, qui ne se retire qu'avec l'outil
+    LSA Protected Process Opt-out.
+    Tester d'abord en mode audit (IFEO LSASS.exe, AuditLevel = 8 ;
+    événements CodeIntegrity 3065 et 3066) : un module d'authentification
+    ou un pilote non signé par Microsoft ne sera plus chargé.
+.EXAMPLE
+    .\RMP-PROTO-030.ps1 -SearchBase 'OU=T0,OU=ADMIN,DC=corp,DC=local'
+.EXAMPLE
+    .\RMP-PROTO-030.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [string] $GpoName = 'Default Domain Controllers Policy',
+    [string] $SearchBase,
+    [ValidateSet(1, 2)] [int] $Mode = 2,
+    [switch] $Apply,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-030')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$targets = @(Get-ADDomainController -Filter * -Server $Domain | ForEach-Object { $_.HostName })
+if ($SearchBase) {
+    $targets += Get-ADComputer -Filter 'Enabled -eq $true' -SearchBase $SearchBase -Server $Domain -Properties DNSHostName |
+        Where-Object DNSHostName | ForEach-Object { $_.DNSHostName }
+}
+$targets = $targets | Sort-Object -Unique
+$bad = 0
+foreach ($h in $targets) {
+    try {
+        $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $h)
+        $vals = foreach ($key in 'SOFTWARE\Policies\Microsoft\Windows\System', 'SYSTEM\CurrentControlSet\Control\Lsa') {
+            $k = $hklm.OpenSubKey($key)
+            if ($k) { $k.GetValue('RunAsPPL'); $k.Close() } else { $null }
+        }
+        $hklm.Close()
+    } catch { Write-Warning "$h : registre illisible ($($_.Exception.Message))"; continue }
+    $v = @($vals | Where-Object { $null -ne $_ } | Select-Object -First 1)
+    $ok = $v.Count -gt 0 -and @(1, 2) -contains [int]$v[0]
+    $running = 'inconnu'
+    try {
+        $ev = Get-WinEvent -ComputerName $h -FilterHashtable @{ LogName = 'System'; ProviderName = 'Wininit'; Id = 12 } -MaxEvents 1 -ErrorAction Stop
+        $running = 'oui (' + $ev.TimeCreated + ')'
+    } catch { }
+    if (-not $ok) { $bad++ }
+    [pscustomobject]@{ Ordinateur = $h; RunAsPPL = $(if ($v.Count) { $v[0] } else { 'non configuré' }); LsassProtégé = $running; Conforme = $ok }
+}
+if ($bad -eq 0) { Write-Host 'Aucun ordinateur lu n''est en défaut.' }
+if (-not $Apply) {
+    Write-Host "Simulation : $bad ordinateur(s) non conforme(s). Relancer avec -GpoName <GPO> -Apply pour écrire RunAsPPL = $Mode dans une GPO."
+    return
+}
+if (-not $GpoName) { throw 'Préciser -GpoName : la GPO (liée aux UO concernées) qui recevra la valeur.' }
+$gpo = Get-GPO -Name $GpoName -Domain $Domain
+New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-030' | Out-Null
+Write-Host "GPO sauvegardée dans $BackupDirectory"
+Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa' -ValueName 'RunAsPPL' -Type DWord -Value $Mode | Out-Null
+Write-Host "RunAsPPL = $Mode écrit dans la GPO « $GpoName » ; actif après gpupdate et redémarrage des ordinateurs."
 ```
 
 </details>
@@ -5270,6 +5394,226 @@ Write-Host 'Appliqué au prochain rafraîchissement (gpupdate /force sur les ord
 
 </details>
 
+### RMP-PROTO-031
+
+**Protection de LSA absente sur les serveurs et postes**
+
+*LSA protection missing on servers and workstations*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 3 |
+| Statut | stable (révision 1) |
+| Collection | `host_hardening` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1003.001 |
+
+LSASS ne tourne pas en processus protégé (RunAsPPL) sur un serveur membre ou un poste de travail actif hors Tier 0. Les identifiants des comptes qui s'y connectent (administrateurs du tier, comptes de service, utilisateurs) se lisent dans la mémoire de LSASS dès qu'un attaquant y est administrateur local, et servent à rebondir vers d'autres machines. Sur une nouvelle installation de Windows 11 22H2 ou plus récent compatible HVCI, la protection est active par défaut sans configuration : ces postes ne sont pas signalés, car l'annuaire ne permet pas de le vérifier. Valeur déduite des GPO (modèles d'administration, Registry.pol, préférences de registre non ciblées) ; une valeur posée localement n'est pas vue.
+
+Portée (objets examinés) :
+
+```
+obj.role != "dc" && obj.tier != "tier0"
+```
+
+Condition :
+
+```
+!obj.lsaProtected && obj.lsaProtectionState != "default-client"
+```
+
+**Correction** (effort 2) : Activer la protection de LSA par GPO sur les UO des serveurs puis des postes, en commençant par le mode audit (événements CodeIntegrity 3065 et 3066) pour repérer les modules non signés.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory, GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-031 - Protection de LSA (LSASS en processus protégé, RunAsPPL).
+.DESCRIPTION
+    Lit RunAsPPL (sur les ordinateurs Windows actifs autres que les contrôleurs de domaine
+    (connectés depuis 90 jours ; -SearchBase pour limiter à une UO)) dans
+    HKLM\SOFTWARE\Policies\Microsoft\Windows\System et
+    HKLM\SYSTEM\CurrentControlSet\Control\Lsa (registre à distance ; un
+    ordinateur injoignable est signalé et ignoré), et l'événement WinInit 12
+    (« LSASS.exe was started as a protected process ») du dernier démarrage
+    quand le journal Système est lisible.
+    Par défaut, simulation seulement. Avec -Apply, sauvegarde la GPO indiquée
+    (Backup-GPO) puis y écrit RunAsPPL = -Mode dans
+    HKLM\SYSTEM\CurrentControlSet\Control\Lsa (Set-GPRegistryValue) ; actif
+    au redémarrage suivant. -Mode 2 (défaut) : sans verrou UEFI, réversible
+    par GPO ; -Mode 1 : avec verrou UEFI, qui ne se retire qu'avec l'outil
+    LSA Protected Process Opt-out.
+    Tester d'abord en mode audit (IFEO LSASS.exe, AuditLevel = 8 ;
+    événements CodeIntegrity 3065 et 3066) : un module d'authentification
+    ou un pilote non signé par Microsoft ne sera plus chargé.
+.EXAMPLE
+    .\RMP-PROTO-031.ps1
+.EXAMPLE
+    .\RMP-PROTO-031.ps1 -GpoName 'SEC - Protection LSA' -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [string] $GpoName,
+    [string] $SearchBase,
+    [ValidateSet(1, 2)] [int] $Mode = 2,
+    [switch] $Apply,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-031')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$limit = (Get-Date).AddDays(-90)
+$search = @{ Filter = 'Enabled -eq $true -and OperatingSystem -like "Windows*"'; Properties = 'DNSHostName','LastLogonDate','PrimaryGroupID'; Server = $Domain }
+if ($SearchBase) { $search.SearchBase = $SearchBase }
+# Contrôleurs de domaine (groupe principal 516 ou 521) écartés : voir RMP-PROTO-030.
+$targets = Get-ADComputer @search | Where-Object { $_.LastLogonDate -ge $limit -and $_.DNSHostName -and @(516, 521) -notcontains $_.PrimaryGroupID } | ForEach-Object { $_.DNSHostName }
+$bad = 0
+foreach ($h in $targets) {
+    try {
+        $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $h)
+        $vals = foreach ($key in 'SOFTWARE\Policies\Microsoft\Windows\System', 'SYSTEM\CurrentControlSet\Control\Lsa') {
+            $k = $hklm.OpenSubKey($key)
+            if ($k) { $k.GetValue('RunAsPPL'); $k.Close() } else { $null }
+        }
+        $hklm.Close()
+    } catch { Write-Warning "$h : registre illisible ($($_.Exception.Message))"; continue }
+    $v = @($vals | Where-Object { $null -ne $_ } | Select-Object -First 1)
+    $ok = $v.Count -gt 0 -and @(1, 2) -contains [int]$v[0]
+    $running = 'inconnu'
+    try {
+        $ev = Get-WinEvent -ComputerName $h -FilterHashtable @{ LogName = 'System'; ProviderName = 'Wininit'; Id = 12 } -MaxEvents 1 -ErrorAction Stop
+        $running = 'oui (' + $ev.TimeCreated + ')'
+    } catch { }
+    if (-not $ok) { $bad++ }
+    [pscustomobject]@{ Ordinateur = $h; RunAsPPL = $(if ($v.Count) { $v[0] } else { 'non configuré' }); LsassProtégé = $running; Conforme = $ok }
+}
+if ($bad -eq 0) { Write-Host 'Aucun ordinateur lu n''est en défaut.' }
+if (-not $Apply) {
+    Write-Host "Simulation : $bad ordinateur(s) non conforme(s). Relancer avec -GpoName <GPO> -Apply pour écrire RunAsPPL = $Mode dans une GPO."
+    return
+}
+if (-not $GpoName) { throw 'Préciser -GpoName : la GPO (liée aux UO concernées) qui recevra la valeur.' }
+$gpo = Get-GPO -Name $GpoName -Domain $Domain
+New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-031' | Out-Null
+Write-Host "GPO sauvegardée dans $BackupDirectory"
+Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa' -ValueName 'RunAsPPL' -Type DWord -Value $Mode | Out-Null
+Write-Host "RunAsPPL = $Mode écrit dans la GPO « $GpoName » ; actif après gpupdate et redémarrage des ordinateurs."
+```
+
+</details>
+
+### RMP-PROTO-032
+
+**Credential Guard inactif sur les serveurs et postes**
+
+*Credential Guard not enabled on servers and workstations*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 3 |
+| Statut | stable (révision 1) |
+| Collection | `host_hardening` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1003.001 |
+
+Credential Guard n'est ni imposé par GPO ni actif par défaut sur un serveur membre ou un poste de travail actif : une GPO le désactive, ou aucune ne l'active sur un système qui ne l'active pas de lui-même (Windows 10, Windows 11 Professionnel, Windows Server 2022 et antérieurs). Sans lui, les hachages NT et les tickets Kerberos des sessions ouvertes restent dans la mémoire de LSASS, même protégé (RunAsPPL), et se volent avec un pilote. Credential Guard les isole dans un environnement virtualisé (VBS). Il est actif par défaut, si le matériel le permet, sur Windows 11 22H2+ Entreprise et Éducation et sur Windows Server 2025 membres d'un domaine : ces ordinateurs sont considérés conformes faute de GPO contraire (l'état réel se vérifie avec le script). Il est sans objet sur les contrôleurs de domaine. Valeurs déduites des GPO (stratégie DeviceGuard, sinon LsaCfgFlags direct).
+
+Portée (objets examinés) :
+
+```
+obj.role != "dc"
+```
+
+Condition :
+
+```
+!obj.credentialGuardEnabled
+```
+
+**Correction** (effort 3) : Activer « Activer la sécurité basée sur la virtualisation » avec la configuration Credential Guard (sans verrou UEFI d'abord) dans une GPO liée aux UO des serveurs et des postes, en commençant par le Tier 0 et le Tier 1 ; vérifier le matériel (UEFI, démarrage sécurisé, virtualisation) et les applications qui reposent sur NTLMv1, MS-CHAPv2 ou la délégation non contrainte.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory, GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-032 - Credential Guard sur les serveurs membres et les postes.
+.DESCRIPTION
+    Interroge Win32_DeviceGuard (CIM, espace root\Microsoft\Windows\DeviceGuard)
+    sur les ordinateurs Windows actifs autres que les contrôleurs de domaine
+    (connectés depuis 90 jours ; -SearchBase pour limiter à une UO) : Credential
+    Guard est actif si SecurityServicesRunning contient 1. Un ordinateur
+    injoignable est signalé et ignoré.
+    Par défaut, simulation seulement. Avec -Apply, sauvegarde la GPO indiquée
+    (Backup-GPO) puis y écrit la stratégie « Activer la sécurité basée sur la
+    virtualisation » (HKLM\SOFTWARE\Policies\Microsoft\Windows\DeviceGuard :
+    EnableVirtualizationBasedSecurity = 1, RequirePlatformSecurityFeatures = 1,
+    LsaCfgFlags = -Mode) ; actif au redémarrage sur le matériel compatible
+    (UEFI, démarrage sécurisé, virtualisation). -Mode 2 (défaut) : sans verrou
+    UEFI ; -Mode 1 : avec verrou UEFI, qui ne se retire pas par GPO.
+    Credential Guard bloque la délégation non contrainte, NTLMv1, MS-CHAPv2
+    et DES pour les identifiants protégés : vérifier les applications
+    (Wi-Fi/VPN en PEAP-MSCHAPv2 notamment) avant de l'imposer.
+.EXAMPLE
+    .\RMP-PROTO-032.ps1
+.EXAMPLE
+    .\RMP-PROTO-032.ps1 -GpoName 'SEC - Credential Guard' -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [string] $GpoName,
+    [string] $SearchBase,
+    [ValidateSet(1, 2)] [int] $Mode = 2,
+    [switch] $Apply,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-032')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$limit = (Get-Date).AddDays(-90)
+$search = @{ Filter = 'Enabled -eq $true -and OperatingSystem -like "Windows*"'; Properties = 'DNSHostName','LastLogonDate','PrimaryGroupID'; Server = $Domain }
+if ($SearchBase) { $search.SearchBase = $SearchBase }
+# Contrôleurs de domaine (groupe principal 516 ou 521) écartés : voir RMP-PROTO-030.
+$targets = Get-ADComputer @search | Where-Object { $_.LastLogonDate -ge $limit -and $_.DNSHostName -and @(516, 521) -notcontains $_.PrimaryGroupID } | ForEach-Object { $_.DNSHostName }
+$bad = 0
+foreach ($h in $targets) {
+    try {
+        $dg = Get-CimInstance -ComputerName $h -Namespace 'root\Microsoft\Windows\DeviceGuard' -ClassName Win32_DeviceGuard -ErrorAction Stop
+    } catch { Write-Warning "$h : Win32_DeviceGuard illisible ($($_.Exception.Message))"; continue }
+    $ok = @($dg.SecurityServicesRunning) -contains 1
+    if (-not $ok) { $bad++ }
+    [pscustomobject]@{ Ordinateur = $h; VBS = $dg.VirtualizationBasedSecurityStatus; Configuré = (@($dg.SecurityServicesConfigured) -contains 1); Actif = $ok }
+}
+if ($bad -eq 0) { Write-Host 'Credential Guard est actif sur tous les ordinateurs lus.' }
+if (-not $Apply) {
+    Write-Host "Simulation : $bad ordinateur(s) sans Credential Guard actif. Relancer avec -GpoName <GPO> -Apply pour l'activer par GPO."
+    return
+}
+if (-not $GpoName) { throw 'Préciser -GpoName : la GPO (liée aux UO concernées, hors contrôleurs de domaine) qui recevra la stratégie.' }
+$gpo = Get-GPO -Name $GpoName -Domain $Domain
+New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-032' | Out-Null
+Write-Host "GPO sauvegardée dans $BackupDirectory"
+$key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\DeviceGuard'
+foreach ($v in @(@{ N = 'EnableVirtualizationBasedSecurity'; V = 1 }, @{ N = 'RequirePlatformSecurityFeatures'; V = 1 }, @{ N = 'LsaCfgFlags'; V = $Mode })) {
+    Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key $key -ValueName $v.N -Type DWord -Value $v.V | Out-Null
+    Write-Host "$($v.N) = $($v.V) écrit dans la GPO « $GpoName »."
+}
+Write-Host 'Actif après gpupdate et redémarrage des ordinateurs compatibles.'
+```
+
+</details>
+
 ### RMP-PROTO-005
 
 **Niveau fonctionnel du domaine inférieur à Windows Server 2016**
@@ -5397,10 +5741,16 @@ foreach ($attr in 'msLAPS-PasswordExpirationTime', 'ms-Mcs-AdmPwdExpirationTime'
 
 Ni « Sécurité réseau : restreindre NTLM : auditer l'authentification NTLM dans ce domaine » (AuditNTLMInDomain) ni « … : auditer le trafic NTLM entrant » (AuditReceivingNTLMTraffic) ne sont activés sur un contrôleur de domaine. Sans ces journaux (Applications et services > Microsoft > Windows > NTLM > Operational), impossible de savoir quels clients et serveurs utilisent encore NTLM, préalable à toute restriction de NTLM et au passage du niveau LAN Manager à 5. Valeurs lues dans le registre des DC quand il est collecté, sinon déduites des GPO.
 
+Portée (objets examinés) :
+
+```
+obj.role == "dc"
+```
+
 Condition :
 
 ```
-obj.role == "dc" && !obj.ntlmAudited
+!obj.ntlmAudited
 ```
 
 **Correction** (effort 1) : Dans la GPO des contrôleurs de domaine, activer « Restreindre NTLM : auditer l'authentification NTLM dans ce domaine » (Activer tout, 7) et « Restreindre NTLM : auditer le trafic NTLM entrant » (pour tous les comptes, 2), puis exploiter le journal NTLM/Operational.

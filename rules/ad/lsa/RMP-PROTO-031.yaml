@@ -1,0 +1,130 @@
+# rules/ad/lsa/RMP-PROTO-031.yaml
+id: RMP-PROTO-031
+schema_version: 1
+revision: 1
+status: stable
+title: Protection de LSA absente sur les serveurs et postes
+description: >
+  LSASS ne tourne pas en processus protégé (RunAsPPL) sur un serveur membre
+  ou un poste de travail actif hors Tier 0. Les identifiants des comptes qui
+  s'y connectent (administrateurs du tier, comptes de service, utilisateurs)
+  se lisent dans la mémoire de LSASS dès qu'un attaquant y est administrateur
+  local, et servent à rebondir vers d'autres machines. Sur une nouvelle
+  installation de Windows 11 22H2 ou plus récent compatible HVCI, la
+  protection est active par défaut sans configuration : ces postes ne sont
+  pas signalés, car l'annuaire ne permet pas de le vérifier. Valeur déduite
+  des GPO (modèles d'administration, Registry.pol, préférences de registre
+  non ciblées) ; une valeur posée localement n'est pas vue.
+i18n:
+  en:
+    title: LSA protection missing on servers and workstations
+category: protocols_gpo
+severity: medium
+anssi_level: 3
+weight: 3
+saturation: 20
+tiering: any
+tags: [lsa, lsass, credential-theft, lateral-movement, hardening]
+references:
+  mitre:
+    - T1003.001
+target:
+  collection: host_hardening
+  requires: [ldap, smb_gpo_content]
+condition:
+  engine: expr
+  scope: |
+    obj.role != "dc" && obj.tier != "tier0"
+  where: |
+    !obj.lsaProtected && obj.lsaProtectionState != "default-client"
+evidence:
+  fields:
+    - name
+    - roleLabel
+    - tier
+    - lsaProtectionLabel
+    - runAsPplOrigin
+  message: >-
+    {{ .name }} ({{ .roleLabel }}{{ if .tier }}, {{ .tier }}{{ end }}) : protection de LSA {{ .lsaProtectionLabel }} (source : {{ .runAsPplOrigin }}).
+remediation:
+  summary: >
+    Activer la protection de LSA par GPO sur les UO des serveurs puis des postes,
+    en commençant par le mode audit (événements CodeIntegrity 3065 et 3066)
+    pour repérer les modules non signés.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory, GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-PROTO-031 - Protection de LSA (LSASS en processus protégé, RunAsPPL).
+    .DESCRIPTION
+        Lit RunAsPPL (sur les ordinateurs Windows actifs autres que les contrôleurs de domaine
+        (connectés depuis 90 jours ; -SearchBase pour limiter à une UO)) dans
+        HKLM\SOFTWARE\Policies\Microsoft\Windows\System et
+        HKLM\SYSTEM\CurrentControlSet\Control\Lsa (registre à distance ; un
+        ordinateur injoignable est signalé et ignoré), et l'événement WinInit 12
+        (« LSASS.exe was started as a protected process ») du dernier démarrage
+        quand le journal Système est lisible.
+        Par défaut, simulation seulement. Avec -Apply, sauvegarde la GPO indiquée
+        (Backup-GPO) puis y écrit RunAsPPL = -Mode dans
+        HKLM\SYSTEM\CurrentControlSet\Control\Lsa (Set-GPRegistryValue) ; actif
+        au redémarrage suivant. -Mode 2 (défaut) : sans verrou UEFI, réversible
+        par GPO ; -Mode 1 : avec verrou UEFI, qui ne se retire qu'avec l'outil
+        LSA Protected Process Opt-out.
+        Tester d'abord en mode audit (IFEO LSASS.exe, AuditLevel = 8 ;
+        événements CodeIntegrity 3065 et 3066) : un module d'authentification
+        ou un pilote non signé par Microsoft ne sera plus chargé.
+    .EXAMPLE
+        .\RMP-PROTO-031.ps1
+    .EXAMPLE
+        .\RMP-PROTO-031.ps1 -GpoName 'SEC - Protection LSA' -Apply
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Domain = $env:USERDNSDOMAIN,
+        [string] $GpoName,
+        [string] $SearchBase,
+        [ValidateSet(1, 2)] [int] $Mode = 2,
+        [switch] $Apply,
+        [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-031')
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $limit = (Get-Date).AddDays(-90)
+    $search = @{ Filter = 'Enabled -eq $true -and OperatingSystem -like "Windows*"'; Properties = 'DNSHostName','LastLogonDate','PrimaryGroupID'; Server = $Domain }
+    if ($SearchBase) { $search.SearchBase = $SearchBase }
+    # Contrôleurs de domaine (groupe principal 516 ou 521) écartés : voir RMP-PROTO-030.
+    $targets = Get-ADComputer @search | Where-Object { $_.LastLogonDate -ge $limit -and $_.DNSHostName -and @(516, 521) -notcontains $_.PrimaryGroupID } | ForEach-Object { $_.DNSHostName }
+    $bad = 0
+    foreach ($h in $targets) {
+        try {
+            $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $h)
+            $vals = foreach ($key in 'SOFTWARE\Policies\Microsoft\Windows\System', 'SYSTEM\CurrentControlSet\Control\Lsa') {
+                $k = $hklm.OpenSubKey($key)
+                if ($k) { $k.GetValue('RunAsPPL'); $k.Close() } else { $null }
+            }
+            $hklm.Close()
+        } catch { Write-Warning "$h : registre illisible ($($_.Exception.Message))"; continue }
+        $v = @($vals | Where-Object { $null -ne $_ } | Select-Object -First 1)
+        $ok = $v.Count -gt 0 -and @(1, 2) -contains [int]$v[0]
+        $running = 'inconnu'
+        try {
+            $ev = Get-WinEvent -ComputerName $h -FilterHashtable @{ LogName = 'System'; ProviderName = 'Wininit'; Id = 12 } -MaxEvents 1 -ErrorAction Stop
+            $running = 'oui (' + $ev.TimeCreated + ')'
+        } catch { }
+        if (-not $ok) { $bad++ }
+        [pscustomobject]@{ Ordinateur = $h; RunAsPPL = $(if ($v.Count) { $v[0] } else { 'non configuré' }); LsassProtégé = $running; Conforme = $ok }
+    }
+    if ($bad -eq 0) { Write-Host 'Aucun ordinateur lu n''est en défaut.' }
+    if (-not $Apply) {
+        Write-Host "Simulation : $bad ordinateur(s) non conforme(s). Relancer avec -GpoName <GPO> -Apply pour écrire RunAsPPL = $Mode dans une GPO."
+        return
+    }
+    if (-not $GpoName) { throw 'Préciser -GpoName : la GPO (liée aux UO concernées) qui recevra la valeur.' }
+    $gpo = Get-GPO -Name $GpoName -Domain $Domain
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-031' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+    Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa' -ValueName 'RunAsPPL' -Type DWord -Value $Mode | Out-Null
+    Write-Host "RunAsPPL = $Mode écrit dans la GPO « $GpoName » ; actif après gpupdate et redémarrage des ordinateurs."

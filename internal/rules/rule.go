@@ -65,8 +65,11 @@ type Rule struct {
 		Requires   []string `yaml:"requires" json:"requires"`
 	} `yaml:"target" json:"target"`
 	Condition struct {
-		Engine    string `yaml:"engine" json:"engine"`
-		Where     string `yaml:"where" json:"where"`
+		Engine string `yaml:"engine" json:"engine"`
+		Where  string `yaml:"where" json:"where"`
+		// Scope (facultatif) : objets de la collection concernés par la
+		// règle ; seuls ceux-là sont évalués et comptés comme examinés.
+		Scope     string `yaml:"scope" json:"scope,omitempty"`
 		Aggregate string `yaml:"aggregate" json:"aggregate,omitempty"`
 	} `yaml:"condition" json:"condition"`
 	Evidence struct {

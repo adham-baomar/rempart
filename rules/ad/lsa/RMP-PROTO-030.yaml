@@ -1,0 +1,134 @@
+# rules/ad/lsa/RMP-PROTO-030.yaml
+id: RMP-PROTO-030
+schema_version: 1
+revision: 1
+status: stable
+title: Protection de LSA absente sur les contrôleurs de domaine et le Tier 0
+description: >
+  LSASS ne tourne pas en processus protégé (RunAsPPL, « Configure LSASS
+  to run as a protected process ») sur un contrôleur de domaine ou un
+  ordinateur Tier 0 actif (serveur d'autorité de certification, poste
+  d'administration…). Un attaquant administrateur local de la machine lit
+  alors la mémoire de LSASS (Mimikatz, procdump) et y récupère les
+  identifiants des comptes Tier 0 qui s'y sont connectés : hachages NT,
+  tickets Kerberos, parfois mots de passe. La protection oblige à charger
+  un pilote signé pour la contourner, ce qui est bruyant et souvent
+  détecté. Valeur lue dans le registre des DC quand il est collecté (la
+  stratégie l'emporte sur la valeur directe), sinon déduite des GPO
+  (modèles d'administration, Registry.pol, préférences de registre non
+  ciblées). Une valeur posée localement n'est pas vue.
+i18n:
+  en:
+    title: LSA protection missing on domain controllers and Tier 0
+category: protocols_gpo
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 5
+tiering: any
+tags: [lsa, lsass, credential-theft, tier0, hardening]
+references:
+  mitre:
+    - T1003.001
+target:
+  collection: host_hardening
+  requires: [ldap, smb_gpo_content]
+condition:
+  engine: expr
+  scope: |
+    obj.role == "dc" || obj.tier == "tier0"
+  where: |
+    !obj.lsaProtected
+evidence:
+  fields:
+    - name
+    - roleLabel
+    - tier
+    - lsaProtectionLabel
+    - runAsPplOrigin
+  message: >-
+    {{ .name }} ({{ .roleLabel }}, {{ .tier }}) : protection de LSA {{ .lsaProtectionLabel }} (source : {{ .runAsPplOrigin }}).
+remediation:
+  summary: >
+    Activer « Configure LSASS to run as a protected process » (ou la
+    préférence de registre RunAsPPL) dans les GPO des contrôleurs de domaine
+    et des UO Tier 0, après une phase d'audit qui vérifie que tous les
+    modules d'authentification et pilotes chargés par LSASS sont signés.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory, GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-PROTO-030 - Protection de LSA (LSASS en processus protégé, RunAsPPL).
+    .DESCRIPTION
+        Lit RunAsPPL (sur chaque contrôleur de domaine et, avec -SearchBase, sur les ordinateurs
+        de l'UO Tier 0 indiquée) dans
+        HKLM\SOFTWARE\Policies\Microsoft\Windows\System et
+        HKLM\SYSTEM\CurrentControlSet\Control\Lsa (registre à distance ; un
+        ordinateur injoignable est signalé et ignoré), et l'événement WinInit 12
+        (« LSASS.exe was started as a protected process ») du dernier démarrage
+        quand le journal Système est lisible.
+        Par défaut, simulation seulement. Avec -Apply, sauvegarde la GPO indiquée
+        (Backup-GPO) puis y écrit RunAsPPL = -Mode dans
+        HKLM\SYSTEM\CurrentControlSet\Control\Lsa (Set-GPRegistryValue) ; actif
+        au redémarrage suivant. -Mode 2 (défaut) : sans verrou UEFI, réversible
+        par GPO ; -Mode 1 : avec verrou UEFI, qui ne se retire qu'avec l'outil
+        LSA Protected Process Opt-out.
+        Tester d'abord en mode audit (IFEO LSASS.exe, AuditLevel = 8 ;
+        événements CodeIntegrity 3065 et 3066) : un module d'authentification
+        ou un pilote non signé par Microsoft ne sera plus chargé.
+    .EXAMPLE
+        .\RMP-PROTO-030.ps1 -SearchBase 'OU=T0,OU=ADMIN,DC=corp,DC=local'
+    .EXAMPLE
+        .\RMP-PROTO-030.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Domain = $env:USERDNSDOMAIN,
+        [string] $GpoName = 'Default Domain Controllers Policy',
+        [string] $SearchBase,
+        [ValidateSet(1, 2)] [int] $Mode = 2,
+        [switch] $Apply,
+        [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-030')
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $targets = @(Get-ADDomainController -Filter * -Server $Domain | ForEach-Object { $_.HostName })
+    if ($SearchBase) {
+        $targets += Get-ADComputer -Filter 'Enabled -eq $true' -SearchBase $SearchBase -Server $Domain -Properties DNSHostName |
+            Where-Object DNSHostName | ForEach-Object { $_.DNSHostName }
+    }
+    $targets = $targets | Sort-Object -Unique
+    $bad = 0
+    foreach ($h in $targets) {
+        try {
+            $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $h)
+            $vals = foreach ($key in 'SOFTWARE\Policies\Microsoft\Windows\System', 'SYSTEM\CurrentControlSet\Control\Lsa') {
+                $k = $hklm.OpenSubKey($key)
+                if ($k) { $k.GetValue('RunAsPPL'); $k.Close() } else { $null }
+            }
+            $hklm.Close()
+        } catch { Write-Warning "$h : registre illisible ($($_.Exception.Message))"; continue }
+        $v = @($vals | Where-Object { $null -ne $_ } | Select-Object -First 1)
+        $ok = $v.Count -gt 0 -and @(1, 2) -contains [int]$v[0]
+        $running = 'inconnu'
+        try {
+            $ev = Get-WinEvent -ComputerName $h -FilterHashtable @{ LogName = 'System'; ProviderName = 'Wininit'; Id = 12 } -MaxEvents 1 -ErrorAction Stop
+            $running = 'oui (' + $ev.TimeCreated + ')'
+        } catch { }
+        if (-not $ok) { $bad++ }
+        [pscustomobject]@{ Ordinateur = $h; RunAsPPL = $(if ($v.Count) { $v[0] } else { 'non configuré' }); LsassProtégé = $running; Conforme = $ok }
+    }
+    if ($bad -eq 0) { Write-Host 'Aucun ordinateur lu n''est en défaut.' }
+    if (-not $Apply) {
+        Write-Host "Simulation : $bad ordinateur(s) non conforme(s). Relancer avec -GpoName <GPO> -Apply pour écrire RunAsPPL = $Mode dans une GPO."
+        return
+    }
+    if (-not $GpoName) { throw 'Préciser -GpoName : la GPO (liée aux UO concernées) qui recevra la valeur.' }
+    $gpo = Get-GPO -Name $GpoName -Domain $Domain
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-030' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+    Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa' -ValueName 'RunAsPPL' -Type DWord -Value $Mode | Out-Null
+    Write-Host "RunAsPPL = $Mode écrit dans la GPO « $GpoName » ; actif après gpupdate et redémarrage des ordinateurs."

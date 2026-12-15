@@ -5,8 +5,8 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
-72 règles. Nouvelle collecte requise (Windows, `--auth sspi`) pour lire `Registry.pol` et les
-nouvelles valeurs NTLM du registre des DC. Le format du snapshot reste en version 1 (champs
+75 règles. Nouvelle collecte requise (Windows, `--auth sspi`) pour lire `Registry.pol`, les
+préférences de registre et les nouvelles valeurs du registre des DC. Le format du snapshot reste en version 1 (champs
 facultatifs).
 
 ### Ajouté
@@ -29,6 +29,21 @@ facultatifs).
 - **RMP-PROTO-028** (moyenne) : sécurité de session NTLM minimale sans NTLMv2 ou sans
   128 bits.
 - **RMP-PROTO-029** (faible) : contrôleur de domaine sans audit de NTLM.
+- **Préférences de registre** (`Machine/Preferences/Registry/Registry.xml`) : valeurs des clés
+  suivies ; une préférence désactivée ou supprimée est ignorée, une préférence soumise à un
+  ciblage n'est pas retenue. Dans une GPO, les préférences l'emportent sur le modèle de
+  sécurité, qui l'emporte sur `Registry.pol`.
+- **Protection de LSA et Credential Guard** dans `host_hardening` : RunAsPPL (stratégie
+  « Configure LSASS to run as a protected process » ou valeur directe ; registre des DC),
+  LsaCfgFlags et EnableVirtualizationBasedSecurity (stratégie DeviceGuard ou valeurs
+  directes), défauts de Windows 11 et Windows Server 2025 pris en compte.
+- **RMP-PROTO-030** (élevée) : protection de LSA absente sur un DC ou un ordinateur Tier 0.
+- **RMP-PROTO-031** (moyenne) : protection de LSA absente sur un serveur ou un poste hors
+  Tier 0.
+- **RMP-PROTO-032** (moyenne) : Credential Guard ni imposé ni actif par défaut sur un serveur
+  ou un poste.
+- Règles : champ facultatif `condition.scope`, objets concernés par la règle (seuls ceux-là
+  sont évalués et comptés comme examinés).
 
 ## [1.4.0] - 2026-12-15
 

@@ -1,0 +1,128 @@
+# rules/ad/lsa/RMP-PROTO-032.yaml
+id: RMP-PROTO-032
+schema_version: 1
+revision: 1
+status: stable
+title: Credential Guard inactif sur les serveurs et postes
+description: >
+  Credential Guard n'est ni imposé par GPO ni actif par défaut sur un
+  serveur membre ou un poste de travail actif : une GPO le désactive, ou
+  aucune ne l'active sur un système qui ne l'active pas de lui-même
+  (Windows 10, Windows 11 Professionnel, Windows Server 2022 et antérieurs).
+  Sans lui, les hachages NT et les tickets Kerberos des sessions ouvertes
+  restent dans la mémoire de LSASS, même protégé (RunAsPPL), et se volent
+  avec un pilote. Credential Guard les isole dans un environnement
+  virtualisé (VBS). Il est actif par défaut, si le matériel le permet, sur
+  Windows 11 22H2+ Entreprise et Éducation et sur Windows Server 2025
+  membres d'un domaine : ces ordinateurs sont considérés conformes faute de
+  GPO contraire (l'état réel se vérifie avec le script). Il est sans objet
+  sur les contrôleurs de domaine. Valeurs déduites des GPO (stratégie
+  DeviceGuard, sinon LsaCfgFlags direct).
+i18n:
+  en:
+    title: Credential Guard not enabled on servers and workstations
+category: protocols_gpo
+severity: medium
+anssi_level: 3
+weight: 3
+saturation: 20
+tiering: any
+tags: [credential-guard, vbs, lsass, credential-theft, hardening]
+references:
+  mitre:
+    - T1003.001
+target:
+  collection: host_hardening
+  requires: [ldap, smb_gpo_content]
+condition:
+  engine: expr
+  scope: |
+    obj.role != "dc"
+  where: |
+    !obj.credentialGuardEnabled
+evidence:
+  fields:
+    - name
+    - roleLabel
+    - operatingSystem
+    - credentialGuardLabel
+    - lsaCfgFlagsOrigin
+  message: >-
+    {{ .name }} ({{ .roleLabel }}, {{ .operatingSystem }}) : Credential Guard {{ .credentialGuardLabel }} (LsaCfgFlags : {{ .lsaCfgFlagsOrigin }}).
+remediation:
+  summary: >
+    Activer « Activer la sécurité basée sur la virtualisation » avec la
+    configuration Credential Guard (sans verrou UEFI d'abord) dans une GPO liée
+    aux UO des serveurs et des postes, en commençant par le Tier 0 et le
+    Tier 1 ; vérifier le matériel (UEFI, démarrage sécurisé, virtualisation)
+    et les applications qui reposent sur NTLMv1, MS-CHAPv2 ou la délégation
+    non contrainte.
+  effort: 3
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory, GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-PROTO-032 - Credential Guard sur les serveurs membres et les postes.
+    .DESCRIPTION
+        Interroge Win32_DeviceGuard (CIM, espace root\Microsoft\Windows\DeviceGuard)
+        sur les ordinateurs Windows actifs autres que les contrôleurs de domaine
+        (connectés depuis 90 jours ; -SearchBase pour limiter à une UO) : Credential
+        Guard est actif si SecurityServicesRunning contient 1. Un ordinateur
+        injoignable est signalé et ignoré.
+        Par défaut, simulation seulement. Avec -Apply, sauvegarde la GPO indiquée
+        (Backup-GPO) puis y écrit la stratégie « Activer la sécurité basée sur la
+        virtualisation » (HKLM\SOFTWARE\Policies\Microsoft\Windows\DeviceGuard :
+        EnableVirtualizationBasedSecurity = 1, RequirePlatformSecurityFeatures = 1,
+        LsaCfgFlags = -Mode) ; actif au redémarrage sur le matériel compatible
+        (UEFI, démarrage sécurisé, virtualisation). -Mode 2 (défaut) : sans verrou
+        UEFI ; -Mode 1 : avec verrou UEFI, qui ne se retire pas par GPO.
+        Credential Guard bloque la délégation non contrainte, NTLMv1, MS-CHAPv2
+        et DES pour les identifiants protégés : vérifier les applications
+        (Wi-Fi/VPN en PEAP-MSCHAPv2 notamment) avant de l'imposer.
+    .EXAMPLE
+        .\RMP-PROTO-032.ps1
+    .EXAMPLE
+        .\RMP-PROTO-032.ps1 -GpoName 'SEC - Credential Guard' -Apply
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Domain = $env:USERDNSDOMAIN,
+        [string] $GpoName,
+        [string] $SearchBase,
+        [ValidateSet(1, 2)] [int] $Mode = 2,
+        [switch] $Apply,
+        [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-032')
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $limit = (Get-Date).AddDays(-90)
+    $search = @{ Filter = 'Enabled -eq $true -and OperatingSystem -like "Windows*"'; Properties = 'DNSHostName','LastLogonDate','PrimaryGroupID'; Server = $Domain }
+    if ($SearchBase) { $search.SearchBase = $SearchBase }
+    # Contrôleurs de domaine (groupe principal 516 ou 521) écartés : voir RMP-PROTO-030.
+    $targets = Get-ADComputer @search | Where-Object { $_.LastLogonDate -ge $limit -and $_.DNSHostName -and @(516, 521) -notcontains $_.PrimaryGroupID } | ForEach-Object { $_.DNSHostName }
+    $bad = 0
+    foreach ($h in $targets) {
+        try {
+            $dg = Get-CimInstance -ComputerName $h -Namespace 'root\Microsoft\Windows\DeviceGuard' -ClassName Win32_DeviceGuard -ErrorAction Stop
+        } catch { Write-Warning "$h : Win32_DeviceGuard illisible ($($_.Exception.Message))"; continue }
+        $ok = @($dg.SecurityServicesRunning) -contains 1
+        if (-not $ok) { $bad++ }
+        [pscustomobject]@{ Ordinateur = $h; VBS = $dg.VirtualizationBasedSecurityStatus; Configuré = (@($dg.SecurityServicesConfigured) -contains 1); Actif = $ok }
+    }
+    if ($bad -eq 0) { Write-Host 'Credential Guard est actif sur tous les ordinateurs lus.' }
+    if (-not $Apply) {
+        Write-Host "Simulation : $bad ordinateur(s) sans Credential Guard actif. Relancer avec -GpoName <GPO> -Apply pour l'activer par GPO."
+        return
+    }
+    if (-not $GpoName) { throw 'Préciser -GpoName : la GPO (liée aux UO concernées, hors contrôleurs de domaine) qui recevra la stratégie.' }
+    $gpo = Get-GPO -Name $GpoName -Domain $Domain
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-032' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+    $key = 'HKLM\SOFTWARE\Policies\Microsoft\Windows\DeviceGuard'
+    foreach ($v in @(@{ N = 'EnableVirtualizationBasedSecurity'; V = 1 }, @{ N = 'RequirePlatformSecurityFeatures'; V = 1 }, @{ N = 'LsaCfgFlags'; V = $Mode })) {
+        Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key $key -ValueName $v.N -Type DWord -Value $v.V | Out-Null
+        Write-Host "$($v.N) = $($v.V) écrit dans la GPO « $GpoName »."
+    }
+    Write-Host 'Actif après gpupdate et redémarrage des ordinateurs compatibles.'

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"unicode/utf16"
@@ -130,5 +131,72 @@ func TestReadContentRegistryPol(t *testing.T) {
 	c, _ = readContent(context.Background(), fsys)
 	if c.Error == "" || len(c.RegistryValues) != 1 {
 		t.Errorf("Registry.pol illisible : %+v", c)
+	}
+}
+
+func TestParseGPPRegistry(t *testing.T) {
+	xmlText := `<?xml version="1.0" encoding="utf-8"?>
+<RegistrySettings clsid="{A3CCFC41-DFDB-43a5-8D26-0FE8B954DA51}">
+  <Registry clsid="{9CD4B2F4-923D-47f5-A062-E897DD1DAD50}" name="RunAsPPL">
+    <Properties action="U" hive="HKEY_LOCAL_MACHINE" key="SYSTEM\CurrentControlSet\Control\Lsa" name="RunAsPPL" type="REG_DWORD" value="00000002"/>
+  </Registry>
+  <Registry name="désactivé" disabled="1">
+    <Properties action="U" hive="HKEY_LOCAL_MACHINE" key="SYSTEM\CurrentControlSet\Control\Lsa" name="NoLMHash" type="REG_DWORD" value="00000000"/>
+  </Registry>
+  <Registry name="suppression">
+    <Properties action="D" hive="HKEY_LOCAL_MACHINE" key="SYSTEM\CurrentControlSet\Control\Lsa" name="LmCompatibilityLevel" type="REG_DWORD" value="00000001"/>
+  </Registry>
+  <Registry name="utilisateur">
+    <Properties action="U" hive="HKEY_CURRENT_USER" key="SYSTEM\CurrentControlSet\Control\Lsa" name="X" type="REG_DWORD" value="00000001"/>
+  </Registry>
+  <Collection name="Credential Guard">
+    <Registry name="cg">
+      <Properties action="C" hive="HKEY_LOCAL_MACHINE" key="SOFTWARE\Policies\Microsoft\Windows\DeviceGuard" name="LsaCfgFlags" type="REG_DWORD" value="00000001"/>
+    </Registry>
+    <Filters><FilterOs/></Filters>
+  </Collection>
+  <Registry name="autre">
+    <Properties action="U" hive="HKEY_LOCAL_MACHINE" key="SOFTWARE\Contoso" name="Y" type="REG_SZ" value="z"/>
+  </Registry>
+</RegistrySettings>`
+	got, err := parseGPPRegistry([]byte(xmlText))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []model.RegistryValue{
+		{Key: `SYSTEM\CurrentControlSet\Control\Lsa\RunAsPPL`, Type: 4, Value: "2", Source: model.RegistrySourceGPP},
+		{Key: `SOFTWARE\Policies\Microsoft\Windows\DeviceGuard\LsaCfgFlags`, Type: 4, Value: "1", Source: model.RegistrySourceGPP, Filtered: true},
+	}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("%+v", got)
+	}
+	if _, err := parseGPPRegistry([]byte("<RegistrySettings><Registry>")); err == nil {
+		t.Error("XML tronqué : erreur attendue")
+	}
+}
+
+func TestReadContentRegistryOrder(t *testing.T) {
+	const lsa = `SYSTEM\CurrentControlSet\Control\Lsa`
+	gpp := `<RegistrySettings>
+<Registry><Properties action="U" hive="HKEY_LOCAL_MACHINE" key="` + lsa + `" name="RunAsPPL" type="REG_DWORD" value="00000000"/></Registry>
+<Registry><Properties action="U" hive="HKEY_LOCAL_MACHINE" key="` + lsa + `" name="RunAsPPL" type="REG_DWORD" value="00000001"/></Registry>
+</RegistrySettings>`
+	fsys := fstest.MapFS{
+		"Machine/Registry.pol":                      {Data: polFile(polEntry(lsa, "RunAsPPL", regDWORD, dwordData(2)))},
+		"Machine/Preferences/Registry/Registry.xml": {Data: []byte(gpp)},
+		"Machine/Microsoft/Windows NT/SecEdit/GptTmpl.inf": {Data: []byte("[Registry Values]\r\n" +
+			`MACHINE\System\CurrentControlSet\Control\Lsa\RunAsPPL=4,0` + "\r\n")},
+	}
+	c, err := readContent(context.Background(), fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, v := range c.RegistryValues {
+		order = append(order, v.Source+"="+v.Value)
+	}
+	// Préférences (dernier élément d'abord), modèle de sécurité, Registry.pol.
+	if want := []string{"gpp=1", "gpp=0", "=0", "registry.pol=2"}; strings.Join(order, ",") != strings.Join(want, ",") {
+		t.Errorf("ordre : %v", order)
 	}
 }

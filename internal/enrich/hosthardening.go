@@ -27,6 +27,25 @@
 //   - RestrictSendingNTLMTraffic, AuditReceivingNTLMTraffic (Lsa\MSV1_0) et,
 //     sur les DC, AuditNTLMInDomain (Netlogon\Parameters) : restriction et
 //     audit de NTLM ; défaut 0 (ni audit ni restriction).
+//
+// Protection de LSA et Credential Guard (v1.5, étape 2) :
+//
+//   - RunAsPPL : stratégie « Configure LSASS to run as a protected process »
+//     (Policies\Microsoft\Windows\System), sinon valeur directe (Lsa, par
+//     préférence de registre en général) ; 1 avec verrou UEFI, 2 sans verrou,
+//     0 désactivée. Non configurée, elle est désactivée, sauf sur une
+//     nouvelle installation de Windows 11 22H2 ou plus récent compatible HVCI
+//     où elle est active par défaut : cas signalé à part (non vérifiable par
+//     l'annuaire) ;
+//   - Credential Guard (hors DC, où il n'apporte rien) : LsaCfgFlags et
+//     EnableVirtualizationBasedSecurity de la stratégie DeviceGuard
+//     (Policies\Microsoft\Windows\DeviceGuard), sinon valeurs directes
+//     (Lsa\LsaCfgFlags, Control\DeviceGuard) ; 1 avec verrou UEFI, 2 sans
+//     verrou, 0 désactivé. Non configuré, il est actif par défaut sur
+//     Windows 11 22H2+ Entreprise ou Éducation et sur Windows Server 2025
+//     membres d'un domaine si le matériel le permet (état « default »).
+//
+// Les préférences de registre soumises à un ciblage ne sont pas retenues.
 package enrich
 
 import (
@@ -102,6 +121,153 @@ type HostHardening struct {
 	AuditNTLMInDomain       int    `json:"auditNtlmInDomain" expr:"auditNtlmInDomain"`
 	AuditNTLMInDomainOrigin string `json:"auditNtlmInDomainOrigin" expr:"auditNtlmInDomainOrigin"`
 	NTLMAudited             bool   `json:"ntlmAudited" expr:"ntlmAudited"`
+
+	// Protection de LSA : RunAsPPL effectif (-1 non configuré), origine,
+	// LSAProtected (1 ou 2), état (uefi, enabled, disabled, default-client,
+	// not-configured) et libellé.
+	RunAsPPL           int    `json:"runAsPpl" expr:"runAsPpl"`
+	RunAsPPLOrigin     string `json:"runAsPplOrigin" expr:"runAsPplOrigin"`
+	LSAProtected       bool   `json:"lsaProtected" expr:"lsaProtected"`
+	LSAProtectionState string `json:"lsaProtectionState" expr:"lsaProtectionState"`
+	LSAProtectionLabel string `json:"lsaProtectionLabel" expr:"lsaProtectionLabel"`
+	// Credential Guard (hors DC) : LsaCfgFlags et VBS effectifs (-1 non
+	// configuré), origines, état (uefi, enabled, disabled, default,
+	// not-configured, n/a pour un DC) et libellé.
+	LsaCfgFlags            int    `json:"lsaCfgFlags" expr:"lsaCfgFlags"`
+	LsaCfgFlagsOrigin      string `json:"lsaCfgFlagsOrigin" expr:"lsaCfgFlagsOrigin"`
+	VBS                    int    `json:"vbs" expr:"vbs"`
+	VBSOrigin              string `json:"vbsOrigin" expr:"vbsOrigin"`
+	CredentialGuardState   string `json:"credentialGuardState" expr:"credentialGuardState"`
+	CredentialGuardLabel   string `json:"credentialGuardLabel" expr:"credentialGuardLabel"`
+	CredentialGuardEnabled bool   `json:"credentialGuardEnabled" expr:"credentialGuardEnabled"`
+}
+
+// États de la protection de LSA et de Credential Guard.
+const (
+	StateUEFI          = "uefi"
+	StateEnabled       = "enabled"
+	StateDisabled      = "disabled"
+	StateDefault       = "default"
+	StateDefaultClient = "default-client"
+	StateNotConfigured = "not-configured"
+	StateNA            = "n/a"
+	notConfigured      = -1
+)
+
+// firstValue lit dans une GPO la première des valeurs DWORD définie.
+func firstValue(pairs ...[2]string) func(*model.GPOContent) (int, bool) {
+	return func(c *model.GPOContent) (int, bool) {
+		for _, p := range pairs {
+			if v, ok := registryValue(p[0], p[1])(c); ok {
+				return v, true
+			}
+		}
+		return 0, false
+	}
+}
+
+// optionalSetting : registre (DC lu) > GPO > non configuré (-1).
+func optionalSetting(reg *model.DCRegistry, regVal func(*model.DCRegistry) *uint32, gpos []appliedGPO,
+	get func(*model.GPOContent) (int, bool), lessSecure func(a, b int) bool) setting {
+	if reg != nil && reg.Error == "" && regVal != nil {
+		if v := regVal(reg); v != nil {
+			return setting{int(*v), "registre du DC"}
+		}
+		return setting{notConfigured, "registre du DC (non configuré)"}
+	}
+	if s, ok := fromGPOs(gpos, get, lessSecure); ok {
+		return s
+	}
+	return setting{notConfigured, "aucune GPO ne le configure"}
+}
+
+// enabledLess : une valeur de protection 0 (désactivée) est moins sûre
+// qu'une autre ; entre 1 et 2, le verrou UEFI (1) est le plus sûr.
+func enabledLess(a, b int) bool {
+	rank := func(v int) int {
+		switch v {
+		case 1:
+			return 2
+		case 2:
+			return 1
+		}
+		return 0
+	}
+	return rank(a) < rank(b)
+}
+
+// windows11Client : poste Windows 11 (défauts de sécurité plus récents).
+func windows11Client(c Computer) bool {
+	return !c.DomainController && strings.Contains(strings.ToLower(c.OperatingSystem), "windows 11")
+}
+
+// credentialGuardByDefault : système où Credential Guard est actif par
+// défaut (matériel compatible) : Windows 11 Entreprise ou Éducation, Windows
+// Server 2025 membre.
+func credentialGuardByDefault(c Computer) bool {
+	os := strings.ToLower(c.OperatingSystem)
+	if c.DomainController {
+		return false
+	}
+	if strings.Contains(os, "windows 11") {
+		for _, ed := range []string{"enterprise", "entreprise", "education", "éducation"} {
+			if strings.Contains(os, ed) {
+				return true
+			}
+		}
+		return false
+	}
+	return strings.Contains(os, "server 2025")
+}
+
+// applyLSAProtection renseigne la protection de LSA et Credential Guard.
+func (h *HostHardening) applyLSAProtection(c Computer, reg *model.DCRegistry, gpos []appliedGPO) {
+	ppl := optionalSetting(reg, func(r *model.DCRegistry) *uint32 {
+		if r.RunAsPPLPolicy != nil {
+			return r.RunAsPPLPolicy
+		}
+		return r.RunAsPPL
+	}, gpos, firstValue([2]string{model.RegPolicySystem, model.ValRunAsPPL}, [2]string{model.RegLsa, model.ValRunAsPPL}), enabledLess)
+	h.RunAsPPL, h.RunAsPPLOrigin = ppl.value, ppl.origin
+	h.LSAProtected = ppl.value == 1 || ppl.value == 2
+	switch {
+	case ppl.value == 1:
+		h.LSAProtectionState, h.LSAProtectionLabel = StateUEFI, "activée avec verrou UEFI"
+	case ppl.value == 2:
+		h.LSAProtectionState, h.LSAProtectionLabel = StateEnabled, "activée sans verrou UEFI"
+	case ppl.value == notConfigured && windows11Client(c):
+		h.LSAProtectionState, h.LSAProtectionLabel = StateDefaultClient, "non configurée (active par défaut seulement sur une nouvelle installation de Windows 11 compatible HVCI)"
+	case ppl.value == notConfigured:
+		h.LSAProtectionState, h.LSAProtectionLabel = StateNotConfigured, "non configurée (désactivée)"
+	default:
+		h.LSAProtectionState, h.LSAProtectionLabel = StateDisabled, fmt.Sprintf("désactivée (RunAsPPL = %d)", ppl.value)
+	}
+
+	h.LsaCfgFlags, h.VBS = notConfigured, notConfigured
+	if c.DomainController {
+		h.CredentialGuardState, h.CredentialGuardLabel = StateNA, "sans objet sur un contrôleur de domaine"
+		return
+	}
+	flags := optionalSetting(nil, nil, gpos, firstValue([2]string{model.RegPolicyDeviceGuard, model.ValLsaCfgFlags},
+		[2]string{model.RegLsa, model.ValLsaCfgFlags}), enabledLess)
+	vbs := optionalSetting(nil, nil, gpos, firstValue([2]string{model.RegPolicyDeviceGuard, model.ValEnableVBS},
+		[2]string{model.RegDeviceGuard, model.ValEnableVBS}), lower)
+	h.LsaCfgFlags, h.LsaCfgFlagsOrigin, h.VBS, h.VBSOrigin = flags.value, flags.origin, vbs.value, vbs.origin
+	switch {
+	case flags.value == 0 || vbs.value == 0:
+		h.CredentialGuardState, h.CredentialGuardLabel = StateDisabled, "désactivé par GPO"
+	case flags.value == 1:
+		h.CredentialGuardState, h.CredentialGuardLabel = StateUEFI, "activé avec verrou UEFI"
+	case flags.value == 2:
+		h.CredentialGuardState, h.CredentialGuardLabel = StateEnabled, "activé sans verrou UEFI"
+	case flags.value == notConfigured && credentialGuardByDefault(c):
+		h.CredentialGuardState, h.CredentialGuardLabel = StateDefault, "non configuré, actif par défaut sur ce système si le matériel le permet"
+	case flags.value == notConfigured:
+		h.CredentialGuardState, h.CredentialGuardLabel = StateNotConfigured, "non configuré (inactif sur ce système)"
+	default:
+		h.CredentialGuardState, h.CredentialGuardLabel = StateDisabled, fmt.Sprintf("valeur LsaCfgFlags = %d inconnue", flags.value)
+	}
+	h.CredentialGuardEnabled = h.CredentialGuardState == StateUEFI || h.CredentialGuardState == StateEnabled || h.CredentialGuardState == StateDefault
 }
 
 // hostRole classe un ordinateur d'après son compte et son système.
@@ -211,6 +377,7 @@ func enrichHostHardening(snap *model.Snapshot, computers []Computer) []HostHarde
 		} else {
 			h.NTLMAudited = ar.value > 0 || rs.value == 1
 		}
+		h.applyLSAProtection(c, reg, gpos)
 		out = append(out, h)
 	}
 	return out

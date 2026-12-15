@@ -23,6 +23,8 @@
 //	    voir secopts.go) ;
 //	Machine/Preferences/Groups/Groups.xml
 //	    également lu pour les groupes locaux des préférences (groups.go) ;
+//	Machine/Preferences/Registry/Registry.xml
+//	    préférences de registre, clés suivies seulement (gppregistry.go) ;
 //	Machine/Registry.pol
 //	    modèles d'administration de la partie ordinateur (et valeurs écrites
 //	    par Set-GPRegistryValue), clés de sécurité suivies seulement
@@ -51,6 +53,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -202,13 +205,21 @@ func readContent(ctx context.Context, fsys fs.FS) (*model.GPOContent, error) {
 				}
 				out.LocalGroups = append(out.LocalGroups, lg...)
 			}
+			if isRegistryXML(p) {
+				vals, err := parseGPPRegistry(data)
+				if err != nil && gppErr == nil {
+					problems = append(problems, fmt.Sprintf("%s : XML illisible : %v", p, err))
+				}
+				// Dans un fichier, le dernier élément l'emporte : ordre inversé.
+				slices.Reverse(vals)
+				out.RegistryValues = append(out.RegistryValues, vals...)
+			}
 		case "secedit":
 			out.SecurityTemplate = true
 			text := decodeText(data)
 			out.UserRights = parsePrivilegeRights(text)
 			out.RestrictedGroups = parseGroupMembership(text)
-			// Les valeurs de Registry.pol éventuellement déjà lues restent après.
-			out.RegistryValues = append(parseRegistryValues(text), out.RegistryValues...)
+			out.RegistryValues = append(out.RegistryValues, parseRegistryValues(text)...)
 			out.Services = parseServices(text)
 		case "regpol":
 			vals, err := parseRegistryPol(data)
@@ -229,6 +240,8 @@ func readContent(ctx context.Context, fsys fs.FS) (*model.GPOContent, error) {
 		}
 		problems = append(problems, "parcours interrompu : "+werr.Error())
 	}
+	// La valeur qui l'emporte en premier (voir registryRank).
+	slices.SortStableFunc(out.RegistryValues, func(a, b model.RegistryValue) int { return registryRank(a) - registryRank(b) })
 	if len(problems) > 0 {
 		const max = 3
 		msg := strings.Join(problems[:min(len(problems), max)], " ; ")

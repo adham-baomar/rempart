@@ -279,7 +279,7 @@ func printHostHardening(w io.Writer, r *enrich.Result) {
 		fmt.Fprintf(w, "\nDurcissement des ordinateurs : non évalué (%s)\n", why)
 		return
 	}
-	fmt.Fprintf(w, "\nDurcissement NTLM des ordinateurs actifs (%s) :\n", enrich.HostHardeningSummary(r.HostHardening))
+	fmt.Fprintf(w, "\nDurcissement des ordinateurs actifs : NTLM, protection de LSA, Credential Guard (%s) :\n", enrich.HostHardeningSummary(r.HostHardening))
 	yes := func(b bool) string {
 		if b {
 			return "oui"
@@ -297,5 +297,6 @@ func printHostHardening(w io.Writer, r *enrich.Result) {
 		}
 		fmt.Fprintf(w, "  %-20s %-22s %-12s LmCompat %d, hachage LM %s, session NTLMv2+128 %s, audit NTLM %s\n",
 			h.Name, h.RoleLabel, tier, h.LmCompatibilityLevel, yes(h.StoresLMHash), yes(h.NTLMSessionSecure), yes(h.NTLMAudited))
+		fmt.Fprintf(w, "  %-20s protection de LSA %s (%s) ; Credential Guard %s\n", "", h.LSAProtectionLabel, h.RunAsPPLOrigin, h.CredentialGuardLabel)
 	}
 }

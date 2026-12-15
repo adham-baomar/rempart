@@ -175,11 +175,13 @@ func fromGPOs(gpos []appliedGPO, get func(*model.GPOContent) (int, bool), lessSe
 }
 
 // registryValue lit dans une GPO la valeur DWORD path\name (casse ignorée).
+// Les valeurs sont rangées de celle qui l'emporte à celle qui cède ; une
+// préférence soumise à un ciblage non évalué est écartée.
 func registryValue(path, name string) func(*model.GPOContent) (int, bool) {
 	want := strings.ToLower(path + `\` + name)
 	return func(c *model.GPOContent) (int, bool) {
 		for _, rv := range c.RegistryValues {
-			if strings.ToLower(rv.Key) != want || rv.Type != 4 {
+			if strings.ToLower(rv.Key) != want || rv.Type != 4 || rv.Filtered {
 				continue
 			}
 			if v, err := strconv.Atoi(strings.TrimSpace(rv.Value)); err == nil {

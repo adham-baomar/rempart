@@ -124,6 +124,9 @@ func WriteRulesMarkdown(w io.Writer, rs []*rules.Rule) error {
 		}
 		b.WriteByte('\n')
 		fmt.Fprintf(&b, "%s\n\n", strings.TrimSpace(r.Description))
+		if sc := strings.TrimSpace(r.Condition.Scope); sc != "" {
+			fmt.Fprintf(&b, "Portée (objets examinés) :\n\n```\n%s\n```\n\n", sc)
+		}
 		fmt.Fprintf(&b, "Condition :\n\n```\n%s\n```\n\n", strings.TrimSpace(r.Condition.Where))
 		fmt.Fprintf(&b, "**Correction** (effort %d) : %s\n\n", r.Remediation.Effort, strings.TrimSpace(r.Remediation.Summary))
 		if ps := strings.TrimSpace(r.Remediation.PowerShell); ps != "" {
