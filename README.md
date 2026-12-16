@@ -14,12 +14,12 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 - **Hors ligne.** La collecte produit un snapshot JSON. Analyse, rapports et comparaisons se
   font ensuite sans connexion au domaine, sur n'importe quel poste.
 - **Un seul binaire.** Écrit en Go, sans dépendance à installer, pour Windows, Linux et macOS.
-- **Règles lisibles.** 75 règles YAML, validées par un schéma JSON. Vous pouvez en
+- **Règles lisibles.** 77 règles YAML, validées par un schéma JSON. Vous pouvez en
   ajouter ou remplacer une règle intégrée sans recompiler.
 
 > English summary: Rempart is a read-only Active Directory and AD CS security auditing tool.
 > It collects a JSON snapshot over LDAP (plus SYSVOL ACLs and GPO content, and CA registry on Windows), then
-> evaluates 75 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16, control
+> evaluates 77 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16 including ESC8 web enrollment relay, control
 > paths to Tier 0 and Tier 1 (OU-based tiering model), trusts, SID history, password policies including PSOs, LAPS). It outputs a 0–100 maturity score, JSON, standalone
 > HTML and SARIF reports, and PowerShell remediation scripts that only simulate unless run
 > with `-Apply`. Apache-2.0 licensed. The user interface is in French.
@@ -44,7 +44,7 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 |---|---|---|
 | Comptes privilégiés | 10 | mot de passe sans expiration, krbtgt non renouvelé, DnsAdmins, adminCount orphelin, historique de SID, PSO plus faible que le domaine |
 | Kerberos | 10 | Kerberoasting et AS-REP roasting, délégation non contrainte, DES et RC4, délégation de TGT et mot de passe des approbations |
-| PKI / AD CS | 12 | ESC1, ESC2, ESC3, ESC4, ESC6, ESC7, ESC9, ESC11, ESC13, ESC16, autorités faibles |
+| PKI / AD CS | 14 | ESC1, ESC2, ESC3, ESC4, ESC6, ESC7, ESC8 (inscription web en HTTP ou sans EPA), ESC9, ESC11, ESC13, ESC16, autorités faibles |
 | ACL et délégations | 11 | RBCD sur le Tier 0, DCSync, chemins de contrôle vers le Tier 0 (UO, GPO, SYSVOL, AdminSDHolder) et vers le Tier 1, serveurs hors tiering, filtrage des SID des approbations |
 | Protocoles et GPO | 32 | MachineAccountQuota, politique de mots de passe et PSO, verrouillage, niveau fonctionnel, LAPS, mots de passe des préférences de GPO (cpassword), identifiants en clair dans les scripts de GPO et de NETLOGON, droits d'utilisateur accordés par GPO (SeDebug, SeBackup…, ouverture de session des comptes Tier 0), groupes restreints et groupes locaux des préférences (administrateurs et Bureau à distance des DC, du Tier 0 et du Tier 1), durcissement des DC (signature LDAP et SMB, liaison de canal, NTLMv1, Spouleur), NTLM sur les serveurs membres et les postes (NTLMv1/LM envoyés, hachage LM stocké, sécurité de session NTLMv2, audit NTLM des DC), protection de LSA (RunAsPPL) et Credential Guard |
 
@@ -138,6 +138,13 @@ session :
   service de registre à distance soit actif sur l'autorité et que le compte ait le droit de
   le lire, ce qui demande souvent d'être administrateur de l'autorité. Désactivable avec
   `--no-ca-registry`.
+- **Inscription web AD CS** (ESC8) : Rempart envoie à chaque autorité d'entreprise, et aux
+  services d'inscription (CES) publiés dans l'annuaire, une requête HTTP et HTTPS sans
+  identifiants (`/certsrv/`) pour lire les schémas d'authentification proposés. Sous
+  Windows avec `--auth sspi`, quand le certificat HTTPS est valide, deux jetons Kerberos de
+  la session courante (avec et sans liaison de canal) vérifient si la protection étendue
+  (EPA) est exigée ; aucune demande de certificat n'est faite. Désactivable avec
+  `--no-web-enrollment`.
 - **Registre des contrôleurs de domaine** (signature LDAP, liaison de canal,
   LmCompatibilityLevel, NoLMHash, sécurité de session et audit NTLM, RunAsPPL, signature SMB,
   type de démarrage du Spouleur) et **état du

@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/adham75/rempart/internal/collector"
+	"github.com/adham75/rempart/internal/collector/adcsweb"
 )
 
 // Codes de sortie stables, documentés pour l'automatisation (CI, tâches planifiées).
@@ -50,7 +51,9 @@ type globalOptions struct {
 type app struct {
 	opts globalOptions
 	// Points d'injection pour les tests (nil = comportement réel).
-	dialer    collector.Dialer
+	dialer collector.Dialer
+	// webProbe : remplace les options de la sonde d'inscription web (tests).
+	webProbe  *adcsweb.Options
 	secretSrc *secretSource
 	stdout    io.Writer
 	stderr    io.Writer

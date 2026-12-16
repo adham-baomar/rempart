@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-75 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+77 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -52,11 +52,13 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PKI-004](#rmp-pki-004) | critique | ESC4 : modèle de certificat modifiable par des utilisateurs non privilégiés |
 | [RMP-PKI-007](#rmp-pki-007) | critique | Objet d'autorité de certification modifiable par des utilisateurs non privilégiés |
 | [RMP-PKI-010](#rmp-pki-010) | critique | ESC7 : gestion de l'autorité de certification déléguée hors Tier 0 |
+| [RMP-PKI-013](#rmp-pki-013) | critique | ESC8 : inscription web AD CS en HTTP avec authentification NTLM |
 | [RMP-PKI-005](#rmp-pki-005) | élevée | ESC9 : modèle d'authentification sans extension de sécurité |
 | [RMP-PKI-006](#rmp-pki-006) | élevée | ESC13 : modèle lié à un groupe par stratégie d'émission |
 | [RMP-PKI-008](#rmp-pki-008) | élevée | Certificat d'autorité faible, expiré ou signé en SHA-1/MD5 |
 | [RMP-PKI-009](#rmp-pki-009) | élevée | ESC6 : l'autorité accepte un nom alternatif (SAN) fourni dans la requête |
 | [RMP-PKI-012](#rmp-pki-012) | élevée | ESC16 : extension de sécurité désactivée sur l'autorité |
+| [RMP-PKI-014](#rmp-pki-014) | élevée | ESC8 : inscription web AD CS en HTTPS sans protection étendue (EPA) |
 | [RMP-PKI-011](#rmp-pki-011) | moyenne | ESC11 : chiffrement des requêtes RPC non exigé par l'autorité |
 | **ACL et délégations** | | |
 | [RMP-ACL-001](#rmp-acl-001) | critique | Délégation basée sur les ressources (RBCD) configurée sur un compte Tier 0 |
@@ -1876,6 +1878,110 @@ foreach ($ace in $sd.DiscretionaryAcl) {
 
 </details>
 
+### RMP-PKI-013
+
+**ESC8 : inscription web AD CS en HTTP avec authentification NTLM**
+
+*ESC8: AD CS web enrollment over HTTP with NTLM authentication*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 9 |
+| Statut | stable (révision 1) |
+| Collection | `web_enrollment` |
+| Sources requises | `ldap`, `ldap_adcs`, `http_ca` |
+| Références | MITRE ATT&CK T1649, T1557.001 ; <https://support.microsoft.com/help/5005413> |
+
+Un point d'inscription web AD CS (page /certsrv/ d'une autorité, ou service d'inscription de certificats CES) répond en HTTP et demande une authentification Windows qui accepte NTLM (NTLM, ou Negotiate avec repli NTLM). En HTTP, aucune liaison de canal n'est possible : un attaquant qui force un contrôleur de domaine à s'authentifier auprès de lui (PetitPotam, PrinterBug, DFSCoerce) relaie cette authentification vers ce point et obtient un certificat d'authentification au nom du DC, donc un TGT du DC, puis DCSync. Tout le domaine est compromis à partir d'un simple compte (voire sans compte avec PetitPotam non corrigé). Constat fait par une requête HTTP sans authentification pendant la collecte.
+
+Condition :
+
+```
+obj.relayableHttp
+```
+
+**Correction** (effort 2) : Exiger HTTPS sur les applications d'inscription web (sslFlags = Ssl) et la protection étendue (EPA, tokenChecking = Require), comme le prévoit KB5005413 ; à défaut, désactiver NTLM sur ces applications (fournisseur Negotiate:Kerberos seul) ou désinstaller l'inscription web si elle ne sert pas. Corriger aussi les vecteurs de coercition (Spouleur des DC, EFSRPC).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PKI-013 - ESC8 : inscription web AD CS relayable (IIS).
+.DESCRIPTION
+    Sur chaque serveur d'autorité d'entreprise (et les hôtes passés par
+    -ComputerName, pour les services CES), liste par PowerShell à distance
+    (WinRM) les applications IIS d'inscription (CertSrv, *_CES_*) avec :
+    exigence de SSL (system.webServer/security/access, sslFlags), protection
+    étendue (windowsAuthentication/extendedProtection, tokenChecking) et
+    fournisseurs d'authentification Windows (NTLM ou seulement Kerberos).
+    Par défaut, simulation seulement. Avec -Apply, sauvegarde la
+    configuration IIS (Backup-WebConfiguration) puis, pour chaque application
+    non conforme, exige SSL (sslFlags = Ssl) et la protection étendue
+    (tokenChecking = Require), conformément à KB5005413. Pour un CES, régler
+    aussi extendedProtectionPolicy policyEnforcement="Always" dans le
+    web.config de l'application (non modifié par ce script).
+    Les clients qui utilisent l'inscription web en HTTP, ou sans liaison de
+    canal, devront passer en HTTPS. Si l'inscription web ne sert pas, la
+    désinstaller (Uninstall-AdcsWebEnrollment) supprime le risque.
+.EXAMPLE
+    .\RMP-PKI-013.ps1
+.EXAMPLE
+    .\RMP-PKI-013.ps1 -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [string[]] $ComputerName = @(),
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$config = (Get-ADRootDSE -Server $Domain).configurationNamingContext
+$hosts = @(Get-ADObject -Server $Domain -SearchBase "CN=Enrollment Services,CN=Public Key Services,CN=Services,$config" `
+    -LDAPFilter '(objectClass=pKIEnrollmentService)' -Properties dNSHostName | ForEach-Object { $_.dNSHostName }) + $ComputerName |
+    Where-Object { $_ } | Sort-Object -Unique
+$probe = {
+    param([bool] $Apply)
+    if (-not (Get-Module -ListAvailable WebAdministration)) { return }
+    Import-Module WebAdministration
+    $apps = Get-WebApplication | Where-Object { $_.path -match '^/(CertSrv|.*_CES_.*)$' }
+    if ($Apply -and $apps) { Backup-WebConfiguration -Name ('rempart-RMP-PKI-013-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) | Out-Null }
+    foreach ($a in $apps) {
+        $loc = $a.GetParentElement().Attributes['name'].Value + $a.path
+        $ssl = (Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location $loc -Filter 'system.webServer/security/access' -Name sslFlags)
+        $wa = 'system.webServer/security/authentication/windowsAuthentication'
+        $epa = (Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location $loc -Filter "$wa/extendedProtection" -Name tokenChecking)
+        $prov = @(Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location $loc -Filter "$wa/providers" -Name Collection | ForEach-Object { $_.value })
+        $sslOk = "$ssl" -match 'Ssl'
+        $epaOk = "$epa" -eq 'Require'
+        if ($Apply -and -not ($sslOk -and $epaOk)) {
+            Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location $loc -Filter 'system.webServer/security/access' -Name sslFlags -Value 'Ssl'
+            Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location $loc -Filter "$wa/extendedProtection" -Name tokenChecking -Value 'Require'
+        }
+        [pscustomobject]@{ Serveur = $env:COMPUTERNAME; Application = $loc; SSLExige = $sslOk; EPA = "$epa"; Fournisseurs = ($prov -join ', '); Conforme = ($sslOk -and $epaOk) }
+    }
+}
+$bad = 0
+foreach ($h in $hosts) {
+    try {
+        $rows = Invoke-Command -ComputerName $h -ScriptBlock $probe -ArgumentList ([bool]$Apply)
+    } catch { Write-Warning "$h : WinRM ou IIS illisible ($($_.Exception.Message))"; continue }
+    foreach ($r in $rows) { if (-not $r.Conforme) { $bad++ }; $r | Select-Object Serveur, Application, SSLExige, EPA, Fournisseurs, Conforme }
+}
+if (-not $Apply) {
+    Write-Host "Simulation : $bad application(s) d'inscription web non conforme(s). Relancer avec -Apply pour exiger SSL et la protection étendue (sauvegarde IIS faite avant)."
+} else {
+    Write-Host "Configuration IIS modifiée ($bad application(s)) ; sauvegarde rempart-RMP-PKI-013-* (Restore-WebConfiguration pour revenir en arrière)."
+}
+```
+
+</details>
+
 ### RMP-PKI-005
 
 **ESC9 : modèle d'authentification sans extension de sécurité**
@@ -2273,6 +2379,116 @@ if ($PSCmdlet.ShouldProcess($config, "policy\DisableExtensionList -1.3.6.1.4.1.3
     if ($LASTEXITCODE -ne 0) { throw "certutil -setreg a échoué" }
     Get-Service -ComputerName $CAHost -Name certsvc | Restart-Service -Force
     Write-Host "Valeur modifiée et service certsvc redémarré sur $CAHost."
+}
+```
+
+</details>
+
+### RMP-PKI-014
+
+**ESC8 : inscription web AD CS en HTTPS sans protection étendue (EPA)**
+
+*ESC8: AD CS web enrollment over HTTPS without Extended Protection (EPA)*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `web_enrollment` |
+| Sources requises | `ldap`, `ldap_adcs`, `http_ca` |
+| Références | MITRE ATT&CK T1649, T1557.001 ; <https://support.microsoft.com/help/5005413> |
+
+Un point d'inscription web AD CS en HTTPS demande une authentification Windows qui accepte NTLM, mais n'exige pas la protection étendue (EPA, liaison de canal) : pendant la collecte, une requête authentifiée sans liaison de canal a été acceptée comme celle qui en portait une. Une authentification NTLM d'un contrôleur de domaine, obtenue par coercition, peut alors être relayée vers ce point dans une nouvelle session TLS et donner un certificat au nom du DC. Le test n'est fait que sous Windows avec --auth sspi, avec un jeton Kerberos de la session courante, et seulement si le certificat du serveur est valide ; sinon le point est classé « EPA inconnue » et n'apparaît pas ici (voir rempart inspect).
+
+Portée (objets examinés) :
+
+```
+obj.https
+```
+
+Condition :
+
+```
+obj.relayableHttps
+```
+
+**Correction** (effort 1) : Exiger la protection étendue (tokenChecking = Require) sur les applications d'inscription web en HTTPS, et pour un CES régler aussi extendedProtectionPolicy sur Always dans son web.config (KB5005413).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PKI-014 - ESC8 : inscription web AD CS relayable (IIS).
+.DESCRIPTION
+    Sur chaque serveur d'autorité d'entreprise (et les hôtes passés par
+    -ComputerName, pour les services CES), liste par PowerShell à distance
+    (WinRM) les applications IIS d'inscription (CertSrv, *_CES_*) avec :
+    exigence de SSL (system.webServer/security/access, sslFlags), protection
+    étendue (windowsAuthentication/extendedProtection, tokenChecking) et
+    fournisseurs d'authentification Windows (NTLM ou seulement Kerberos).
+    Par défaut, simulation seulement. Avec -Apply, sauvegarde la
+    configuration IIS (Backup-WebConfiguration) puis, pour chaque application
+    non conforme, exige SSL (sslFlags = Ssl) et la protection étendue
+    (tokenChecking = Require), conformément à KB5005413. Pour un CES, régler
+    aussi extendedProtectionPolicy policyEnforcement="Always" dans le
+    web.config de l'application (non modifié par ce script).
+    Les clients qui utilisent l'inscription web en HTTP, ou sans liaison de
+    canal, devront passer en HTTPS. Si l'inscription web ne sert pas, la
+    désinstaller (Uninstall-AdcsWebEnrollment) supprime le risque.
+.EXAMPLE
+    .\RMP-PKI-014.ps1
+.EXAMPLE
+    .\RMP-PKI-014.ps1 -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [string[]] $ComputerName = @(),
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$config = (Get-ADRootDSE -Server $Domain).configurationNamingContext
+$hosts = @(Get-ADObject -Server $Domain -SearchBase "CN=Enrollment Services,CN=Public Key Services,CN=Services,$config" `
+    -LDAPFilter '(objectClass=pKIEnrollmentService)' -Properties dNSHostName | ForEach-Object { $_.dNSHostName }) + $ComputerName |
+    Where-Object { $_ } | Sort-Object -Unique
+$probe = {
+    param([bool] $Apply)
+    if (-not (Get-Module -ListAvailable WebAdministration)) { return }
+    Import-Module WebAdministration
+    $apps = Get-WebApplication | Where-Object { $_.path -match '^/(CertSrv|.*_CES_.*)$' }
+    if ($Apply -and $apps) { Backup-WebConfiguration -Name ('rempart-RMP-PKI-014-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) | Out-Null }
+    foreach ($a in $apps) {
+        $loc = $a.GetParentElement().Attributes['name'].Value + $a.path
+        $ssl = (Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location $loc -Filter 'system.webServer/security/access' -Name sslFlags)
+        $wa = 'system.webServer/security/authentication/windowsAuthentication'
+        $epa = (Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location $loc -Filter "$wa/extendedProtection" -Name tokenChecking)
+        $prov = @(Get-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location $loc -Filter "$wa/providers" -Name Collection | ForEach-Object { $_.value })
+        $sslOk = "$ssl" -match 'Ssl'
+        $epaOk = "$epa" -eq 'Require'
+        if ($Apply -and -not ($sslOk -and $epaOk)) {
+            Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location $loc -Filter 'system.webServer/security/access' -Name sslFlags -Value 'Ssl'
+            Set-WebConfigurationProperty -PSPath 'MACHINE/WEBROOT/APPHOST' -Location $loc -Filter "$wa/extendedProtection" -Name tokenChecking -Value 'Require'
+        }
+        [pscustomobject]@{ Serveur = $env:COMPUTERNAME; Application = $loc; SSLExige = $sslOk; EPA = "$epa"; Fournisseurs = ($prov -join ', '); Conforme = ($sslOk -and $epaOk) }
+    }
+}
+$bad = 0
+foreach ($h in $hosts) {
+    try {
+        $rows = Invoke-Command -ComputerName $h -ScriptBlock $probe -ArgumentList ([bool]$Apply)
+    } catch { Write-Warning "$h : WinRM ou IIS illisible ($($_.Exception.Message))"; continue }
+    foreach ($r in $rows) { if (-not $r.Conforme) { $bad++ }; $r | Select-Object Serveur, Application, SSLExige, EPA, Fournisseurs, Conforme }
+}
+if (-not $Apply) {
+    Write-Host "Simulation : $bad application(s) d'inscription web non conforme(s). Relancer avec -Apply pour exiger SSL et la protection étendue (sauvegarde IIS faite avant)."
+} else {
+    Write-Host "Configuration IIS modifiée ($bad application(s)) ; sauvegarde rempart-RMP-PKI-014-* (Restore-WebConfiguration pour revenir en arrière)."
 }
 ```
 

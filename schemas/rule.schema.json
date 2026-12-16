@@ -212,7 +212,8 @@
             "gpo_user_rights",
             "gpo_local_groups",
             "dc_hardening",
-            "host_hardening"
+            "host_hardening",
+            "web_enrollment"
           ]
         },
         "requires": {

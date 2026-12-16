@@ -4,6 +4,9 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/adham75/rempart/internal/collector"
+	"github.com/adham75/rempart/internal/collector/adcsweb"
 	"github.com/adham75/rempart/internal/collector/collectortest"
 	ldapc "github.com/adham75/rempart/internal/collector/ldap"
 	"github.com/adham75/rempart/internal/model"
@@ -33,6 +37,14 @@ func (e *testEnv) source() *secretSource {
 	}
 }
 
+// offlineTransport refuse toute connexion : la sonde d'inscription web ne
+// sort pas du test.
+func offlineTransport(bool) *http.Transport {
+	return &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+		return nil, errors.New("réseau désactivé (test)")
+	}}
+}
+
 func runCollectCLI(t *testing.T, env *testEnv, sess *collectortest.Session, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errb bytes.Buffer
@@ -43,6 +55,7 @@ func runCollectCLI(t *testing.T, env *testEnv, sess *collectortest.Session, args
 		dialer: func(context.Context, ldapc.Options) (collector.Session, error) {
 			return sess, nil
 		},
+		webProbe: &adcsweb.Options{Transport: offlineTransport},
 	}
 	code := executeApp(context.Background(), a, append([]string{"collect"}, args...))
 	return code, out.String(), errb.String()
@@ -117,7 +130,7 @@ func TestCollectDefaultFileNameAndNoACL(t *testing.T) {
 		t.Error("--no-acl ignoré")
 	}
 	matches, _ := filepath.Glob(filepath.Join(dir, "rempart-corp.test-*.json"))
-	if len(matches) != 1 || !strings.Contains(out, "approbations  1\n  PSO           1\n  sources       ldap, ldap_schema, ldap_adcs, ldap_containers, ldap_trusts, ldap_pso\n") {
+	if len(matches) != 1 || !strings.Contains(out, "inscription web 2 point(s) sondé(s), 0 joignable(s)\n  approbations  1\n  PSO           1\n  sources       ldap, ldap_schema, ldap_adcs, ldap_containers, ldap_trusts, ldap_pso, http_ca\n") {
 		t.Errorf("fichier par défaut : %v / %s", matches, out)
 	}
 }

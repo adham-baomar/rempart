@@ -5,7 +5,7 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
-75 règles. Nouvelle collecte requise (Windows, `--auth sspi`) pour lire `Registry.pol`, les
+77 règles. Nouvelle collecte requise (Windows, `--auth sspi`) pour lire `Registry.pol`, les
 préférences de registre et les nouvelles valeurs du registre des DC. Le format du snapshot reste en version 1 (champs
 facultatifs).
 
@@ -42,6 +42,18 @@ facultatifs).
   Tier 0.
 - **RMP-PROTO-032** (moyenne) : Credential Guard ni imposé ni actif par défaut sur un serveur
   ou un poste.
+- **Inscription web AD CS (ESC8)** : source `http_ca`, collection `web_enrollment`. Les
+  points sondés sont `/certsrv/` de chaque autorité d'entreprise, en HTTP et en HTTPS, et les
+  services d'inscription (CES) de `msPKI-Enrollment-Servers`. Une requête sans identifiants
+  lit les schémas d'authentification ; sous Windows avec `--auth sspi`, deux jetons Kerberos
+  (avec et sans liaison de canal tls-server-end-point) testent la protection étendue, et
+  seulement si le certificat du serveur est vérifié. Aucune redirection n'est suivie, aucun
+  proxy n'est utilisé. Bloc « Inscription web AD CS » dans `rempart inspect`, option
+  `--no-web-enrollment`, ligne « inscription web » dans le résumé de collecte.
+- **RMP-PKI-013** (critique) : inscription web AD CS en HTTP avec authentification NTLM
+  (relais NTLM vers AD CS, ESC8).
+- **RMP-PKI-014** (élevée) : inscription web AD CS en HTTPS qui accepte NTLM sans exiger la
+  protection étendue (EPA).
 - Règles : champ facultatif `condition.scope`, objets concernés par la règle (seuls ceux-là
   sont évalués et comptés comme examinés).
 

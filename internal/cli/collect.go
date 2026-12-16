@@ -52,6 +52,7 @@ type collectFlags struct {
 
 	noCARegistry bool
 	noDCRegistry bool
+	noWebEnroll  bool
 
 	output string
 	pretty bool
@@ -102,6 +103,7 @@ saisie masquée.`,
 	fl.BoolVar(&f.noSysvol, "no-sysvol", false, "ne pas lire les ACL des dossiers de GPO dans SYSVOL (lues seulement sous Windows avec --auth sspi)")
 	fl.BoolVar(&f.noGPOContent, "no-gpo-content", false, "ne pas lire le contenu des GPO dans SYSVOL (mots de passe des préférences… ; lu seulement sous Windows avec --auth sspi)")
 	fl.BoolVar(&f.noCARegistry, "no-ca-registry", false, "ne pas lire le registre des autorités de certification (lu seulement sous Windows avec --auth sspi)")
+	fl.BoolVar(&f.noWebEnroll, "no-web-enrollment", false, "ne pas sonder les points d'inscription web AD CS (ESC8 : /certsrv/ et CES en HTTP et HTTPS ; protection étendue testée seulement sous Windows avec --auth sspi)")
 	fl.BoolVar(&f.noDCRegistry, "no-dc-registry", false, "ne pas lire le registre ni l'état du Spouleur des contrôleurs de domaine (lus seulement sous Windows avec --auth sspi)")
 
 	fl.StringVarP(&f.output, "output", "o", "", "fichier de sortie (défaut : rempart-<domaine>-<date>.json)")
@@ -149,9 +151,10 @@ func (f collectFlags) toOptions() (collector.Options, error) {
 		// points de vue sur les permissions.
 		Sysvol: collector.SysvolOptions{Enabled: method == ldapc.AuthSSPI && !f.noACL && !f.noSysvol},
 		// Le contenu des GPO ne dépend pas des ACL : --no-acl ne le désactive pas.
-		GPOContent: collector.SysvolOptions{Enabled: method == ldapc.AuthSSPI && !f.noSysvol && !f.noGPOContent},
-		CARegistry: collector.CARegistryOptions{Enabled: method == ldapc.AuthSSPI && !f.noCARegistry},
-		DCRegistry: collector.DCRegistryOptions{Enabled: method == ldapc.AuthSSPI && !f.noDCRegistry},
+		GPOContent:    collector.SysvolOptions{Enabled: method == ldapc.AuthSSPI && !f.noSysvol && !f.noGPOContent},
+		CARegistry:    collector.CARegistryOptions{Enabled: method == ldapc.AuthSSPI && !f.noCARegistry},
+		DCRegistry:    collector.DCRegistryOptions{Enabled: method == ldapc.AuthSSPI && !f.noDCRegistry},
+		WebEnrollment: collector.WebEnrollmentOptions{Enabled: !f.noWebEnroll, EPA: method == ldapc.AuthSSPI},
 	}, nil
 }
 
@@ -171,6 +174,9 @@ func (a *app) runCollect(cmd *cobra.Command, f collectFlags) error {
 	opts.ToolVersion = CurrentBuildInfo().Version
 	opts.Logger = a.logger
 	opts.Dialer = a.dialer
+	if a.webProbe != nil {
+		opts.WebEnrollment.Probe = *a.webProbe
+	}
 
 	snap, runErr := collector.Run(cmd.Context(), opts)
 	if snap == nil {
@@ -295,6 +301,9 @@ func printCollectSummary(w io.Writer, s *model.Snapshot, path string) {
 	}
 	if s.DCRegistry != nil {
 		fmt.Fprintf(w, "  registre DC   lu pour %d contrôleur(s) de domaine sur %d\n", s.Meta.Stats["dc_registry"], len(s.DCRegistry))
+	}
+	if s.ADCS != nil && s.ADCS.WebEnrollment != nil {
+		fmt.Fprintf(w, "  inscription web %d point(s) sondé(s), %d joignable(s)\n", len(s.ADCS.WebEnrollment), s.Meta.Stats["adcs_web"])
 	}
 	if s.Trusts != nil {
 		fmt.Fprintf(w, "  approbations  %d\n", len(s.Trusts))

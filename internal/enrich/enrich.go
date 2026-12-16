@@ -52,6 +52,8 @@ type Result struct {
 	// HostHardening : NTLM (et, plus tard, protection de LSA) sur chaque
 	// ordinateur Windows actif, d'après les GPO (et le registre des DC).
 	HostHardening []HostHardening
+	// WebEnrollment : points d'inscription web AD CS sondés (ESC8).
+	WebEnrollment []WebEnrollment
 	// Unavailable : collections qui ne peuvent pas être évaluées sur ce
 	// snapshot, avec la raison (les règles qui les lisent sont non évaluées).
 	Unavailable map[string]string
@@ -87,6 +89,10 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	r.DCHardening = enrichDCHardening(snap, r.Computers)
 	if why := dcHardeningUnavailable(snap); why != "" {
 		r.Unavailable["dc_hardening"] = why
+	}
+	r.WebEnrollment = enrichWebEnrollment(snap.ADCS)
+	if why := webEnrollmentUnavailable(snap); why != "" {
+		r.Unavailable["web_enrollment"] = why
 	}
 	r.HostHardening = enrichHostHardening(snap, r.Computers)
 	if why := hostHardeningUnavailable(snap); why != "" {

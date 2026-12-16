@@ -112,6 +112,7 @@ func printInspect(w io.Writer, snap *model.Snapshot, r *enrich.Result) {
 				listSuffix(" ; modifiable par ", a.LowPrivWriters))
 		}
 	}
+	printWebEnrollment(w, r)
 	if len(r.Templates) > 0 {
 		fmt.Fprintln(w, "\nModèles publiés (ESC1* : sujet fourni, authentification, sans approbation, inscription ouverte) :")
 		unpublished := 0
@@ -299,4 +300,65 @@ func printHostHardening(w io.Writer, r *enrich.Result) {
 			h.Name, h.RoleLabel, tier, h.LmCompatibilityLevel, yes(h.StoresLMHash), yes(h.NTLMSessionSecure), yes(h.NTLMAudited))
 		fmt.Fprintf(w, "  %-20s protection de LSA %s (%s) ; Credential Guard %s\n", "", h.LSAProtectionLabel, h.RunAsPPLOrigin, h.CredentialGuardLabel)
 	}
+}
+
+// printWebEnrollment affiche les points d'inscription web AD CS sondés (ESC8).
+func printWebEnrollment(w io.Writer, r *enrich.Result) {
+	if why := r.Unavailable["web_enrollment"]; why != "" {
+		fmt.Fprintf(w, "\nInscription web AD CS : non sondée (%s)\n", why)
+		return
+	}
+	relayable := 0
+	for _, e := range r.WebEnrollment {
+		if e.RelayableHTTP || e.RelayableHTTPS {
+			relayable++
+		}
+	}
+	fmt.Fprintf(w, "\nInscription web AD CS (%d point(s) sondé(s), %d relayable(s)) :\n", len(r.WebEnrollment), relayable)
+	for _, e := range r.WebEnrollment {
+		var state string
+		switch {
+		case !e.Reachable:
+			state = "injoignable"
+			if e.Error != "" {
+				state += " (" + e.Error + ")"
+			}
+		default:
+			state = fmt.Sprintf("réponse %d", e.Status)
+			if len(e.AuthSchemes) > 0 {
+				state += ", schémas " + strings.Join(e.AuthSchemes, ", ")
+			}
+			if e.Location != "" {
+				state += ", redirigé vers " + e.Location
+			}
+			if e.HTTPS {
+				switch {
+				case e.TLSError != "":
+					state += ", " + e.TLSError
+				case e.EPA != "" && e.EPA != model.EPANA:
+					state += ", EPA " + epaLabel(e.EPA)
+				}
+				if e.EPADetail != "" {
+					state += " : " + e.EPADetail
+				}
+			}
+		}
+		mark := " "
+		if e.RelayableHTTP || e.RelayableHTTPS {
+			mark = "!"
+		}
+		fmt.Fprintf(w, "  %s %-48s %s ; %s\n", mark, e.URL, e.KindLabel, state)
+	}
+}
+
+func epaLabel(epa string) string {
+	switch epa {
+	case model.EPARequired:
+		return "exigée"
+	case model.EPANotRequired:
+		return "non exigée"
+	case model.EPAUnknown:
+		return "non vérifiée"
+	}
+	return epa
 }

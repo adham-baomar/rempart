@@ -19,6 +19,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/adham75/rempart/internal/collector/adcsweb"
 	"github.com/adham75/rempart/internal/collector/careg"
 	"github.com/adham75/rempart/internal/collector/dcreg"
 	ldapc "github.com/adham75/rempart/internal/collector/ldap"
@@ -72,11 +73,13 @@ type Options struct {
 	CARegistry CARegistryOptions
 	// DCRegistry : lecture du registre et de l'état du Spouleur sur chaque
 	// contrôleur de domaine. Reader nil : lecteur natif (Windows uniquement).
-	DCRegistry  DCRegistryOptions
-	ToolVersion string
-	Logger      *slog.Logger
-	Dialer      Dialer // nil = DefaultDialer
-	now         func() time.Time
+	DCRegistry DCRegistryOptions
+	// WebEnrollment : sonde des points d'inscription web AD CS (ESC8).
+	WebEnrollment WebEnrollmentOptions
+	ToolVersion   string
+	Logger        *slog.Logger
+	Dialer        Dialer // nil = DefaultDialer
+	now           func() time.Time
 }
 
 // SysvolOptions règle la lecture de SYSVOL.
@@ -95,6 +98,15 @@ type CARegistryOptions struct {
 type DCRegistryOptions struct {
 	Enabled bool
 	Reader  dcreg.Reader
+}
+
+// WebEnrollmentOptions règle la sonde des points d'inscription web. EPA :
+// test de la protection étendue avec les jetons de la session (Windows,
+// --auth sspi) ; Probe.Auth est alors rempli par le lecteur natif s'il est nil.
+type WebEnrollmentOptions struct {
+	Enabled bool
+	EPA     bool
+	Probe   adcsweb.Options
 }
 
 // Run exécute une collecte complète et renvoie le snapshot.
@@ -420,6 +432,35 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		}
 	}
 
+	// Points d'inscription web (ESC8). Non bloquant.
+	webOK := false
+	if opts.WebEnrollment.Enabled && snap.ADCS != nil && len(snap.ADCS.EnrollmentServices) > 0 {
+		po := opts.WebEnrollment.Probe
+		if opts.WebEnrollment.EPA && po.Auth == nil {
+			po.Auth = adcsweb.NativeAuthenticator()
+		}
+		if !opts.WebEnrollment.EPA {
+			po.Auth = nil
+		}
+		eps, w, err := adcsweb.Collect(ctx, po, snap.ADCS.EnrollmentServices)
+		failed, err := optionalFailed("adcs_web", w, err)
+		if err != nil {
+			return nil, err
+		}
+		if !failed {
+			webOK = true
+			snap.ADCS.WebEnrollment = eps
+			n := 0
+			for _, e := range eps {
+				if e.Reachable {
+					n++
+				}
+			}
+			snap.Meta.Stats["adcs_web"] = n
+			log.Info("collection terminée", "collection", "inscription web AD CS", "points", len(eps), "joignables", n, "avertissements", len(w))
+		}
+	}
+
 	// Registre des contrôleurs de domaine. Non bloquant.
 	dcregOK := false
 	if opts.DCRegistry.Enabled && !computersFailed(snap) {
@@ -484,6 +525,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	}
 	if dcregOK {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceRPCDCRegistry)
+	}
+	if webOK {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceHTTPCA)
 	}
 	snap.Meta.Duration = now().Sub(started)
 

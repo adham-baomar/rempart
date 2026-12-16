@@ -5,8 +5,8 @@
 //
 // Tout se lit par LDAP avec un compte ordinaire. La configuration propre à
 // chaque autorité (EditFlags, ESC6 ; droits sur l'autorité, ESC7 ; inscription
-// web, ESC8) n'est pas dans l'annuaire : elle viendra des sources rpc_ca et
-// http_ca d'une phase ultérieure.
+// web, ESC8) n'est pas dans l'annuaire : elle vient des sources rpc_registry
+// (registre des autorités) et http_ca (collector/adcsweb).
 //
 // Une forêt sans AD CS n'a pas de conteneur Public Key Services : la collecte
 // renvoie alors ADCS{Installed: false} sans erreur. Un sous-conteneur absent
@@ -87,13 +87,14 @@ func (c *Conn) CollectADCS(ctx context.Context, rd *RootDSE, opts CollectOptions
 				name: "autorités d'entreprise", baseDN: "CN=Enrollment Services," + pks,
 				filter: filterEnrollmentService,
 				attrs: attributeList(objectAttributes, []string{"cn", "displayName", "dNSHostName", "flags",
-					"cACertificateDN", "certificateTemplates", "cACertificate"}),
+					"cACertificateDN", "certificateTemplates", "cACertificate", "msPKI-Enrollment-Servers"}),
 				convert: func(r *attrReader) model.EnrollmentService {
 					flags, _ := r.uint32v("flags")
 					return model.EnrollmentService{
 						Object: r.object(), CAName: r.str("cn"), DisplayName: r.str("displayName"),
 						DNSHostName: r.str("dNSHostName"), Flags: flags, CACertSubjDN: r.str("cACertificateDN"),
 						Templates: r.strs("certificateTemplates"), Certificates: r.certificates("cACertificate"),
+						EnrollmentServers: r.strs("msPKI-Enrollment-Servers"),
 					}
 				},
 			}.run(ctx, c, opts))

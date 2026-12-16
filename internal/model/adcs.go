@@ -42,6 +42,9 @@ type ADCS struct {
 	AIACAs             []CAObject          `json:"aia_cas"`
 	NTAuth             *CAObject           `json:"ntauth,omitempty"`
 	IssuancePolicies   []IssuancePolicy    `json:"issuance_policies"`
+	// WebEnrollment : points d'inscription web sondés (source http_ca),
+	// nil s'ils ne l'ont pas été.
+	WebEnrollment []WebEnrollmentEndpoint `json:"web_enrollment,omitempty"`
 	// Containers sont les conteneurs de Public Key Services (lui compris) avec
 	// leur descripteur : un droit d'écriture sur l'un d'eux suffit à créer un
 	// modèle ou une autorité malveillants (ESC5).
@@ -189,6 +192,10 @@ type EnrollmentService struct {
 	DNSHostName  string `json:"dns_host_name,omitempty"`
 	Flags        uint32 `json:"flags"`
 	CACertSubjDN string `json:"ca_certificate_dn,omitempty"`
+	// EnrollmentServers : msPKI-Enrollment-Servers, services d'inscription de
+	// certificats (CES) annoncés par l'autorité, « priorité\nauth\nrenouvellement
+	// seul\nURL » par valeur.
+	EnrollmentServers []string `json:"enrollment_servers,omitempty"`
 	// Templates contient les noms (cn) des modèles publiés par cette autorité.
 	Templates    []string      `json:"templates"`
 	Certificates []Certificate `json:"certificates"`

@@ -80,6 +80,7 @@ func collections(r *enrich.Result) map[string]any {
 		"gpo_local_groups":  r.GPOLocalGroups,
 		"dc_hardening":      r.DCHardening,
 		"host_hardening":    r.HostHardening,
+		"web_enrollment":    r.WebEnrollment,
 	}
 }
 
@@ -263,10 +264,11 @@ func (c *Compiled) match(obj any, env map[string]any) (Match, error) {
 	return m, nil
 }
 
-// objectName choisit un nom lisible : sAMAccountName, sinon name.
+// objectName choisit un nom lisible : sAMAccountName, sinon name (ou le
+// partenaire d'une approbation, l'URL d'un point d'inscription web).
 func objectName(obj any) string {
 	v := reflect.ValueOf(obj)
-	for _, field := range []string{"SAMAccountName", "Name", "Partner"} {
+	for _, field := range []string{"SAMAccountName", "Name", "Partner", "URL"} {
 		if f := v.FieldByName(field); f.IsValid() && f.Kind() == reflect.String && f.String() != "" {
 			return f.String()
 		}

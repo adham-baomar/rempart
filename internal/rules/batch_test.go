@@ -148,6 +148,31 @@ func hh(name string, opts ...func(*enrich.HostHardening)) enrich.HostHardening {
 
 func hosts(hs ...enrich.HostHardening) enrich.Result { return enrich.Result{HostHardening: hs} }
 
+// web construit un point d'inscription web : par défaut joignable, 401 avec
+// Negotiate et NTLM, en HTTP.
+func web(url string, opts ...func(*enrich.WebEnrollment)) enrich.WebEnrollment {
+	w := enrich.WebEnrollment{URL: url, Kind: model.WebEnrollmentCertsrv, KindLabel: "inscription web",
+		CAName: "CORP-CA", Host: "ca01.corp.local", Reachable: true, Status: 401,
+		AuthSchemes: []string{"Negotiate", "NTLM"}, NTLMOffered: true, EPA: model.EPANA}
+	for _, o := range opts {
+		o(&w)
+	}
+	w.RelayableHTTP = !w.HTTPS && w.Reachable && w.Status == 401 && w.NTLMOffered
+	w.RelayableHTTPS = w.HTTPS && w.Reachable && w.Status == 401 && w.NTLMOffered && w.EPA == model.EPANotRequired
+	return w
+}
+
+func webs(ws ...enrich.WebEnrollment) enrich.Result { return enrich.Result{WebEnrollment: ws} }
+
+func https(epa string) func(*enrich.WebEnrollment) {
+	return func(w *enrich.WebEnrollment) {
+		w.HTTPS, w.TLSVerified, w.EPA = true, true, epa
+		if epa == model.EPANotRequired {
+			w.EPADetail = "requête sans liaison de canal acceptée (statut 200)"
+		}
+	}
+}
+
 func psos(ps ...enrich.PasswordPolicy) enrich.Result { return enrich.Result{PasswordPolicies: ps} }
 
 // pc construit un poste Windows actif, sans LAPS.
@@ -733,6 +758,20 @@ func batchCases() []batchCase {
 			ca("OK-CA", func(*enrich.Authority) {}),
 		}}, []string{"HIT-CA"}, "extension 1.3.6.1.4.1.311.25.2 désactivée"},
 
+		{"RMP-PKI-013", webs(
+			web("http://ca01.corp.local/certsrv/"),
+			web("http://ca02.corp.local/certsrv/", func(w *enrich.WebEnrollment) { w.AuthSchemes, w.NTLMOffered = []string{"Basic"}, false }),
+			web("http://ca03.corp.local/certsrv/", func(w *enrich.WebEnrollment) { w.Reachable, w.Status = false, 0 }),
+			web("http://ca04.corp.local/certsrv/", func(w *enrich.WebEnrollment) { w.Status = 403 }),
+			web("https://ca01.corp.local/certsrv/", https(model.EPANotRequired)),
+		), []string{"http://ca01.corp.local/certsrv/"}, "http://ca01.corp.local/certsrv/ (inscription web de « CORP-CA ») accepte une authentification NTLM en HTTP (réponse 401, schémas : Negotiate, NTLM)."},
+		{"RMP-PKI-014", webs(
+			web("https://ca01.corp.local/certsrv/", https(model.EPANotRequired)),
+			web("https://ca02.corp.local/certsrv/", https(model.EPARequired)),
+			web("https://ca03.corp.local/certsrv/", https(model.EPAUnknown)),
+			web("http://ca04.corp.local/certsrv/"),
+		), []string{"https://ca01.corp.local/certsrv/"}, "https://ca01.corp.local/certsrv/ (inscription web de « CORP-CA ») n'exige pas la protection étendue : requête sans liaison de canal acceptée (statut 200)."},
+
 		{"RMP-PKI-008", enrich.Result{Authorities: []enrich.Authority{
 			{Name: "HIT-SHA1", CertificateSHA1: "AA", CertificateKeyAlgorithm: "RSA", CertificateKeyBits: 4096, CertificateSignature: "SHA1-RSA"},
 			{Name: "HIT-1024", CertificateSHA1: "BB", CertificateKeyAlgorithm: "RSA", CertificateKeyBits: 1024, CertificateSignature: "SHA256-RSA"},
@@ -803,7 +842,7 @@ func TestBatchRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent}}}
+	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA}}}
 	for _, tc := range batchCases() {
 		t.Run(tc.id, func(t *testing.T) {
 			c, err := Compile(byID(t, rs, tc.id))
@@ -858,6 +897,7 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.GPOLocalGroups = slices.DeleteFunc(slices.Clone(er.GPOLocalGroups), func(g enrich.GPOLocalGroup) bool { return in(g.Name) })
 	er.ScriptSecrets = slices.DeleteFunc(slices.Clone(er.ScriptSecrets), func(g enrich.ScriptSecret) bool { return in(g.Name) })
 	er.GPPPasswords = slices.DeleteFunc(slices.Clone(er.GPPPasswords), func(g enrich.GPPPassword) bool { return in(g.Name) })
+	er.WebEnrollment = slices.DeleteFunc(slices.Clone(er.WebEnrollment), func(w enrich.WebEnrollment) bool { return in(w.URL) })
 	er.PasswordPolicies = slices.DeleteFunc(slices.Clone(er.PasswordPolicies), func(p enrich.PasswordPolicy) bool { return in(p.Name) })
 	return er
 }
@@ -877,8 +917,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 75 {
-		t.Errorf("%d règles intégrées, 75 attendues", len(rs))
+	if len(rs) != 77 {
+		t.Errorf("%d règles intégrées, 77 attendues", len(rs))
 	}
 }
 
