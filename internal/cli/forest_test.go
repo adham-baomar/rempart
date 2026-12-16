@@ -113,9 +113,41 @@ func TestCollectForestInspectAnalyze(t *testing.T) {
 	if code != ExitOK || !strings.Contains(aout, `"emea.corp.test"`) {
 		t.Errorf("analyze --domain : %d %s", code, aerr)
 	}
-	code, _, aerr = analyzeCLI(t, path)
-	if code != ExitUsage || !strings.Contains(aerr, "corp.test, emea.corp.test") {
-		t.Errorf("analyze sans --domain : %d %s", code, aerr)
+	// analyze sans --domain : toute la forêt.
+	jsonOut, htmlOut, csvOut := filepath.Join(dir, "foret-rapport.json"), filepath.Join(dir, "foret.html"), filepath.Join(dir, "foret.csv")
+	code, aout, aerr = analyzeCLI(t, path, "-o", jsonOut, "--html", htmlOut, "--csv", csvOut)
+	if code != ExitOK {
+		t.Fatalf("analyze de forêt : %d %s", code, aerr)
+	}
+	for _, want := range []string{"Forêt corp.test : score ", "domaine le plus faible", "══════ emea.corp.test ══════",
+		"Domaine emea.corp.test, collecté le", "règle(s) conforme(s) non détaillée(s)", "Rapport JSON : " + jsonOut, "Rapport HTML : " + htmlOut} {
+		if !strings.Contains(aout, want) {
+			t.Errorf("analyze de forêt sans %q :\n%s", want, aout)
+		}
+	}
+	if strings.Contains(aout, "[conforme]") {
+		t.Error("règles conformes détaillées dans la sortie de forêt")
+	}
+	if h, _ := os.ReadFile(htmlOut); !strings.Contains(string(h), "forêt corp.test") {
+		t.Error("rapport HTML de forêt absent")
+	}
+	code, _, aerr = analyzeCLI(t, path, "--tier1-ou", "OU=T1,DC=corp,DC=test")
+	if code != ExitUsage || !strings.Contains(aerr, "--domain") {
+		t.Errorf("--tier1-ou sans --domain : %d %s", code, aerr)
+	}
+
+	// diff de deux rapports de forêt, puis forêt contre domaine.
+	code, dout, derr := diffCLI(t, jsonOut, jsonOut, "--fail-on-regression")
+	if code != ExitOK || !strings.Contains(dout, "Forêt corp.test") || !strings.Contains(dout, "══════ emea.corp.test ══════") {
+		t.Errorf("diff de forêt : %d %s\n%s", code, derr, dout)
+	}
+	domOut := filepath.Join(dir, "dom.json")
+	if code, _, aerr := analyzeCLI(t, path, "--domain", "corp.test", "-o", domOut); code != ExitOK {
+		t.Fatalf("%d %s", code, aerr)
+	}
+	code, _, derr = diffCLI(t, jsonOut, domOut)
+	if code != ExitUsage || !strings.Contains(derr, "rapport de forêt") {
+		t.Errorf("diff forêt / domaine : %d %s", code, derr)
 	}
 	code, _, aerr = analyzeCLI(t, path, "--domain", "apac.corp.test")
 	if code != ExitUsage || !strings.Contains(aerr, "absent") {

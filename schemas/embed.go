@@ -20,3 +20,12 @@ const ReportSchemaURL = "urn:rempart:schema:report:v1"
 //
 //go:embed report.schema.json
 var ReportSchema []byte
+
+// ForestReportSchemaURL est l'identifiant ($id) du schéma du rapport de forêt.
+const ForestReportSchemaURL = "urn:rempart:schema:forest-report:v1"
+
+// ForestReportSchema est le contenu de forest-report.schema.json ; ses
+// domaines renvoient à ReportSchema.
+//
+//go:embed forest-report.schema.json
+var ForestReportSchema []byte

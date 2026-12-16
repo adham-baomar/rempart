@@ -21,6 +21,35 @@
 </header>
 <main>
   <h2>Synthèse</h2>
+  {{ template "synthesis" .V }}
+
+  {{ template "plan" .V }}
+
+  <h2>Règles</h2>
+  <div id="toolbar" class="toolbar hidden" role="toolbar" aria-label="Filtres">
+    <button type="button" data-filter="status" data-value="fail">En défaut</button>
+    <button type="button" data-filter="status" data-value="">Toutes</button>
+    <span class="muted">|</span>
+    <button type="button" data-filter="severity" data-value="">Toute sévérité</button>
+    {{ range .Severities }}<button type="button" data-filter="severity" data-value="{{ . }}">{{ sevLabel . }}</button>{{ end }}
+    <input type="search" id="search" placeholder="Rechercher (règle, objet, MITRE…)" aria-label="Rechercher">
+    <span class="muted"><span id="shown"></span> affichée(s)</span>
+  </div>
+
+  {{ template "findings" .V }}
+
+  {{ template "tiering" .V }}
+
+  {{ template "collection" .V }}
+</main>
+<footer class="muted">
+  Rapport confidentiel : il décrit les faiblesses du domaine. Score selon la méthode de Rempart inspirée des niveaux de maturité ANSSI ; ce n'est pas une évaluation officielle de l'ANSSI.
+</footer>
+<script>{{ .JS }}</script>
+</body>
+</html>
+
+{{- define "synthesis" }}
   <div class="grid">
     <section class="panel score" aria-label="Score global">
       <div class="value lvl{{ .R.Score.Level }}">{{ printf "%.0f" .R.Score.Score }}<small>/100</small></div>
@@ -58,38 +87,31 @@
       </div>
     </section>
   </div>
+{{- end }}
 
+{{- define "plan" }}
   {{ if or .R.Score.Blocking .R.Score.QuickWins }}
   <h2>Plan d'action</h2>
   <div class="panel">
     {{ with .R.Score.Blocking }}
       <h3>Pour atteindre le niveau {{ add $.R.Score.Level 1 }}</h3>
-      <p>Corriger {{ range $i, $id := .RuleIDs }}{{ if $i }}, {{ end }}<a href="#{{ $id }}">{{ $id }}</a>{{ end }} (+{{ printf "%.1f" .Gain }} points, effort {{ .Effort }}).</p>
+      <p>Corriger {{ range $i, $id := .RuleIDs }}{{ if $i }}, {{ end }}<a href="#{{ $.Prefix }}{{ $id }}">{{ $id }}</a>{{ end }} (+{{ printf "%.1f" .Gain }} points, effort {{ .Effort }}).</p>
     {{ end }}
     {{ with .R.Score.QuickWins }}
       <h3>Gains rapides (gain par unité d'effort)</h3>
       <ol class="wins">
       {{ range . }}
-        <li>{{ range $i, $id := .RuleIDs }}{{ if $i }}, {{ end }}<a href="#{{ $id }}">{{ $id }}</a> {{ ruleTitle $id }}{{ end }} : +{{ printf "%.1f" .Gain }} points, effort {{ .Effort }}</li>
+        <li>{{ range $i, $id := .RuleIDs }}{{ if $i }}, {{ end }}<a href="#{{ $.Prefix }}{{ $id }}">{{ $id }}</a> {{ ruleTitle $id }}{{ end }} : +{{ printf "%.1f" .Gain }} points, effort {{ .Effort }}</li>
       {{ end }}
       </ol>
     {{ end }}
   </div>
   {{ end }}
+{{- end }}
 
-  <h2>Règles</h2>
-  <div id="toolbar" class="toolbar hidden" role="toolbar" aria-label="Filtres">
-    <button type="button" data-filter="status" data-value="fail">En défaut</button>
-    <button type="button" data-filter="status" data-value="">Toutes</button>
-    <span class="muted">|</span>
-    <button type="button" data-filter="severity" data-value="">Toute sévérité</button>
-    {{ range .Severities }}<button type="button" data-filter="severity" data-value="{{ . }}">{{ sevLabel . }}</button>{{ end }}
-    <input type="search" id="search" placeholder="Rechercher (règle, objet, MITRE…)" aria-label="Rechercher">
-    <span class="muted"><span id="shown"></span> affichée(s)</span>
-  </div>
-
+{{- define "findings" }}
   {{ range $i, $f := .R.Findings }}
-  <details class="finding f-{{ $f.Status }}" id="{{ $f.RuleID }}" data-status="{{ $f.Status }}" data-severity="{{ $f.Severity }}"{{ if eq $f.Status "fail" }} open{{ end }}>
+  <details class="finding f-{{ $f.Status }}" id="{{ $.Prefix }}{{ $f.RuleID }}" data-status="{{ $f.Status }}" data-severity="{{ $f.Severity }}"{{ if eq $f.Status "fail" }} open{{ end }}>
     <summary>
       <span class="badge st-{{ $f.Status }}">{{ statusLabel $f.Status }}</span>
       <span class="badge sev-{{ $f.Severity }}">{{ sevLabel $f.Severity }}</span>
@@ -133,14 +155,16 @@
       <p>{{ $f.Remediation.Summary }}</p>
       {{ with $f.Remediation.References }}<p>{{ range $j, $l := . }}{{ if $j }}<br>{{ end }}<a href="{{ $l }}" rel="noreferrer">{{ $l }}</a>{{ end }}</p>{{ end }}
       {{ if $f.Remediation.PowerShell }}
-      <div class="codehead"><span class="muted">Script PowerShell : simulation par défaut, -Apply pour appliquer</span><button type="button" class="copy" data-target="ps-{{ $i }}">Copier</button></div>
-      <pre><code id="ps-{{ $i }}">{{ $f.Remediation.PowerShell }}</code></pre>
+      <div class="codehead"><span class="muted">Script PowerShell : simulation par défaut, -Apply pour appliquer</span><button type="button" class="copy" data-target="ps-{{ $.Prefix }}{{ $i }}">Copier</button></div>
+      <pre><code id="ps-{{ $.Prefix }}{{ $i }}">{{ $f.Remediation.PowerShell }}</code></pre>
       {{ end }}
       {{ end }}
     </div>
   </details>
   {{ end }}
+{{- end }}
 
+{{- define "tiering" }}
   {{ with .R.Tiering }}
   <h2>Tiering détecté</h2>
   <div class="panel">
@@ -153,7 +177,9 @@
     </dl>
   </div>
   {{ end }}
+{{- end }}
 
+{{- define "collection" }}
   <h2>Collecte</h2>
   <div class="panel">
     <dl class="meta">
@@ -167,10 +193,4 @@
     {{ with .R.Collection.Errors }}<h3>Collections en échec</h3><ul>{{ range . }}<li>{{ .Collection }} : {{ .Message }}</li>{{ end }}</ul>{{ end }}
     {{ with .R.Collection.Warnings }}<h3>Avertissements</h3><ul>{{ range . }}<li>{{ . }}</li>{{ end }}</ul>{{ end }}
   </div>
-</main>
-<footer class="muted">
-  Rapport confidentiel : il décrit les faiblesses du domaine. Score selon la méthode de Rempart inspirée des niveaux de maturité ANSSI ; ce n'est pas une évaluation officielle de l'ANSSI.
-</footer>
-<script>{{ .JS }}</script>
-</body>
-</html>
+{{- end }}

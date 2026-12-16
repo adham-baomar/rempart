@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:rempart:schema:forest-report:v1",
+  "$comment": "schemas/forest-report.schema.json — rapport de forêt Rempart (kind forest), report_version 1 ; chaque domaine suit report.schema.json",
+  "title": "Rempart forest report",
+  "type": "object",
+  "required": ["report_version", "kind", "tool", "generated_at", "forest", "score", "forest_wide", "domains"],
+  "properties": {
+    "report_version": { "const": 1 },
+    "kind": { "const": "forest" },
+    "tool": {
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": { "name": { "const": "rempart" }, "version": { "type": "string" } }
+    },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "forest": {
+      "type": "object",
+      "required": ["root_domain", "functional_level", "collected_at", "domains", "warnings"],
+      "properties": {
+        "root_domain": { "type": "string" },
+        "functional_level": { "type": "integer" },
+        "collected_at": { "type": "string", "format": "date-time" },
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "domains": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["dns_name", "root", "collected", "score", "level", "indicative", "failing_rules"],
+            "properties": {
+              "dns_name": { "type": "string" },
+              "netbios_name": { "type": "string" },
+              "parent": { "type": "string" },
+              "root": { "type": "boolean" },
+              "disabled": { "type": "boolean" },
+              "collected": { "type": "boolean" },
+              "error": { "type": "string" },
+              "score": { "type": "number", "minimum": 0, "maximum": 100 },
+              "level": { "type": "integer", "minimum": 0, "maximum": 5 },
+              "indicative": { "type": "boolean" },
+              "failing_rules": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "score": {
+      "type": "object",
+      "required": ["score", "level", "indicative", "weakest_domain"],
+      "properties": {
+        "score": { "type": "number", "minimum": 0, "maximum": 100 },
+        "level": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "indicative": { "type": "boolean" },
+        "indicative_reason": { "type": "string" },
+        "weakest_domain": { "type": "string" }
+      }
+    },
+    "forest_wide": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["rule_id", "title", "severity", "category", "matches"],
+        "properties": {
+          "rule_id": { "type": "string", "pattern": "^RMP-[A-Z]+-[0-9]{3}$" },
+          "title": { "type": "string" },
+          "severity": { "enum": ["critical", "high", "medium", "low", "info"] },
+          "category": { "type": "string" },
+          "matches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["object", "tier0", "message", "domains"],
+              "properties": {
+                "object": { "type": "string" },
+                "tier0": { "type": "boolean" },
+                "message": { "type": "string" },
+                "domains": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "domains": { "type": "array", "items": { "$ref": "urn:rempart:schema:report:v1" } }
+  }
+}

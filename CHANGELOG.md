@@ -23,6 +23,20 @@ selon [SemVer](https://semver.org/lang/fr/).
 - `rempart inspect` lit une collecte de forêt (liste des domaines, puis chaque domaine ;
   `--domain` pour n'en afficher qu'un) ; `rempart analyze --domain` analyse un domaine d'une
   collecte de forêt.
+- **Forêt multi-domaines, analyse** : `rempart analyze` sur une collecte de forêt (sans
+  `--domain`) analyse chaque domaine et produit un rapport de forêt : score de la forêt égal à
+  celui de son domaine le plus faible (la forêt est la frontière de sécurité), indicatif si un
+  domaine l'est ou n'a pas été collecté ; tableau des domaines ; constats AD CS (partition de
+  configuration commune) regroupés une seule fois avec les domaines concernés, tout en restant
+  comptés dans le score de chaque domaine. Sortie texte : seules les règles en défaut, non
+  évaluées ou en erreur sont détaillées pour chaque domaine.
+- Rapport de forêt dans tous les formats : JSON (`kind` = `forest`, schéma
+  `schemas/forest-report.schema.json`, un rapport de domaine complet par domaine), HTML
+  autonome (synthèse de la forêt puis une section par domaine, filtres communs), CSV (une
+  seule en-tête, colonne `domaine`), SARIF (un `run` par domaine).
+- `rempart diff` compare deux rapports de forêt : score et niveau de la forêt, domaines
+  apparus ou disparus, puis comparaison de chaque domaine. `--fail-on-regression` signale
+  aussi un domaine qui n'est plus analysé.
 
 ## [1.6.0] - 2026-12-16
 

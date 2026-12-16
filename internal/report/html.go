@@ -29,13 +29,13 @@ import (
 	"github.com/adham75/rempart/internal/scoring"
 )
 
-//go:embed assets/report.html.tmpl assets/report.css assets/report.js
+//go:embed assets/report.html.tmpl assets/forest.html.tmpl assets/report.css assets/report.js
 var assets embed.FS
 
 var (
 	reportCSS  = mustAsset("assets/report.css")
 	reportJS   = mustAsset("assets/report.js")
-	reportTmpl = template.Must(template.New("report.html.tmpl").Funcs(htmlFuncs).ParseFS(assets, "assets/report.html.tmpl"))
+	reportTmpl = template.Must(template.New("report.html.tmpl").Funcs(htmlFuncs).ParseFS(assets, "assets/report.html.tmpl", "assets/forest.html.tmpl"))
 	// reportCSP n'autorise que la feuille de style et le script intégrés (par
 	// empreinte), les images en data: et les liens sortants ; tout chargement
 	// réseau est refusé.
@@ -101,17 +101,41 @@ type htmlData struct {
 	CSP        string
 	Severities []string
 	Stats      []statEntry
+	// V : vue du domaine passée aux blocs partagés avec le rapport de forêt.
+	V domainView
 }
 
-// WriteHTML écrit le rapport HTML autonome.
-func (r *Report) WriteHTML(w io.Writer) error {
+// domainView est la vue d'un domaine pour les blocs du gabarit (synthesis,
+// plan, findings, tiering, collection). Prefix rend uniques les ancres d'un
+// domaine dans le rapport de forêt.
+type domainView struct {
+	R          *Report
+	Prefix     string
+	Severities []string
+	Stats      []statEntry
+}
+
+func newDomainView(r *Report, prefix string) domainView {
+	v := domainView{R: r, Prefix: prefix, Severities: severities}
+	for k, n := range r.Collection.Stats {
+		v.Stats = append(v.Stats, statEntry{k, n})
+	}
+	sort.Slice(v.Stats, func(i, j int) bool { return v.Stats[i].Key < v.Stats[j].Key })
+	return v
+}
+
+// templateWithTitles clone le gabarit avec la fonction ruleTitle des règles
+// des rapports donnés.
+func templateWithTitles(reports ...*Report) (*template.Template, error) {
 	titles := map[string]string{}
-	for _, f := range r.Findings {
-		titles[f.RuleID] = f.Title
+	for _, r := range reports {
+		for _, f := range r.Findings {
+			titles[f.RuleID] = f.Title
+		}
 	}
 	t, err := reportTmpl.Clone()
 	if err != nil {
-		return fmt.Errorf("rapport HTML : %w", err)
+		return nil, fmt.Errorf("rapport HTML : %w", err)
 	}
 	t.Funcs(template.FuncMap{"ruleTitle": func(id string) string {
 		if s := titles[id]; s != "" {
@@ -119,14 +143,20 @@ func (r *Report) WriteHTML(w io.Writer) error {
 		}
 		return ""
 	}})
+	return t, nil
+}
 
+// WriteHTML écrit le rapport HTML autonome.
+func (r *Report) WriteHTML(w io.Writer) error {
+	t, err := templateWithTitles(r)
+	if err != nil {
+		return err
+	}
+	v := newDomainView(r, "")
 	data := htmlData{
 		R: r, CSS: template.CSS(reportCSS), JS: template.JS(reportJS), CSP: reportCSP, Severities: severities,
+		Stats: v.Stats, V: v,
 	}
-	for k, v := range r.Collection.Stats {
-		data.Stats = append(data.Stats, statEntry{k, v})
-	}
-	sort.Slice(data.Stats, func(i, j int) bool { return data.Stats[i].Key < data.Stats[j].Key })
 
 	// Rendu en mémoire d'abord : une erreur de gabarit ne laisse pas de fichier tronqué.
 	var buf bytes.Buffer

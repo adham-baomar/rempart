@@ -121,6 +121,13 @@ type sarifLogical struct {
 
 // WriteSARIF écrit le rapport au format SARIF 2.1.0.
 func (r *Report) WriteSARIF(w io.Writer) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(sarifLog{Schema: sarifSchema, Version: sarifVersion, Runs: []sarifRun{r.sarifRun()}})
+}
+
+// sarifRun construit le run SARIF du domaine.
+func (r *Report) sarifRun() sarifRun {
 	run := sarifRun{
 		Tool: sarifTool{Driver: sarifDriver{
 			Name: "Rempart", Version: r.Tool.Version, InformationURI: toolURI, Rules: []sarifRule{},
@@ -173,10 +180,7 @@ func (r *Report) WriteSARIF(w io.Writer) error {
 		}
 	}
 	run.Invocations = []sarifInvocation{inv}
-
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	return enc.Encode(sarifLog{Schema: sarifSchema, Version: sarifVersion, Runs: []sarifRun{run}})
+	return run
 }
 
 // WriteSARIFFile écrit l'export SARIF de façon atomique, avec les droits 0600.

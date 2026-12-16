@@ -60,24 +60,42 @@ func ParseCSVDelimiter(s string) (rune, error) {
 // Les règles conformes, non évaluées ou en erreur ne produisent pas de ligne :
 // elles figurent dans les rapports JSON, HTML et SARIF.
 func (r *Report) WriteCSV(w io.Writer, opt CSVOptions) error {
+	cw, err := newCSVWriter(w, opt)
+	if err != nil {
+		return err
+	}
+	if err := r.writeCSVRows(cw); err != nil {
+		return err
+	}
+	cw.Flush()
+	return cw.Error()
+}
+
+// newCSVWriter écrit le BOM éventuel et l'en-tête.
+func newCSVWriter(w io.Writer, opt CSVOptions) (*csv.Writer, error) {
 	delim := opt.Delimiter
 	if delim == 0 {
 		delim = ';'
 	}
 	if delim != ';' && delim != ',' && delim != '\t' {
-		return fmt.Errorf("séparateur CSV %q non pris en charge", delim)
+		return nil, fmt.Errorf("séparateur CSV %q non pris en charge", delim)
 	}
 	if !opt.NoBOM {
 		if _, err := io.WriteString(w, "\uFEFF"); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	cw := csv.NewWriter(w)
 	cw.Comma = delim
 	cw.UseCRLF = true
 	if err := cw.Write(CSVHeader); err != nil {
-		return err
+		return nil, err
 	}
+	return cw, nil
+}
+
+// writeCSVRows écrit une ligne par objet en défaut.
+func (r *Report) writeCSVRows(cw *csv.Writer) error {
 	collected := ""
 	if !r.Collection.StartedAt.IsZero() {
 		collected = r.Collection.StartedAt.UTC().Format("2006-01-02T15:04:05Z")
@@ -116,8 +134,7 @@ func (r *Report) WriteCSV(w io.Writer, opt CSVOptions) error {
 			}
 		}
 	}
-	cw.Flush()
-	return cw.Error()
+	return nil
 }
 
 // WriteCSVFile écrit l'export CSV de façon atomique, avec les droits 0600 :

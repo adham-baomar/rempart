@@ -1,0 +1,107 @@
+{{- /* internal/report/assets/forest.html.tmpl : rapport HTML d'une forêt (blocs partagés avec report.html.tmpl). */ -}}
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{{ .CSP }}">
+<meta name="referrer" content="no-referrer">
+<meta name="generator" content="rempart {{ .F.Tool.Version }}">
+<title>Rempart : forêt {{ .F.Forest.RootDomain }} ({{ fmtDate .F.Forest.CollectedAt }})</title>
+<style>{{ .CSS }}</style>
+</head>
+<body>
+<header>
+  <h1>Audit Active Directory : forêt {{ .F.Forest.RootDomain }}</h1>
+  <div class="muted">
+    {{ len .F.Domains }} domaine(s) analysé(s) sur {{ len .F.Forest.Domains }} · niveau fonctionnel de la forêt {{ .F.Forest.FunctionalLevel }}<br>
+    Collectée le {{ fmtTime .F.Forest.CollectedAt }}. Rapport généré le {{ fmtTime .F.GeneratedAt }} par Rempart {{ .F.Tool.Version }}.
+  </div>
+</header>
+<main>
+  <h2>Synthèse de la forêt</h2>
+  <div class="grid">
+    <section class="panel score" aria-label="Score de la forêt">
+      <div class="value lvl{{ .F.Score.Level }}">{{ printf "%.0f" .F.Score.Score }}<small>/100</small></div>
+      <div class="level lvl{{ .F.Score.Level }}">Niveau de maturité {{ .F.Score.Level }}/5</div>
+      <div class="muted">domaine le plus faible : {{ .F.Score.WeakestDomain }}</div>
+      {{ if .F.Score.Indicative }}<div class="warn">Score indicatif : {{ .F.Score.IndicativeReason }}</div>{{ end }}
+    </section>
+    <section class="panel" aria-label="Domaines de la forêt">
+      <table>
+        <thead><tr><th>Domaine</th><th>Rôle</th><th class="num">Score</th><th>Niveau</th><th class="num">En défaut</th><th></th></tr></thead>
+        <tbody>
+        {{ range .Rows }}
+          <tr>
+            <td>{{ if .Anchor }}<a href="#{{ .Anchor }}">{{ .D.DNSName }}</a>{{ else }}{{ .D.DNSName }}{{ end }}{{ with .D.NetBIOSName }} <span class="muted">({{ . }})</span>{{ end }}</td>
+            <td>{{ if .D.Root }}racine de la forêt{{ else if .D.Parent }}enfant de {{ .D.Parent }}{{ else }}racine d'arborescence{{ end }}</td>
+            {{ if .D.Collected }}
+              <td class="num">{{ printf "%.0f" .D.Score }}{{ if .D.Indicative }}*{{ end }}</td>
+              <td class="lvl{{ .D.Level }}">{{ .D.Level }}/5</td>
+              <td class="num">{{ .D.Failing }}</td>
+              <td width="30%"><svg class="bar" viewBox="0 0 100 12" preserveAspectRatio="none" role="img" aria-label="{{ printf "%.0f" .D.Score }} sur 100"><rect class="track" x="0" y="0" width="100" height="12" rx="3"></rect><rect class="fill lvl{{ .D.Level }}" x="0" y="0" width="{{ printf "%.1f" .D.Score }}" height="12" rx="3"></rect></svg></td>
+            {{ else }}
+              <td class="num muted">n/a</td><td class="muted" colspan="3">{{ if .D.Disabled }}désactivé{{ else }}non collecté{{ with .D.Error }} : {{ . }}{{ end }}{{ end }}</td>
+            {{ end }}
+          </tr>
+        {{ end }}
+        </tbody>
+      </table>
+      <p class="muted">Le score de la forêt est celui de son domaine le plus faible : la forêt, et non le domaine, est la frontière de sécurité d'Active Directory.{{ if .HasIndicative }} * score indicatif.{{ end }}</p>
+    </section>
+  </div>
+
+  {{ with .F.ForestWide }}
+  <h2>Constats communs à la forêt (AD CS)</h2>
+  <div class="panel">
+    <p class="muted">AD CS est décrit dans la partition de configuration, commune à tous les domaines : chaque défaut n'est listé qu'une fois ici, et compté dans le score de chaque domaine concerné.</p>
+    <table>
+      <thead><tr><th>Règle</th><th>Objet</th><th>Constat</th><th>Domaines</th></tr></thead>
+      <tbody>
+      {{ range $f := . }}{{ range $f.Matches }}
+        <tr>
+          <td><span class="badge sev-{{ $f.Severity }}">{{ sevLabel $f.Severity }}</span> {{ $f.RuleID }}<br><span class="muted">{{ $f.Title }}</span></td>
+          <td>{{ .Object }}{{ if .Tier0 }} <span class="badge tier0">Tier 0</span>{{ end }}</td>
+          <td>{{ .Message }}</td>
+          <td>{{ join .Domains ", " }}</td>
+        </tr>
+      {{ end }}{{ end }}
+      </tbody>
+    </table>
+  </div>
+  {{ end }}
+
+  {{ with .F.Forest.Warnings }}<div class="panel"><h3>Avertissements de collecte</h3><ul>{{ range . }}<li>{{ . }}</li>{{ end }}</ul></div>{{ end }}
+
+  <h2>Règles par domaine</h2>
+  <div id="toolbar" class="toolbar hidden" role="toolbar" aria-label="Filtres">
+    <button type="button" data-filter="status" data-value="fail">En défaut</button>
+    <button type="button" data-filter="status" data-value="">Toutes</button>
+    <span class="muted">|</span>
+    <button type="button" data-filter="severity" data-value="">Toute sévérité</button>
+    {{ range .Severities }}<button type="button" data-filter="severity" data-value="{{ . }}">{{ sevLabel . }}</button>{{ end }}
+    <input type="search" id="search" placeholder="Rechercher (règle, objet, MITRE…)" aria-label="Rechercher">
+    <span class="muted"><span id="shown"></span> affichée(s)</span>
+  </div>
+
+  {{ range .Sections }}
+  <section class="domain" id="{{ .V.Prefix }}top">
+    <h2>Domaine {{ .V.R.Domain.DNSName }}</h2>
+    <div class="muted">
+      {{ with .V.R.Domain.NetBIOSName }}{{ . }} · {{ end }}{{ .V.R.Domain.SID }}{{ with .V.R.Domain.FunctionalLevel }} · niveau fonctionnel {{ . }}{{ end }} ·
+      collecté sur {{ .V.R.Collection.DC }} ({{ .V.R.Collection.Transport }}{{ if not .V.R.Collection.TLSVerified }}, certificat non vérifié{{ end }} ; {{ .V.R.Collection.AuthMethod }} ; {{ .V.R.Collection.Identity }})
+    </div>
+    {{ template "synthesis" .V }}
+    {{ template "plan" .V }}
+    {{ template "findings" .V }}
+    {{ template "tiering" .V }}
+    {{ template "collection" .V }}
+  </section>
+  {{ end }}
+</main>
+<footer class="muted">
+  Rapport confidentiel : il décrit les faiblesses de la forêt. Score selon la méthode de Rempart inspirée des niveaux de maturité ANSSI ; ce n'est pas une évaluation officielle de l'ANSSI.
+</footer>
+<script>{{ .JS }}</script>
+</body>
+</html>

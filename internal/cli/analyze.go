@@ -7,7 +7,9 @@
 // rapport JSON complet (schemas/report.schema.json) et --html le rapport HTML
 // autonome, --sarif l'export SARIF 2.1.0 et --csv l'export CSV des défauts
 // (un objet par ligne). --format choisit ce qui est écrit sur la sortie
-// standard.
+// standard. Sur une collecte de forêt (collect --forest), chaque domaine est
+// analysé et le rapport de forêt donne le score de la forêt (analyze_forest.go) ;
+// --domain n'en analyse qu'un.
 package cli
 
 import (
@@ -66,10 +68,6 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			snap, err := in.Select(domain)
-			if err != nil {
-				return newUsageError("%v", err)
-			}
 
 			var extra fs.FS
 			if rulesDir != "" {
@@ -87,63 +85,44 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			er := enrich.BuildWith(snap, snap.Meta.StartedAt, enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs})
-			findings := engine.Run(snap, er)
-			sortFindings(findings)
-
-			rep := report.Build(snap, findings, CurrentBuildInfo().Version, time.Now())
-			rep.Tiering = report.TieringOf(er.Tiering)
-			if output != "" {
-				if err := rep.WriteFile(output); err != nil {
-					return err
-				}
-			}
-			if htmlOut != "" {
-				if err := rep.WriteHTMLFile(htmlOut); err != nil {
-					return err
-				}
-			}
-			if sarifOut != "" {
-				if err := rep.WriteSARIFFile(sarifOut); err != nil {
-					return err
-				}
-			}
-			if csvOut != "" {
-				if err := rep.WriteCSVFile(csvOut, csvOpt); err != nil {
-					return err
-				}
-			}
+			eopts := enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs}
 			out := cmd.OutOrStdout()
+			files := analyzeOutputs{json: output, html: htmlOut, sarif: sarifOut, csv: csvOut, csvOpt: csvOpt}
+
+			if in.Forest != nil && domain == "" {
+				if len(tier0OUs)+len(tier1OUs)+len(tier2OUs) > 0 {
+					return newUsageError("--tier0-ou, --tier1-ou et --tier2-ou portent sur un seul domaine : ajouter --domain")
+				}
+				return analyzeForest(out, in.Forest, engine, eopts, files, format)
+			}
+
+			snap, err := in.Select(domain)
+			if err != nil {
+				return newUsageError("%v", err)
+			}
+			a := analyzeOne(snap, engine, eopts)
+			if err := files.write(a.rep, nil); err != nil {
+				return err
+			}
 			switch format {
 			case "json":
-				return rep.WriteJSON(out)
+				return a.rep.WriteJSON(out)
 			case "html":
-				return rep.WriteHTML(out)
+				return a.rep.WriteHTML(out)
 			case "sarif":
-				return rep.WriteSARIF(out)
+				return a.rep.WriteSARIF(out)
 			case "csv":
-				return rep.WriteCSV(out, csvOpt)
+				return a.rep.WriteCSV(out, csvOpt)
 			}
-			printScore(out, rep.Score, findings)
-			printTiering(out, er.Tiering)
-			printFindings(out, snap, findings, er.Warnings)
-			if output != "" {
-				fmt.Fprintf(out, "\nRapport JSON : %s\n", output)
-			}
-			if htmlOut != "" {
-				fmt.Fprintf(out, "Rapport HTML : %s\n", htmlOut)
-			}
-			if sarifOut != "" {
-				fmt.Fprintf(out, "Export SARIF : %s\n", sarifOut)
-			}
-			if csvOut != "" {
-				fmt.Fprintf(out, "Export CSV : %s (%d ligne(s) de défaut)\n", csvOut, csvRows(rep))
-			}
+			printScore(out, a.rep.Score, a.findings)
+			printTiering(out, a.er.Tiering)
+			printFindings(out, snap, a.findings, a.er.Warnings)
+			files.print(out, csvRows(a.rep))
 			return nil
 		},
 	}
 	fl := cmd.Flags()
-	fl.StringVar(&domain, "domain", "", "collecte de forêt (--forest) : domaine à analyser")
+	fl.StringVar(&domain, "domain", "", "collecte de forêt (--forest) : n'analyser que ce domaine (sans : toute la forêt, score de forêt)")
 	fl.StringVar(&rulesDir, "rules-dir", "", "répertoire de règles YAML supplémentaires (une règle de même identifiant remplace la règle intégrée)")
 	fl.StringVar(&format, "format", "text", "sortie standard : text (lisible), json, html, sarif (rapport complet) ou csv (défauts)")
 	fl.StringVarP(&output, "output", "o", "", "écrire aussi le rapport JSON complet dans ce fichier (droits 0600)")
@@ -156,6 +135,73 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 	fl.StringVar(&csvDelim, "csv-delimiter", ";", "séparateur CSV : ; (Excel en français), , ou tab")
 	fl.BoolVar(&csvNoBOM, "csv-no-bom", false, "ne pas écrire le BOM UTF-8 en tête du CSV (Excel en a besoin pour les accents)")
 	return cmd
+}
+
+// analysis est le résultat de l'analyse d'un domaine.
+type analysis struct {
+	snap     *model.Snapshot
+	er       *enrich.Result
+	findings []rules.Finding
+	rep      *report.Report
+}
+
+// analyzeOne enrichit un snapshot, évalue les règles et construit le rapport.
+func analyzeOne(snap *model.Snapshot, engine *rules.Engine, eopts enrich.Options) analysis {
+	er := enrich.BuildWith(snap, snap.Meta.StartedAt, eopts)
+	findings := engine.Run(snap, er)
+	sortFindings(findings)
+	rep := report.Build(snap, findings, CurrentBuildInfo().Version, time.Now())
+	rep.Tiering = report.TieringOf(er.Tiering)
+	return analysis{snap: snap, er: er, findings: findings, rep: rep}
+}
+
+// analyzeOutputs regroupe les fichiers demandés par -o, --html, --sarif, --csv.
+type analyzeOutputs struct {
+	json, html, sarif, csv string
+	csvOpt                 report.CSVOptions
+}
+
+// write écrit les fichiers demandés, pour un domaine (rep) ou une forêt (fr).
+func (o analyzeOutputs) write(rep *report.Report, fr *report.ForestReport) error {
+	steps := []struct {
+		path string
+		dom  func(string) error
+		fst  func(string) error
+	}{
+		{o.json, func(p string) error { return rep.WriteFile(p) }, func(p string) error { return fr.WriteFile(p) }},
+		{o.html, func(p string) error { return rep.WriteHTMLFile(p) }, func(p string) error { return fr.WriteHTMLFile(p) }},
+		{o.sarif, func(p string) error { return rep.WriteSARIFFile(p) }, func(p string) error { return fr.WriteSARIFFile(p) }},
+		{o.csv, func(p string) error { return rep.WriteCSVFile(p, o.csvOpt) }, func(p string) error { return fr.WriteCSVFile(p, o.csvOpt) }},
+	}
+	for _, s := range steps {
+		if s.path == "" {
+			continue
+		}
+		write := s.dom
+		if fr != nil {
+			write = s.fst
+		}
+		if err := write(s.path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// print rappelle les fichiers écrits (sortie texte).
+func (o analyzeOutputs) print(w io.Writer, csvLines int) {
+	if o.json != "" {
+		fmt.Fprintf(w, "\nRapport JSON : %s\n", o.json)
+	}
+	if o.html != "" {
+		fmt.Fprintf(w, "Rapport HTML : %s\n", o.html)
+	}
+	if o.sarif != "" {
+		fmt.Fprintf(w, "Export SARIF : %s\n", o.sarif)
+	}
+	if o.csv != "" {
+		fmt.Fprintf(w, "Export CSV : %s (%d ligne(s) de défaut)\n", o.csv, csvLines)
+	}
 }
 
 // sortFindings : défauts d'abord, par sévérité puis identifiant.

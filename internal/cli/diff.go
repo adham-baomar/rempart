@@ -9,7 +9,9 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -26,7 +28,7 @@ func newDiffCommand(_ *app) *cobra.Command {
 	var force, failOnRegression bool
 	cmd := &cobra.Command{
 		Use:   "diff <ancien.json> <nouveau.json>",
-		Short: "Compare deux rapports JSON du même domaine (défauts apparus, corrigés, score)",
+		Short: "Compare deux rapports JSON du même domaine ou de la même forêt (défauts apparus, corrigés, score)",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if format != "text" && format != "json" {
@@ -40,15 +42,34 @@ func newDiffCommand(_ *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if newR.Collection.StartedAt.Before(oldR.Collection.StartedAt) {
-				fmt.Fprintln(cmd.ErrOrStderr(), "rempart : attention, le second rapport est plus ancien que le premier (ordre attendu : <ancien> <nouveau>)")
+			if (oldR.Forest == nil) != (newR.Forest == nil) {
+				return newUsageError("un rapport de forêt ne se compare qu'à un rapport de forêt (analyser le même domaine avec --domain pour comparer à un rapport de domaine)")
 			}
-			d, err := report.Compare(oldR, newR, force)
-			if errors.Is(err, report.ErrDomainMismatch) {
-				return newUsageError("%v", err)
-			}
-			if err != nil {
-				return err
+			var d diffResult
+			if oldR.Forest != nil {
+				if newR.Forest.Forest.CollectedAt.Before(oldR.Forest.Forest.CollectedAt) {
+					fmt.Fprintln(cmd.ErrOrStderr(), "rempart : attention, le second rapport est plus ancien que le premier (ordre attendu : <ancien> <nouveau>)")
+				}
+				fd, err := report.CompareForest(oldR.Forest, newR.Forest, force)
+				if errors.Is(err, report.ErrDomainMismatch) {
+					return newUsageError("%v", err)
+				}
+				if err != nil {
+					return err
+				}
+				d = forestDiff{fd}
+			} else {
+				if newR.Domain.Collection.StartedAt.Before(oldR.Domain.Collection.StartedAt) {
+					fmt.Fprintln(cmd.ErrOrStderr(), "rempart : attention, le second rapport est plus ancien que le premier (ordre attendu : <ancien> <nouveau>)")
+				}
+				dd, err := report.Compare(oldR.Domain, newR.Domain, force)
+				if errors.Is(err, report.ErrDomainMismatch) {
+					return newUsageError("%v", err)
+				}
+				if err != nil {
+					return err
+				}
+				d = domainDiff{dd}
 			}
 			if output != "" {
 				if err := d.WriteFile(output); err != nil {
@@ -68,8 +89,7 @@ func newDiffCommand(_ *app) *cobra.Command {
 				return err
 			}
 			if failOnRegression && d.Regression() {
-				return regressionError{msg: fmt.Sprintf("régression : %d défaut(s) apparu(s), %d objet(s) nouvellement en défaut, niveau %d -> %d",
-					d.Counts[report.ChangeNewFailure], d.NewObjects, d.Old.Level, d.New.Level)}
+				return regressionError{msg: d.regressionMessage()}
 			}
 			return nil
 		},
@@ -77,20 +97,48 @@ func newDiffCommand(_ *app) *cobra.Command {
 	fl := cmd.Flags()
 	fl.StringVar(&format, "format", "text", "sortie standard : text ou json")
 	fl.StringVarP(&output, "output", "o", "", "écrire aussi la comparaison JSON dans ce fichier (droits 0600)")
-	fl.BoolVar(&force, "force", false, "comparer même si les rapports portent sur des domaines différents")
+	fl.BoolVar(&force, "force", false, "comparer même si les rapports portent sur des domaines (ou des forêts) différents")
 	fl.BoolVar(&failOnRegression, "fail-on-regression", false, fmt.Sprintf("code de sortie %d si un défaut apparaît ou si le niveau baisse", ExitRegression))
 	return cmd
 }
 
-func readReportFile(path string) (*report.Report, error) {
+func readReportFile(path string) (report.AnyReport, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, newUsageError("rapport illisible : %v", err)
+		return report.AnyReport{}, newUsageError("rapport illisible : %v", err)
 	}
 	defer f.Close()
-	r, err := report.ReadReport(f)
+	r, err := report.ReadAnyReport(f)
 	if err != nil {
-		return nil, fmt.Errorf("%s : %w", path, err)
+		return report.AnyReport{}, fmt.Errorf("%s : %w", path, err)
 	}
 	return r, nil
+}
+
+// diffResult : comparaison de deux rapports de domaine ou de forêt.
+type diffResult interface {
+	WriteFile(path string) error
+	WriteJSON(w io.Writer) error
+	WriteText(w io.Writer) error
+	Regression() bool
+	regressionMessage() string
+}
+
+type domainDiff struct{ *report.Diff }
+
+func (d domainDiff) regressionMessage() string {
+	return fmt.Sprintf("régression : %d défaut(s) apparu(s), %d objet(s) nouvellement en défaut, niveau %d -> %d",
+		d.Counts[report.ChangeNewFailure], d.NewObjects, d.Old.Level, d.New.Level)
+}
+
+type forestDiff struct{ *report.ForestDiff }
+
+func (d forestDiff) regressionMessage() string {
+	nf, no := d.Totals()
+	msg := fmt.Sprintf("régression : %d défaut(s) apparu(s), %d objet(s) nouvellement en défaut, niveau de la forêt %d -> %d",
+		nf, no, d.Old.Level, d.New.Level)
+	if len(d.RemovedDomains) > 0 {
+		msg += ", domaine(s) plus analysé(s) : " + strings.Join(d.RemovedDomains, ", ")
+	}
+	return msg
 }

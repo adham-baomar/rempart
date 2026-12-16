@@ -103,16 +103,20 @@ func (d *Diff) Regression() bool {
 // ReadReport lit un rapport JSON produit par « rempart analyze -o ».
 func ReadReport(r io.Reader) (*Report, error) {
 	dec := json.NewDecoder(r)
-	var rep Report
-	if err := dec.Decode(&rep); err != nil {
+	var in struct {
+		Report
+		Kind string `json:"kind"`
+	}
+	if err := dec.Decode(&in); err != nil {
 		return nil, fmt.Errorf("rapport JSON illisible : %w", err)
 	}
-	if rep.ReportVersion == 0 {
-		return nil, errors.New("ce fichier n'est pas un rapport Rempart (report_version absent) ; un snapshot de collecte doit d'abord passer par « rempart analyze -o »")
+	if in.Kind != "" {
+		return nil, fmt.Errorf("rapport de type %q (forêt) : utiliser ReadAnyReport", in.Kind)
 	}
-	if rep.ReportVersion > ReportVersion {
-		return nil, fmt.Errorf("rapport au format %d, plus récent que ce binaire (format %d) : mettre Rempart à jour", rep.ReportVersion, ReportVersion)
+	if err := checkReportVersion(in.ReportVersion); err != nil {
+		return nil, err
 	}
+	rep := in.Report
 	return &rep, nil
 }
 
