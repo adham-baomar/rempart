@@ -3,11 +3,13 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [1.5.0] - 2026-12-16
 
-77 règles. Nouvelle collecte requise (Windows, `--auth sspi`) pour lire `Registry.pol`, les
-préférences de registre et les nouvelles valeurs du registre des DC. Le format du snapshot reste en version 1 (champs
-facultatifs).
+77 règles (68 en 1.4.0). Nouvelle collecte requise (Windows, `--auth sspi`) pour lire
+`Registry.pol`, les préférences de registre, les nouvelles valeurs du registre des DC et
+sonder l'inscription web AD CS. Le format du snapshot reste en version 1 (`web_enrollment`,
+`enrollment_servers` et les nouveaux champs du registre sont facultatifs) ; le rapport JSON
+reste en `report_version` 1.
 
 ### Ajouté
 
@@ -202,6 +204,7 @@ Kerberos, NTLM), ACL SYSVOL et registre des autorités sous Windows, 38 règles,
 maturité, rapports JSON, HTML et SARIF, comparaison de rapports, scripts de remédiation
 PowerShell.
 
+[1.5.0]: https://github.com/adham75/rempart/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/adham75/rempart/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/adham75/rempart/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/adham75/rempart/compare/v1.1.0...v1.2.0
