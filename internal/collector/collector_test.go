@@ -54,7 +54,7 @@ func TestRunComplete(t *testing.T) {
 	if m.Connection.DC != "dc01.corp.test" || m.Connection.AuthMethod != "kerberos" || !m.Connection.ChannelBinding || m.Connection.Identity == "" {
 		t.Errorf("connexion : %+v", m.Connection)
 	}
-	if strings.Join(m.Sources, ",") != "ldap,ldap_sd,ldap_schema,ldap_adcs,ldap_containers,ldap_trusts,ldap_pso" {
+	if strings.Join(m.Sources, ",") != "ldap,ldap_sd,ldap_schema,ldap_msa,ldap_adcs,ldap_containers,ldap_trusts,ldap_pso" {
 		t.Errorf("sources : %v", m.Sources)
 	}
 	if m.Stats["users"] != 2 || m.Stats["groups"] != 1 || m.Stats["computers"] != 1 ||
@@ -72,7 +72,7 @@ func TestRunWithoutACL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(snap.Meta.Sources, ",") != "ldap,ldap_schema,ldap_adcs,ldap_containers,ldap_trusts,ldap_pso" {
+	if strings.Join(snap.Meta.Sources, ",") != "ldap,ldap_schema,ldap_msa,ldap_adcs,ldap_containers,ldap_trusts,ldap_pso" {
 		t.Errorf("sans ACL, la source ldap_sd n'est pas déclarée : %v", snap.Meta.Sources)
 	}
 }

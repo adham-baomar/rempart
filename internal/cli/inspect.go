@@ -95,6 +95,7 @@ func printInspect(w io.Writer, snap *model.Snapshot, r *enrich.Result) {
 		}
 	}
 
+	printManagedServiceAccounts(w, r)
 	printGPOContent(w, snap, r)
 	printDCHardening(w, r)
 	printHostHardening(w, r)
@@ -299,6 +300,51 @@ func printHostHardening(w io.Writer, r *enrich.Result) {
 		fmt.Fprintf(w, "  %-20s %-22s %-12s LmCompat %d, hachage LM %s, session NTLMv2+128 %s, audit NTLM %s\n",
 			h.Name, h.RoleLabel, tier, h.LmCompatibilityLevel, yes(h.StoresLMHash), yes(h.NTLMSessionSecure), yes(h.NTLMAudited))
 		fmt.Fprintf(w, "  %-20s protection de LSA %s (%s) ; Credential Guard %s\n", "", h.LSAProtectionLabel, h.RunAsPPLOrigin, h.CredentialGuardLabel)
+	}
+}
+
+// printManagedServiceAccounts liste les gMSA et dMSA avec les lecteurs de
+// leur mot de passe (msDS-GroupMSAMembership).
+func printManagedServiceAccounts(w io.Writer, r *enrich.Result) {
+	if why := r.Unavailable["managed_service_accounts"]; why != "" {
+		fmt.Fprintf(w, "\nComptes de service gérés : lecteurs non collectés (%s)\n", why)
+		return
+	}
+	fmt.Fprintf(w, "\nComptes de service gérés (gMSA, dMSA : %d) :\n", len(r.ManagedServiceAccounts))
+	for _, m := range r.ManagedServiceAccounts {
+		tier := m.Tier
+		if tier == "" {
+			tier = "aucun"
+		}
+		var readers []string
+		for _, rd := range m.ReaderDetails {
+			label := rd.Name
+			switch {
+			case rd.OpenToAll:
+				label += " [ouvert à tous]"
+			case rd.Privileged:
+				label += " [Tier 0]"
+			case rd.Tier != "":
+				label += " [" + rd.Tier + "]"
+			}
+			readers = append(readers, label)
+		}
+		state := "lecteurs : " + strings.Join(readers, ", ")
+		switch {
+		case !m.MembershipKnown:
+			state = "lecteurs inconnus (attribut absent ou illisible)"
+		case len(readers) == 0:
+			state = "aucun lecteur"
+		}
+		mark := " "
+		if len(m.OpenReaders) > 0 || (m.Tier == enrich.Tier0 && len(m.OutsideTier0Readers) > 0) || len(m.UserReaders) > 0 {
+			mark = "!"
+		}
+		priv := ""
+		if m.Privileged {
+			priv = ", privilégié"
+		}
+		fmt.Fprintf(w, "  %s %-24s %s, tier %s%s ; %s\n", mark, m.SAMAccountName, m.MSAKind, tier, priv, state)
 	}
 }
 

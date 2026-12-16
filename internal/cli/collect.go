@@ -261,6 +261,20 @@ func printCollectSummary(w io.Writer, s *model.Snapshot, path string) {
 		s.Domain.DNSName, s.Domain.NetBIOSName, s.Domain.FunctionalLevelLabel, s.Domain.SID)
 	fmt.Fprintf(w, "  objets        %d utilisateurs, %d groupes, %d ordinateurs\n",
 		len(s.Users), len(s.Groups), len(s.Computers))
+	if s.Meta.HasSource(model.SourceLDAPMSA) {
+		gmsa, withReaders := 0, 0
+		for _, u := range s.Users {
+			if u.ManagedServiceAccount == "gmsa" || u.ManagedServiceAccount == "dmsa" {
+				gmsa++
+				if len(u.GroupMSAMembership) > 0 {
+					withReaders++
+				}
+			}
+		}
+		if gmsa > 0 {
+			fmt.Fprintf(w, "  gMSA/dMSA     %d (%d avec lecteurs du mot de passe lus)\n", gmsa, withReaders)
+		}
+	}
 	if s.Schema != nil {
 		fmt.Fprintf(w, "  schéma        %d attributs, %d classes, %d droits étendus\n",
 			len(s.Schema.Attributes), len(s.Schema.Classes), len(s.Schema.ExtendedRights))

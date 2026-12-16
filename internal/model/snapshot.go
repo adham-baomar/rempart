@@ -31,6 +31,10 @@ const (
 	SourceRPCCA       = "rpc_ca"
 	SourceRPCRegistry = "rpc_registry"
 	SourceHTTPCA      = "http_ca"
+	// SourceLDAPMSA : msDS-GroupMSAMembership demandé avec les comptes (lecteurs
+	// des mots de passe de gMSA et dMSA). Absente des snapshots antérieurs à la
+	// v1.6 : les règles qui en dépendent y sont non évaluées.
+	SourceLDAPMSA = "ldap_msa"
 )
 
 // Snapshot regroupe tout ce qui a été collecté sur un domaine.

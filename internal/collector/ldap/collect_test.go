@@ -96,8 +96,9 @@ func fakeDomain(t *testing.T) *fakeServer {
 				})},
 				{dn: "CN=gmsa_web,CN=Managed Service Accounts,DC=corp,DC=test", attrs: sd(map[string][]string{
 					"objectGUID": {guidBytes(1200)}, "objectSid": {sidBytes(1200)}, "sAMAccountName": {"gmsa_web$"},
-					"objectClass":        {"top", "person", "organizationalPerson", "user", "computer", "msDS-GroupManagedServiceAccount"},
-					"userAccountControl": {"4096"},
+					"objectClass":             {"top", "person", "organizationalPerson", "user", "computer", "msDS-GroupManagedServiceAccount"},
+					"userAccountControl":      {"4096"},
+					"msDS-GroupMSAMembership": {"\x01\x00\x04\x80"},
 				})},
 				{dn: "CN=broken,OU=Users,DC=corp,DC=test", attrs: map[string][]string{ // sans SD, SID invalide
 					"objectGUID": {guidBytes(1300)}, "objectSid": {"\x01\x05\x00"}, "sAMAccountName": {"broken"},
@@ -196,6 +197,9 @@ func TestCollectUsers(t *testing.T) {
 	}
 	if users[1].ManagedServiceAccount != "gmsa" || users[0].ManagedServiceAccount != "" {
 		t.Errorf("gMSA : %q", users[1].ManagedServiceAccount)
+	}
+	if string(users[1].GroupMSAMembership) != "\x01\x00\x04\x80" || users[0].GroupMSAMembership != nil {
+		t.Errorf("msDS-GroupMSAMembership : %x / %x", users[1].GroupMSAMembership, users[0].GroupMSAMembership)
 	}
 	broken := users[2]
 	if broken.Enabled || !broken.SID.IsZero() {

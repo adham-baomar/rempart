@@ -86,6 +86,7 @@ func WriteRulesMarkdown(w io.Writer, rs []*rules.Rule) error {
 	b.WriteString("| `ldap_adcs` | modèles, autorités, NTAuth | toujours |\n")
 	b.WriteString("| `ldap_containers` | UO, conteneurs, GPO, AdminSDHolder | toujours |\n")
 	b.WriteString("| `ldap_trusts` | relations d'approbation | toujours |\n")
+	b.WriteString("| `ldap_msa` | lecteurs des mots de passe de gMSA et dMSA (msDS-GroupMSAMembership) | toujours (v1.6 et suivantes) |\n")
 	b.WriteString("| `ldap_pso` | stratégies de mot de passe affinées (PSO) | toujours (lecture réservée par défaut aux Admins du domaine) |\n")
 	b.WriteString("| `smb_sysvol` | ACL des dossiers de GPO dans SYSVOL | Windows, `--auth sspi` |\n")
 	b.WriteString("| `smb_gpo_content` | contenu des GPO dans SYSVOL (préférences…) | Windows, `--auth sspi`, sauf `--no-gpo-content` |\n")

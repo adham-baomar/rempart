@@ -235,6 +235,24 @@ type batchCase struct {
 	msg  string   // fragment attendu dans le message du premier objet
 }
 
+// msaObj construit un gMSA lisible par un seul serveur, hors tiering.
+func msaObj(name string, opts ...func(*enrich.ManagedServiceAccount)) enrich.ManagedServiceAccount {
+	m := enrich.ManagedServiceAccount{
+		SAMAccountName: name, DistinguishedName: "CN=" + name + ",CN=Managed Service Accounts,DC=corp,DC=local",
+		MSAKind: "gmsa", Enabled: true, MembershipKnown: true, PrivilegedVia: []string{}, ServicePrincipalNames: []string{},
+		Readers: []string{"SRV01$"}, OpenReaders: []string{}, OutsideTier0Readers: []string{"SRV01$"}, UserReaders: []string{},
+		ReaderDetails: []enrich.MSAReader{{Name: "SRV01$", Kind: "computer", Enabled: true}},
+	}
+	for _, o := range opts {
+		o(&m)
+	}
+	return m
+}
+
+func msas(ms ...enrich.ManagedServiceAccount) enrich.Result {
+	return enrich.Result{ManagedServiceAccounts: ms}
+}
+
 func batchCases() []batchCase {
 	// Comptes partagés par plusieurs règles de la collection accounts.
 	accounts := func(as ...enrich.Account) enrich.Result {
@@ -494,6 +512,32 @@ func batchCases() []batchCase {
 			pc("PC-ASLEEP", func(c *enrich.Computer) { c.LAPS, c.LAPSExpiredDays, c.LastLogonDays = "legacy", 120, 90 }),
 			pc("PC-NOLAPS"),
 		), []string{"PC-STUCK"}, "Windows LAPS) expiré depuis 120 jours"},
+
+		{"RMP-ACL-012", msas(
+			msaObj("hit_open$", func(m *enrich.ManagedServiceAccount) {
+				m.OpenReaders, m.Readers = []string{"Domain Computers"}, []string{"Domain Computers", "SRV01$"}
+			}),
+			msaObj("ok_priv$", func(m *enrich.ManagedServiceAccount) { m.Privileged, m.OpenReaders = true, []string{"Domain Users"} }),
+			msaObj("ok_servers$"),
+		), []string{"hit_open$"}, "hit_open$ (gmsa) : mot de passe récupérable par Domain Computers (lecteurs : Domain Computers, SRV01$)."},
+		{"RMP-ACL-013", msas(
+			msaObj("hit_t0$", func(m *enrich.ManagedServiceAccount) {
+				m.Tier, m.OutsideTier0Readers, m.Readers = "tier0", []string{"SRV-T1$"}, []string{"SRV-T0$", "SRV-T1$"}
+			}),
+			msaObj("ok_t0$", func(m *enrich.ManagedServiceAccount) {
+				m.Tier, m.Readers, m.OutsideTier0Readers = "tier0", []string{"SRV-T0$"}, []string{}
+			}),
+			msaObj("ok_priv$", func(m *enrich.ManagedServiceAccount) {
+				m.Tier, m.Privileged, m.OutsideTier0Readers = "tier0", true, []string{"SRV-T1$"}
+			}),
+			msaObj("ok_t1$", func(m *enrich.ManagedServiceAccount) { m.Tier, m.OutsideTier0Readers = "tier1", []string{"SRV-T1$"} }),
+		), []string{"hit_t0$"}, "hit_t0$ (gmsa, Tier 0) : mot de passe récupérable hors du Tier 0 par SRV-T1$ (lecteurs : SRV-T0$, SRV-T1$)."},
+		{"RMP-ACL-014", msas(
+			msaObj("hit_user$", func(m *enrich.ManagedServiceAccount) {
+				m.MSAKind, m.UserReaders, m.Readers = "dmsa", []string{"jdupont"}, []string{"SRV01$", "jdupont"}
+			}),
+			msaObj("ok_servers$"),
+		), []string{"hit_user$"}, "hit_user$ (dmsa) : mot de passe récupérable par le(s) compte(s) utilisateur jdupont (lecteurs : SRV01$, jdupont)."},
 
 		{"RMP-ACL-009", t1paths(
 			t1path("hit_helpdesk", func(p *enrich.ControlPath) {}),
@@ -842,7 +886,7 @@ func TestBatchRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA}}}
+	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA}}}
 	for _, tc := range batchCases() {
 		t.Run(tc.id, func(t *testing.T) {
 			c, err := Compile(byID(t, rs, tc.id))
@@ -899,6 +943,7 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.GPPPasswords = slices.DeleteFunc(slices.Clone(er.GPPPasswords), func(g enrich.GPPPassword) bool { return in(g.Name) })
 	er.WebEnrollment = slices.DeleteFunc(slices.Clone(er.WebEnrollment), func(w enrich.WebEnrollment) bool { return in(w.URL) })
 	er.PasswordPolicies = slices.DeleteFunc(slices.Clone(er.PasswordPolicies), func(p enrich.PasswordPolicy) bool { return in(p.Name) })
+	er.ManagedServiceAccounts = slices.DeleteFunc(slices.Clone(er.ManagedServiceAccounts), func(m enrich.ManagedServiceAccount) bool { return in(m.SAMAccountName) })
 	return er
 }
 
@@ -917,8 +962,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 77 {
-		t.Errorf("%d règles intégrées, 77 attendues", len(rs))
+	if len(rs) != 80 {
+		t.Errorf("%d règles intégrées, 80 attendues", len(rs))
 	}
 }
 

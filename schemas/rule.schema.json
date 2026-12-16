@@ -213,7 +213,8 @@
             "gpo_local_groups",
             "dc_hardening",
             "host_hardening",
-            "web_enrollment"
+            "web_enrollment",
+            "managed_service_accounts"
           ]
         },
         "requires": {
@@ -232,7 +233,8 @@
               "rpc_registry",
               "ldap_trusts",
               "ldap_pso",
-              "http_ca"
+              "http_ca",
+              "ldap_msa"
             ]
           }
         }

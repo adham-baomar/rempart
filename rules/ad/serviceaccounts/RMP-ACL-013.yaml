@@ -1,0 +1,113 @@
+# rules/ad/serviceaccounts/RMP-ACL-013.yaml
+id: RMP-ACL-013
+schema_version: 1
+revision: 1
+status: stable
+title: Compte de service géré du Tier 0 lisible hors du Tier 0
+description: >
+  Un gMSA ou un dMSA rangé sous l'UO Tier 0 (sans être membre d'un groupe
+  privilégié) autorise un principal qui n'appartient pas au Tier 0 à
+  récupérer son mot de passe : serveur ou groupe du Tier 1, poste ou compte
+  du Tier 2, principal hors tiering. Les comptes de service du Tier 0
+  tournent sur des serveurs du Tier 0 et ne doivent être lisibles que par
+  eux ; sinon la compromission d'un serveur d'un tier inférieur donne un
+  compte du Tier 0. Les lecteurs ouverts à tous relèvent de RMP-ACL-012, les
+  comptes privilégiés de RMP-ACL-003 et 005 (chemins de contrôle vers le
+  Tier 0, droit ReadGMSAPassword).
+i18n:
+  en:
+    title: Tier 0 managed service account password retrievable outside Tier 0
+category: acl_delegation
+severity: high
+anssi_level: 2
+weight: 7
+saturation: 5
+tiering: any
+tags: [gmsa, service-accounts, acl, tier0, tiering]
+references:
+  mitre:
+    - T1555
+    - T1078.002
+target:
+  collection: managed_service_accounts
+  requires: [ldap, ldap_msa]
+condition:
+  engine: expr
+  where: |
+    obj.tier == "tier0" && !obj.privileged && len(obj.outsideTier0Readers) > 0
+evidence:
+  fields:
+    - sAMAccountName
+    - msaKind
+    - outsideTier0Readers
+    - readers
+  message: >-
+    {{ .sAMAccountName }} ({{ .msaKind }}, Tier 0) : mot de passe récupérable hors du Tier 0 par {{ join .outsideTier0Readers ", " }} (lecteurs : {{ join .readers ", " }}).
+remediation:
+  summary: >
+    Ne laisser dans PrincipalsAllowedToRetrieveManagedPassword que des
+    serveurs du Tier 0 (ou un groupe du Tier 0 qui ne contient qu'eux). Si
+    le service doit tourner sur un serveur d'un autre tier, créer un compte
+    de service propre à ce tier, rangé sous son UO. Renouveler ensuite le
+    mot de passe (Reset-ADServiceAccountPassword).
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-013 - Retire un lecteur hors Tier 0 du mot de passe d'un gMSA ou dMSA du Tier 0.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Le descripteur
+        msDS-GroupMSAMembership du compte (PrincipalsAllowedToRetrieveManagedPassword)
+        est affiché puis sauvegardé en SDDL. -Remove retire toutes les ACE des
+        principaux indiqués ; -Add autorise des principaux (ordinateurs qui
+        exécutent le service, ou groupe qui ne contient qu'eux). Un nom
+        (DOMAINE\nom, nom$ pour un ordinateur) ou un SID est accepté.
+        Les serveurs retirés ne pourront plus démarrer le service : vérifier
+        d'abord où le compte est utilisé (Test-ADServiceAccount sur chaque serveur).
+    .EXAMPLE
+        .\RMP-ACL-013.ps1 -Identity 'gmsa-adfs$' -Remove 'CORP\SRV-T1-APP01$' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $Identity,
+        [string[]] $Remove = @(),
+        [string[]] $Add = @(),
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    function ConvertTo-Sid([string] $Name) {
+        if ($Name -match '^S-1-') { return New-Object System.Security.Principal.SecurityIdentifier($Name) }
+        (New-Object System.Security.Principal.NTAccount($Name)).Translate([System.Security.Principal.SecurityIdentifier])
+    }
+    $msa = Get-ADServiceAccount -Identity $Identity -Properties 'msDS-GroupMSAMembership' -Server $Server
+    $raw = $msa.'msDS-GroupMSAMembership'
+    $sd = New-Object System.DirectoryServices.ActiveDirectorySecurity
+    if ($raw -is [System.DirectoryServices.ActiveDirectorySecurity]) {
+        $sd.SetSecurityDescriptorBinaryForm($raw.GetSecurityDescriptorBinaryForm())
+    } elseif ($raw) {
+        $sd.SetSecurityDescriptorBinaryForm([byte[]]$raw)
+    }
+    Write-Host "Lecteurs actuels du mot de passe de $($msa.SamAccountName) :"
+    $sd.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]) |
+        Format-Table IdentityReference, AccessControlType, ActiveDirectoryRights -AutoSize
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $sd.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-013_$($msa.SamAccountName.TrimEnd('$'))_$stamp.sddl") -Encoding UTF8 -WhatIf:$false
+    if ($Remove.Count -eq 0 -and $Add.Count -eq 0) { Write-Warning 'Rien à modifier : indiquez -Remove et/ou -Add.'; return }
+    foreach ($name in $Remove) { $sd.PurgeAccessRules((ConvertTo-Sid $name)) }
+    foreach ($name in $Add) {
+        $rule = New-Object System.DirectoryServices.ActiveDirectoryAccessRule((ConvertTo-Sid $name), 'GenericAll', 'Allow')
+        $sd.AddAccessRule($rule)
+    }
+    Write-Host 'Lecteurs après modification :'
+    $sd.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]) |
+        Format-Table IdentityReference, AccessControlType, ActiveDirectoryRights -AutoSize
+    if ($PSCmdlet.ShouldProcess($msa.DistinguishedName, 'Remplacer msDS-GroupMSAMembership')) {
+        Set-ADServiceAccount -Identity $msa.DistinguishedName -Server $Server `
+            -Replace @{ 'msDS-GroupMSAMembership' = [byte[]]$sd.GetSecurityDescriptorBinaryForm() }
+    }

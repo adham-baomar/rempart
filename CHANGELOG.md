@@ -3,6 +3,30 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+80 règles. Nouvelle collecte requise pour lire `msDS-GroupMSAMembership` (source
+`ldap_msa`, toutes plateformes). Le format du snapshot reste en version 1 (champ facultatif
+`group_msa_membership`).
+
+### Ajouté
+
+- **Lecteurs des mots de passe de gMSA et dMSA** : `msDS-GroupMSAMembership`
+  (PrincipalsAllowedToRetrieveManagedPassword) est collecté avec les comptes (source
+  `ldap_msa`) ; le mot de passe n'est jamais lu. Le contrôle d'accès est rejoué avec le jeton
+  de chaque principal cité (refus et appartenances compris). Collection
+  `managed_service_accounts`, bloc « Comptes de service gérés » dans `rempart inspect`, ligne
+  « gMSA/dMSA » dans le résumé de collecte.
+- **Chemins de contrôle** : nouveaux droits `ReadGMSAPassword` (lecteur du mot de passe) et
+  `WriteGMSAMembership` (écriture de `msDS-GroupMSAMembership`). Un gMSA privilégié lisible
+  par un principal non privilégié est signalé par RMP-ACL-003/005/006, un gMSA du Tier 1 par
+  RMP-ACL-009/010.
+- **RMP-ACL-012** (élevée) : mot de passe d'un gMSA ou dMSA lisible par un principal ouvert à
+  tous (Domain Computers, Domain Users…).
+- **RMP-ACL-013** (élevée) : gMSA ou dMSA rangé dans le Tier 0 lisible hors du Tier 0.
+- **RMP-ACL-014** (faible) : compte utilisateur autorisé à récupérer le mot de passe d'un gMSA
+  ou dMSA.
+
 ## [1.5.0] - 2026-12-16
 
 77 règles (68 en 1.4.0). Nouvelle collecte requise (Windows, `--auth sspi`) pour lire

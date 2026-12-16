@@ -208,6 +208,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	}
 
 	users, w, err := sess.CollectUsers(ctx, rd, opts.Collect)
+	// msDS-GroupMSAMembership est demandé avec les comptes : la source
+	// ldap_msa suit le succès de cette collection.
+	msaOK := err == nil
 	if err := record("users", len(users), w, err); err != nil {
 		return nil, err
 	}
@@ -501,6 +504,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	}
 	if !schemaFailed {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPSchema)
+	}
+	if msaOK {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPMSA)
 	}
 	if !adcsFailed {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPADCS)

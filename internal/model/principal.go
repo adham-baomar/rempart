@@ -98,6 +98,11 @@ type User struct {
 	DisplayName       string `json:"display_name,omitempty"`
 	// ManagedServiceAccount : gMSA, sMSA ou dMSA (mot de passe géré par AD).
 	ManagedServiceAccount string `json:"managed_service_account,omitempty"` // "", "gmsa", "smsa", "dmsa"
+	// GroupMSAMembership : msDS-GroupMSAMembership brut (descripteur de
+	// sécurité) d'un gMSA ou d'un dMSA : sa DACL désigne les principaux
+	// autorisés à récupérer le mot de passe géré (msDS-ManagedPassword). Le
+	// mot de passe lui-même n'est jamais lu. Source ldap_msa.
+	GroupMSAMembership []byte `json:"group_msa_membership,omitempty"`
 }
 
 // Group est un groupe de sécurité ou de distribution.

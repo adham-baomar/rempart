@@ -11,6 +11,9 @@
 //	groupe        AddMember (attribut member), AddSelf (écriture validée Self-Membership)
 //	domaine       DCSync (DS-Replication-Get-Changes + Get-Changes-All), WriteGPLink
 //	UO            WriteGPLink (écriture de gPLink)
+//	gMSA, dMSA    ReadGMSAPassword (autorisé par msDS-GroupMSAMembership à
+//	              récupérer le mot de passe géré), WriteGMSAMembership
+//	              (écriture de msDS-GroupMSAMembership : s'autoriser soi-même)
 //
 // Avec la source ldap_containers, les UO, conteneurs, GPO et AdminSDHolder
 // sont aussi des cibles, reliées aux objets qu'ils contrôlent par les arêtes
@@ -44,6 +47,8 @@ const (
 	CtlAddSelf             = "AddSelf"
 	CtlDCSync              = "DCSync"
 	CtlWriteGPLink         = "WriteGPLink"
+	CtlReadGMSAPassword    = "ReadGMSAPassword"
+	CtlWriteGMSAMembership = "WriteGMSAMembership"
 )
 
 // KindDomain désigne l'objet domaine dans les arêtes et les chemins.
@@ -79,6 +84,8 @@ var controlChecks = []controlCheck{
 	{name: CtlAddMember, mask: winsec.RightDSWriteProperty, attr: winsec.AttrMember, kinds: []string{KindGroup}},
 	{name: CtlAddSelf, mask: winsec.RightDSSelf, attr: winsec.ValidatedWriteSelfMembership, isCR: true, kinds: []string{KindGroup}},
 	{name: CtlWriteGPLink, mask: winsec.RightDSWriteProperty, attr: winsec.AttrGPLink, kinds: []string{KindDomain, KindOU}},
+	// L'attribut n'existe que sur les gMSA et dMSA (nature « user » dans l'annuaire).
+	{name: CtlWriteGMSAMembership, mask: winsec.RightDSWriteProperty, attr: winsec.AttrGroupMSAMembership, kinds: []string{KindUser}},
 }
 
 // controlTarget est un objet dont on calcule les arêtes entrantes.
@@ -139,7 +146,62 @@ func (d *Directory) ControlEdges(snap *model.Snapshot, ix *model.SchemaIndex) (e
 	edges = append(edges, cg.edges...)
 	examined += cg.examined
 	warnings = append(warnings, cg.warnings...)
+
+	// Lecture du mot de passe des gMSA et dMSA : la DACL de
+	// msDS-GroupMSAMembership, et non celle de l'objet, en décide.
+	for _, u := range snap.Users {
+		if len(u.GroupMSAMembership) == 0 {
+			continue
+		}
+		target := d.Lookup(u.SID)
+		readers, err := d.msaReaders(u.GroupMSAMembership)
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("%s : msDS-GroupMSAMembership %v", target.Name, err))
+			continue
+		}
+		for _, r := range readers {
+			if r.Privileged || forestTier0(r.sid) || r.SID == target.SID {
+				continue
+			}
+			edges = append(edges, ControlEdge{Trustee: r, Target: target, Rights: []string{CtlReadGMSAPassword}})
+		}
+	}
 	return edges, examined, warnings
+}
+
+// msaReaders renvoie les principaux autorisés par msDS-GroupMSAMembership à
+// récupérer le mot de passe géré : contrôle d'accès rejoué avec le jeton de
+// chaque principal cité (refus et appartenances compris), droit de lecture
+// des propriétés. Une DACL absente autorise tout le monde.
+func (d *Directory) msaReaders(raw []byte) ([]*Principal, error) {
+	desc, err := winsec.ParseSecurityDescriptor(raw)
+	if err != nil {
+		return nil, fmt.Errorf("illisible : %w", err)
+	}
+	if desc.HasUnprotectiveDACL() {
+		return []*Principal{d.Lookup(sidEveryone)}, nil
+	}
+	candidates := map[string]winsec.SID{}
+	for _, a := range desc.DACL.ACEs {
+		if a.Type.IsAllow() && !a.Type.IsCallback() && !isPlaceholder(a.SID) {
+			candidates[a.SID.String()] = a.SID
+		}
+	}
+	keys := make([]string, 0, len(candidates))
+	for k := range candidates {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var none winsec.GUID
+	var out []*Principal
+	for _, k := range keys {
+		sid := candidates[k]
+		tok := d.Token(sid)
+		if ok, _ := desc.Evaluate(winsec.RightDSReadProperty, none, func(s winsec.SID) bool { return tok[s.String()] }); ok {
+			out = append(out, d.Lookup(sid))
+		}
+	}
+	return out, nil
 }
 
 // DomainNode renvoie le nœud qui représente l'objet domaine (Tier 0).

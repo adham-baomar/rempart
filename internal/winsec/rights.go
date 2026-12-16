@@ -42,6 +42,9 @@ var (
 	AttrAllowedToDelegateTo         = MustParseGUID("800d94d7-b7a1-42a1-b14d-7cae1423d07f") // délégation contrainte
 	AttrGPLink                      = MustParseGUID("f30e3bbe-9ff0-11d1-b603-0000f80367c1") // liens de GPO d'une UO ou du domaine
 	AttrUserAccountControl          = MustParseGUID("bf967a68-0de6-11d0-a285-00aa003049e2")
+	// msDS-GroupMSAMembership : qui peut récupérer le mot de passe d'un gMSA
+	// ou d'un dMSA. L'écrire revient à s'autoriser soi-même.
+	AttrGroupMSAMembership = MustParseGUID("888eedd6-ce04-df40-b462-b8a50e41ba38")
 )
 
 // Classes (ObjectType d'un CreateChild, InheritedObjectType d'une ACE héritable).
@@ -69,6 +72,7 @@ var knownGUIDNames = map[GUID]string{
 	AttrAllowedToDelegateTo:                   "msDS-AllowedToDelegateTo",
 	AttrGPLink:                                "gPLink",
 	AttrUserAccountControl:                    "userAccountControl",
+	AttrGroupMSAMembership:                    "msDS-GroupMSAMembership",
 	ClassUser:                                 "user",
 	ClassComputer:                             "computer",
 	ClassGroup:                                "group",

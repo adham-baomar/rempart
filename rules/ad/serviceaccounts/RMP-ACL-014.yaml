@@ -1,0 +1,110 @@
+# rules/ad/serviceaccounts/RMP-ACL-014.yaml
+id: RMP-ACL-014
+schema_version: 1
+revision: 1
+status: stable
+title: Compte utilisateur autorisé à récupérer le mot de passe d'un compte de service géré
+description: >
+  Un compte utilisateur actif est désigné directement dans
+  PrincipalsAllowedToRetrieveManagedPassword d'un gMSA ou d'un dMSA. Le
+  mot de passe n'est utile qu'aux ordinateurs qui exécutent le service :
+  autoriser une personne lui permet d'utiliser le compte de service
+  n'importe où (ouverture de session, Kerberos, accès aux données du
+  service), hors de toute traçabilité nominative. Les comptes de service
+  gérés eux-mêmes ne sont pas concernés.
+i18n:
+  en:
+    title: User account allowed to retrieve a managed service account password
+category: acl_delegation
+severity: low
+anssi_level: 4
+weight: 2
+saturation: 3
+tiering: any
+tags: [gmsa, service-accounts, acl, hygiene]
+references:
+  mitre:
+    - T1555
+    - T1078.002
+target:
+  collection: managed_service_accounts
+  requires: [ldap, ldap_msa]
+condition:
+  engine: expr
+  where: |
+    len(obj.userReaders) > 0
+evidence:
+  fields:
+    - sAMAccountName
+    - msaKind
+    - userReaders
+    - readers
+  message: >-
+    {{ .sAMAccountName }} ({{ .msaKind }}) : mot de passe récupérable par le(s) compte(s) utilisateur {{ join .userReaders ", " }} (lecteurs : {{ join .readers ", " }}).
+remediation:
+  summary: >
+    Remplacer les comptes utilisateur par les ordinateurs qui exécutent le
+    service (ou un groupe d'ordinateurs dédié). Pour installer ou tester le
+    compte, un administrateur agit depuis le serveur, dont le compte
+    ordinateur est autorisé.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-014 - Remplace un compte utilisateur par des ordinateurs parmi les lecteurs du mot de passe d'un gMSA ou dMSA.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Le descripteur
+        msDS-GroupMSAMembership du compte (PrincipalsAllowedToRetrieveManagedPassword)
+        est affiché puis sauvegardé en SDDL. -Remove retire toutes les ACE des
+        principaux indiqués ; -Add autorise des principaux (ordinateurs qui
+        exécutent le service, ou groupe qui ne contient qu'eux). Un nom
+        (DOMAINE\nom, nom$ pour un ordinateur) ou un SID est accepté.
+        Les serveurs retirés ne pourront plus démarrer le service : vérifier
+        d'abord où le compte est utilisé (Test-ADServiceAccount sur chaque serveur).
+    .EXAMPLE
+        .\RMP-ACL-014.ps1 -Identity 'gmsa-web$' -Remove 'CORP\jdupont' -Add 'CORP\SRV-WEB01$' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $Identity,
+        [string[]] $Remove = @(),
+        [string[]] $Add = @(),
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    function ConvertTo-Sid([string] $Name) {
+        if ($Name -match '^S-1-') { return New-Object System.Security.Principal.SecurityIdentifier($Name) }
+        (New-Object System.Security.Principal.NTAccount($Name)).Translate([System.Security.Principal.SecurityIdentifier])
+    }
+    $msa = Get-ADServiceAccount -Identity $Identity -Properties 'msDS-GroupMSAMembership' -Server $Server
+    $raw = $msa.'msDS-GroupMSAMembership'
+    $sd = New-Object System.DirectoryServices.ActiveDirectorySecurity
+    if ($raw -is [System.DirectoryServices.ActiveDirectorySecurity]) {
+        $sd.SetSecurityDescriptorBinaryForm($raw.GetSecurityDescriptorBinaryForm())
+    } elseif ($raw) {
+        $sd.SetSecurityDescriptorBinaryForm([byte[]]$raw)
+    }
+    Write-Host "Lecteurs actuels du mot de passe de $($msa.SamAccountName) :"
+    $sd.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]) |
+        Format-Table IdentityReference, AccessControlType, ActiveDirectoryRights -AutoSize
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $sd.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-014_$($msa.SamAccountName.TrimEnd('$'))_$stamp.sddl") -Encoding UTF8 -WhatIf:$false
+    if ($Remove.Count -eq 0 -and $Add.Count -eq 0) { Write-Warning 'Rien à modifier : indiquez -Remove et/ou -Add.'; return }
+    foreach ($name in $Remove) { $sd.PurgeAccessRules((ConvertTo-Sid $name)) }
+    foreach ($name in $Add) {
+        $rule = New-Object System.DirectoryServices.ActiveDirectoryAccessRule((ConvertTo-Sid $name), 'GenericAll', 'Allow')
+        $sd.AddAccessRule($rule)
+    }
+    Write-Host 'Lecteurs après modification :'
+    $sd.GetAccessRules($true, $false, [System.Security.Principal.NTAccount]) |
+        Format-Table IdentityReference, AccessControlType, ActiveDirectoryRights -AutoSize
+    if ($PSCmdlet.ShouldProcess($msa.DistinguishedName, 'Remplacer msDS-GroupMSAMembership')) {
+        Set-ADServiceAccount -Identity $msa.DistinguishedName -Server $Server `
+            -Replace @{ 'msDS-GroupMSAMembership' = [byte[]]$sd.GetSecurityDescriptorBinaryForm() }
+    }
