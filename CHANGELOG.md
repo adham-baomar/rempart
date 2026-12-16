@@ -3,7 +3,7 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [1.6.0] - 2026-12-16
 
 86 règles. Nouvelle collecte requise pour lire `msDS-GroupMSAMembership` (source
 `ldap_msa`, toutes plateformes). Le format du snapshot reste en version 1 (champ facultatif
@@ -45,7 +45,9 @@ selon [SemVer](https://semver.org/lang/fr/).
   explicite (non héritée) qui accorde un droit de contrôle à un principal non privilégié sur
   la racine du domaine, une UO ou un conteneur (réinitialisation de mot de passe, membres de
   groupe, création et suppression d'objets, écriture d'attributs, contrôle total). Les
-  groupes intégrés et les délégations par défaut de Windows sont écartés. Bloc
+  groupes intégrés et les délégations par défaut de Windows sont écartés (Propriétaires
+  créateurs de la stratégie de groupe, DnsAdmins sur `CN=MicrosoftDNS`, droits étendus sans
+  effet propre comme Apply-Group-Policy ou Unexpire-Password). Bloc
   « Délégations » dans `rempart inspect`.
 - **RMP-ACL-018** (moyenne) : principal hors tiering qui contrôle un poste, un compte ou un
   groupe du Tier 2.
@@ -255,6 +257,7 @@ Kerberos, NTLM), ACL SYSVOL et registre des autorités sous Windows, 38 règles,
 maturité, rapports JSON, HTML et SARIF, comparaison de rapports, scripts de remédiation
 PowerShell.
 
+[1.6.0]: https://github.com/adham75/rempart/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/adham75/rempart/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/adham75/rempart/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/adham75/rempart/compare/v1.2.0...v1.3.0

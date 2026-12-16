@@ -127,7 +127,7 @@ func enrichDelegations(snap *model.Snapshot, d *Directory, ix *model.SchemaIndex
 				continue
 			}
 			p := d.Lookup(a.SID)
-			if p.Privileged || forestTier0(a.SID) || d.defaultTrustee(a.SID) {
+			if p.Privileged || forestTier0(a.SID) || d.defaultTrustee(a.SID) || defaultDNSDelegation(tg.dn, p.Name) {
 				continue
 			}
 			rights, reset, full := delegatedRights(a, ix, laps)
@@ -209,8 +209,9 @@ func delegatedRights(a winsec.ACE, ix *model.SchemaIndex, laps map[winsec.GUID]b
 			reset = true
 		case laps[a.ObjectType]:
 			rights = append(rights, delegLAPS)
-		case a.ObjectType == winsec.RightUserChangePassword:
-			// Changer son mot de passe en connaissant l'ancien : sans danger.
+		case a.ObjectType == winsec.RightUserChangePassword || benignExtendedRight(a.ObjectType, name):
+			// Changer son mot de passe en connaissant l'ancien, appliquer une
+			// GPO, droits par défaut de Windows sans effet propre : sans danger.
 		default:
 			rights = append(rights, "droit étendu "+name(a.ObjectType))
 		}
@@ -278,7 +279,41 @@ func (d *Directory) defaultTrustee(sid winsec.SID) bool {
 	case "S-1-5-32-554", "S-1-5-32-557", "S-1-5-32-560", "S-1-5-32-561", "S-1-5-32-574":
 		return true
 	}
-	return d.isDomainRID(sid, 517, 553, 498, 521, 522)
+	// 520 : Propriétaires créateurs de la stratégie de groupe (création de GPO
+	// sous CN=Policies et conteneurs WMI, délégation par défaut).
+	return d.isDomainRID(sid, 517, 520, 553, 498, 521, 522)
+}
+
+// guidApplyGroupPolicy est le droit étendu Apply-Group-Policy (MS-ADTS).
+var guidApplyGroupPolicy = winsec.MustParseGUID("edacfd8f-ffb3-11d1-b41d-00a0c968f939")
+
+// benignExtendedRights sont des droits étendus que Windows accorde par défaut
+// (Authenticated Users sur la racine du domaine et CN=Builtin, lecture des GPO)
+// et qui ne donnent aucun contrôle à eux seuls : l'écriture de
+// userAccountControl reste nécessaire pour en tirer parti.
+var benignExtendedRights = map[string]bool{
+	"apply-group-policy":                            true,
+	"enable-per-user-reversibly-encrypted-password": true,
+	"unexpire-password":                             true,
+	"update-password-not-required-bit":              true,
+	"generate-rsop-planning":                        true,
+	"generate-rsop-logging":                         true,
+}
+
+func benignExtendedRight(g winsec.GUID, name func(winsec.GUID) string) bool {
+	if g == guidApplyGroupPolicy {
+		return true
+	}
+	return benignExtendedRights[strings.ToLower(name(g))]
+}
+
+// defaultDNSDelegation reconnaît la délégation par défaut de DnsAdmins sur la
+// partition DNS du domaine (CN=MicrosoftDNS,CN=System) ; les membres de
+// DnsAdmins sont signalés par RMP-PRIV-006.
+func defaultDNSDelegation(containerDN, trustee string) bool {
+	dn := strings.ToLower(containerDN)
+	return strings.EqualFold(trustee, "DnsAdmins") &&
+		(strings.HasPrefix(dn, "cn=microsoftdns,cn=system,") || strings.Contains(dn, ",cn=microsoftdns,cn=system,"))
 }
 
 func tierLabel(tier int) string {

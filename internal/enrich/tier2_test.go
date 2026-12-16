@@ -41,10 +41,16 @@ func TestTier2PathsAndDelegations(t *testing.T) {
 		ObjectType:  winsec.RightUserForceChangePassword, InheritedObjectType: winsec.ClassUser}
 	certPub := inherit(allowObj(sidCertPub, winsec.RightDSWriteProperty, winsec.MustParseGUID("bf967966-0de6-11d0-a285-00aa003049e2")))
 	snap.Domain.SecurityDescriptor = sd(t, sidDA, full, resetUsers, certPub)
+	sidGPCO, sidDNS := dom.WithRID(520), dom.WithRID(3407)
+	applyGPO := allowObj(winsec.MustParseSIDString("S-1-5-11"), winsec.RightDSControlAccess, winsec.MustParseGUID("edacfd8f-ffb3-11d1-b41d-00a0c968f939"))
+	dnsC := model.Container{Object: model.Object{DN: "CN=MicrosoftDNS,CN=System,DC=corp,DC=test", Name: "MicrosoftDNS",
+		ObjectClass: []string{"container"}, SecurityDescriptor: sd(t, sidDA, full, allow(sidDNS, winsec.DSGenericAll))}}
+	policies := model.Container{Object: model.Object{DN: "CN=Policies,CN=System,DC=corp,DC=test", Name: "Policies",
+		ObjectClass: []string{"container"}, SecurityDescriptor: sd(t, sidDA, full, allow(sidGPCO, winsec.RightDSCreateChild))}}
 	snap.Containers = &model.Containers{Items: []model.Container{
-		ou(admin, nil), ou("OU=T0,"+admin, nil), ou("OU=T1,"+admin, nil),
+		ou(admin, sd(t, sidDA, full, applyGPO)), ou("OU=T0,"+admin, nil), ou("OU=T1,"+admin, nil),
 		ou("OU=T2,"+admin, sd(t, sidDA, full, inherit(allow(sidJdoe, winsec.DSGenericAll)))),
-		ou("OU=COMPUTERS,OU=T2,"+admin, sd(t, sidDA, full)),
+		ou("OU=COMPUTERS,OU=T2,"+admin, sd(t, sidDA, full)), dnsC, policies,
 	}}
 
 	u := func(name string, sid winsec.SID, parent string) model.User {
@@ -58,7 +64,8 @@ func TestTier2PathsAndDelegations(t *testing.T) {
 		u("tech2", sidTech, "OU=T2,"+admin), admT1)
 	gT2 := group("GG-ADM-T2", sidT2, "CN=bob,CN=Users,DC=corp,DC=test", "CN=tech2,OU=T2,"+admin)
 	gT2.DN = "CN=GG-ADM-T2,OU=T2," + admin
-	snap.Groups = append(snap.Groups, group("Helpdesk", sidHelp), gT2, group("Cert Publishers", sidCertPub))
+	snap.Groups = append(snap.Groups, group("Helpdesk", sidHelp), gT2, group("Cert Publishers", sidCertPub),
+		group("Group Policy Creator Owners", sidGPCO), group("DnsAdmins", sidDNS))
 	snap.Computers = []model.Computer{{
 		Principal: model.Principal{Object: model.Object{DN: "CN=PC01,OU=COMPUTERS,OU=T2," + admin,
 			SecurityDescriptor: sd(t, sidDA, full, allow(sidHelp, winsec.DSGenericAll), allow(sidAlice, winsec.DSGenericAll))},
@@ -102,16 +109,20 @@ func TestTier2PathsAndDelegations(t *testing.T) {
 		t.Errorf("délégation jdoe : %+v", jd)
 	}
 	for name := range dg {
-		if strings.Contains(name, "Cert Publishers") || strings.Contains(name, "Domain Admins") {
+		if strings.Contains(name, "Cert Publishers") || strings.Contains(name, "Domain Admins") ||
+			strings.Contains(name, "Creator Owners") || strings.Contains(name, "DnsAdmins") || strings.HasPrefix(name, "OU=ADMIN /") {
 			t.Errorf("délégation par défaut ou privilégiée rapportée : %s", name)
 		}
 	}
-	if r.Examined["delegations"] != 3 {
+	if len(dg) != 2 {
+		t.Errorf("délégations attendues : Helpdesk et jdoe seulement : %+v", dg)
+	}
+	if r.Examined["delegations"] != 6 {
 		t.Errorf("objets examinés : %d", r.Examined["delegations"])
 	}
 
 	// Sans UO Tier 2 : indisponible.
-	snap.Containers.Items = snap.Containers.Items[:3]
+	snap.Containers.Items = slices.Delete(snap.Containers.Items, 3, 5)
 	if why := Build(snap, collectNow).Unavailable["tier2_paths"]; !strings.Contains(why, "aucune UO Tier 2") {
 		t.Errorf("raison : %q", why)
 	}
