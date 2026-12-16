@@ -1,0 +1,119 @@
+# rules/ad/laps/RMP-ACL-017.yaml
+id: RMP-ACL-017
+schema_version: 1
+revision: 1
+status: stable
+title: Mot de passe LAPS d'un poste du Tier 2 lisible hors tiering
+description: >
+  Le mot de passe LAPS d'un ordinateur rangé sous l'UO Tier 2 (postes de
+  travail) peut être lu par un principal rangé hors des UO de tiering, sans
+  être privilégié : groupe d'assistance (helpdesk) ou compte d'un service
+  informatique non classé, compte personnel. L'administration des postes doit
+  être confiée à des comptes et groupes dédiés du Tier 2, utilisés depuis
+  des postes maîtrisés ; sinon le compte bureautique d'un technicien, plus
+  exposé, ouvre l'accès à tous les postes. Les serveurs du Tier 1 lisibles
+  hors tiering relèvent de RMP-ACL-009 (droit ReadLAPSPassword).
+i18n:
+  en:
+    title: LAPS password of a Tier 2 workstation readable outside the tiering model
+category: acl_delegation
+severity: medium
+anssi_level: 3
+weight: 4
+saturation: 5
+tiering: any
+tags: [laps, acl, tier2, tiering, helpdesk]
+references:
+  mitre:
+    - T1555
+    - T1078.003
+target:
+  collection: laps_readers
+  requires: [ldap, ldap_sd, ldap_schema]
+condition:
+  engine: expr
+  scope: |
+    obj.tier == "tier2"
+  where: |
+    len(obj.untieredReaders) > 0
+evidence:
+  fields:
+    - sAMAccountName
+    - roleLabel
+    - laps
+    - untieredReaders
+    - readers
+  message: >-
+    {{ .sAMAccountName }} ({{ .roleLabel }}, Tier 2, LAPS {{ .laps }}) : mot de passe lisible hors tiering par {{ join .untieredReaders ", " }} (lecteurs : {{ join .readers ", " }}).
+remediation:
+  summary: >
+    Déléguer la lecture LAPS des postes à un groupe d'administration du
+    Tier 2 rangé sous l'UO Tier 2 (par exemple GG-ADM-T2), y placer les
+    comptes d'administration dédiés des techniciens, puis retirer la
+    délégation accordée au groupe hors tiering.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-017 - Retire la lecture du mot de passe LAPS des postes accordée hors tiering.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. L'ACL de -TargetDN (UO où
+        la lecture a été déléguée, ou ordinateur) est sauvegardée en SDDL, puis
+        les ACE explicites d'autorisation de -Trustee qui portent sur un attribut
+        LAPS (ms-Mcs-AdmPwd, msLAPS-Password, msLAPS-EncryptedPassword,
+        msLAPS-EncryptedDSRMPassword) sont retirées. Les ACE larges (contrôle
+        total, tous les droits étendus) donnent aussi la lecture, mais d'autres
+        droits avec elle : elles ne sont retirées qu'avec -IncludeBroad.
+        Une ACE héritée se corrige sur l'UO parente ; Find-LapsADExtendedRights
+        (Windows LAPS) ou Find-AdmPwdExtendedRights (LAPS historique) montre
+        où la lecture est accordée.
+    .EXAMPLE
+        .\RMP-ACL-017.ps1 -TargetDN 'OU=COMPUTERS,OU=T2,OU=ADMIN,DC=corp,DC=local' -Trustee 'CORP\Helpdesk' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $TargetDN,
+        [Parameter(Mandatory = $true)] [string] $Trustee,
+        [switch] $IncludeBroad,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $schemaNC = (Get-ADRootDSE -Server $Server).schemaNamingContext
+    $lapsGuids = @{}
+    Get-ADObject -SearchBase $schemaNC -Server $Server -Properties lDAPDisplayName, schemaIDGUID -LDAPFilter `
+        '(|(lDAPDisplayName=ms-Mcs-AdmPwd)(lDAPDisplayName=msLAPS-Password)(lDAPDisplayName=msLAPS-EncryptedPassword)(lDAPDisplayName=msLAPS-EncryptedDSRMPassword))' |
+        ForEach-Object { $lapsGuids[[guid]$_.schemaIDGUID] = $_.lDAPDisplayName }
+    if ($lapsGuids.Count -eq 0) { Write-Warning 'Aucun attribut LAPS dans le schéma.'; return }
+    if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+        New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+    }
+    $path = "RMPAD:\$TargetDN"
+    $acl = Get-Acl -Path $path
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-017_$stamp.sddl") -Encoding UTF8 -WhatIf:$false
+    if ($Trustee -match '^S-1-') { $sid = New-Object System.Security.Principal.SecurityIdentifier($Trustee) }
+    else { $sid = (New-Object System.Security.Principal.NTAccount($Trustee)).Translate([System.Security.Principal.SecurityIdentifier]) }
+    $mine = @($acl.Access | Where-Object {
+        try { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) -eq $sid } catch { $false } })
+    $mine | Format-Table AccessControlType, ActiveDirectoryRights, ObjectType, InheritanceType, IsInherited -AutoSize
+    $changed = $false
+    foreach ($ace in $mine) {
+        if ($ace.AccessControlType -ne 'Allow') { continue }
+        $rights = $ace.ActiveDirectoryRights
+        $onLaps = $lapsGuids.ContainsKey($ace.ObjectType)
+        $broad = ($ace.ObjectType -eq [guid]::Empty) -and
+            (($rights -band [System.DirectoryServices.ActiveDirectoryRights]::GenericAll) -or
+             ($rights -band [System.DirectoryServices.ActiveDirectoryRights]::ExtendedRight))
+        if (-not $onLaps -and -not $broad) { continue }
+        if ($ace.IsInherited) { Write-Warning "ACE héritée ($rights) : à corriger sur l'UO parente."; continue }
+        if ($broad -and -not $IncludeBroad) { Write-Warning "ACE large ($rights) conservée : ajoutez -IncludeBroad pour la retirer."; continue }
+        if ($onLaps) { Write-Host "Lecture de $($lapsGuids[$ace.ObjectType]) retirée." }
+        [void]$acl.RemoveAccessRuleSpecific($ace); $changed = $true
+    }
+    if ($changed -and $PSCmdlet.ShouldProcess($TargetDN, "Retirer la lecture LAPS de $Trustee")) { Set-Acl -Path $path -AclObject $acl }

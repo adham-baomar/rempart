@@ -5,7 +5,7 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
-80 règles. Nouvelle collecte requise pour lire `msDS-GroupMSAMembership` (source
+83 règles. Nouvelle collecte requise pour lire `msDS-GroupMSAMembership` (source
 `ldap_msa`, toutes plateformes). Le format du snapshot reste en version 1 (champ facultatif
 `group_msa_membership`).
 
@@ -26,6 +26,18 @@ selon [SemVer](https://semver.org/lang/fr/).
 - **RMP-ACL-013** (élevée) : gMSA ou dMSA rangé dans le Tier 0 lisible hors du Tier 0.
 - **RMP-ACL-014** (faible) : compte utilisateur autorisé à récupérer le mot de passe d'un gMSA
   ou dMSA.
+- **Lecteurs des mots de passe LAPS** : pour chaque ordinateur géré par LAPS, le contrôle
+  d'accès est rejoué sur `ms-Mcs-AdmPwd`, `msLAPS-Password`, `msLAPS-EncryptedPassword` et
+  `msLAPS-EncryptedDSRMPassword` (attributs confidentiels : ReadProperty et ControlAccess,
+  jeux de propriétés compris), avec les GUID lus dans le schéma. Aucun mot de passe n'est
+  lu. Collection `laps_readers`, bloc « Lecteurs des mots de passe LAPS » dans
+  `rempart inspect`, droit `ReadLAPSPassword` dans les chemins de contrôle (un serveur du
+  Tier 1 lisible hors tiering est signalé par RMP-ACL-009).
+- **RMP-ACL-015** (critique) : mot de passe LAPS d'un ordinateur du Tier 0 (autorité de
+  certification, UO Tier 0) lisible hors du Tier 0.
+- **RMP-ACL-016** (élevée) : mot de passe LAPS lisible par un principal ouvert à tous.
+- **RMP-ACL-017** (moyenne) : mot de passe LAPS d'un poste du Tier 2 lisible par un principal
+  hors tiering (helpdesk non classé).
 
 ## [1.5.0] - 2026-12-16
 

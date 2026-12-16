@@ -214,7 +214,8 @@
             "dc_hardening",
             "host_hardening",
             "web_enrollment",
-            "managed_service_accounts"
+            "managed_service_accounts",
+            "laps_readers"
           ]
         },
         "requires": {

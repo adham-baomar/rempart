@@ -14,13 +14,13 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 - **Hors ligne.** La collecte produit un snapshot JSON. Analyse, rapports et comparaisons se
   font ensuite sans connexion au domaine, sur n'importe quel poste.
 - **Un seul binaire.** Écrit en Go, sans dépendance à installer, pour Windows, Linux et macOS.
-- **Règles lisibles.** 80 règles YAML, validées par un schéma JSON. Vous pouvez en
+- **Règles lisibles.** 83 règles YAML, validées par un schéma JSON. Vous pouvez en
   ajouter ou remplacer une règle intégrée sans recompiler.
 
 > English summary: Rempart is a read-only Active Directory and AD CS security auditing tool.
 > It collects a JSON snapshot over LDAP (plus SYSVOL ACLs and GPO content, and CA registry on Windows), then
-> evaluates 80 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16 including ESC8 web enrollment relay, control
-> paths to Tier 0 and Tier 1 (OU-based tiering model), trusts, SID history, password policies including PSOs, LAPS, gMSA password readers). It outputs a 0–100 maturity score, JSON, standalone
+> evaluates 83 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16 including ESC8 web enrollment relay, control
+> paths to Tier 0 and Tier 1 (OU-based tiering model), trusts, SID history, password policies including PSOs, LAPS, gMSA and LAPS password readers). It outputs a 0–100 maturity score, JSON, standalone
 > HTML and SARIF reports, and PowerShell remediation scripts that only simulate unless run
 > with `-Apply`. Apache-2.0 licensed. The user interface is in French.
 
@@ -45,7 +45,7 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 | Comptes privilégiés | 10 | mot de passe sans expiration, krbtgt non renouvelé, DnsAdmins, adminCount orphelin, historique de SID, PSO plus faible que le domaine |
 | Kerberos | 10 | Kerberoasting et AS-REP roasting, délégation non contrainte, DES et RC4, délégation de TGT et mot de passe des approbations |
 | PKI / AD CS | 14 | ESC1, ESC2, ESC3, ESC4, ESC6, ESC7, ESC8 (inscription web en HTTP ou sans EPA), ESC9, ESC11, ESC13, ESC16, autorités faibles |
-| ACL et délégations | 14 | RBCD sur le Tier 0, DCSync, chemins de contrôle vers le Tier 0 (UO, GPO, SYSVOL, AdminSDHolder, lecture des mots de passe de gMSA) et vers le Tier 1, serveurs hors tiering, filtrage des SID des approbations, lecteurs des mots de passe de gMSA et dMSA |
+| ACL et délégations | 17 | RBCD sur le Tier 0, DCSync, chemins de contrôle vers le Tier 0 (UO, GPO, SYSVOL, AdminSDHolder, lecture des mots de passe de gMSA et LAPS) et vers le Tier 1, serveurs hors tiering, filtrage des SID des approbations, lecteurs des mots de passe de gMSA, dMSA et LAPS par tier |
 | Protocoles et GPO | 32 | MachineAccountQuota, politique de mots de passe et PSO, verrouillage, niveau fonctionnel, LAPS, mots de passe des préférences de GPO (cpassword), identifiants en clair dans les scripts de GPO et de NETLOGON, droits d'utilisateur accordés par GPO (SeDebug, SeBackup…, ouverture de session des comptes Tier 0), groupes restreints et groupes locaux des préférences (administrateurs et Bureau à distance des DC, du Tier 0 et du Tier 1), durcissement des DC (signature LDAP et SMB, liaison de canal, NTLMv1, Spouleur), NTLM sur les serveurs membres et les postes (NTLMv1/LM envoyés, hachage LM stocké, sécurité de session NTLMv2, audit NTLM des DC), protection de LSA (RunAsPPL) et Credential Guard |
 
 La liste complète, avec la condition exacte, les références et le script de correction de

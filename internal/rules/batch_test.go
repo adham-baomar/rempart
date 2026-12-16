@@ -249,6 +249,22 @@ func msaObj(name string, opts ...func(*enrich.ManagedServiceAccount)) enrich.Man
 	return m
 }
 
+// lapsObj construit un serveur sans tier dont seul un groupe sans tier lit le mot de passe LAPS.
+func lapsObj(name string, opts ...func(*enrich.LAPSComputer)) enrich.LAPSComputer {
+	l := enrich.LAPSComputer{
+		SAMAccountName: name, DistinguishedName: "CN=" + name + ",DC=corp,DC=local", Enabled: true,
+		Role: "server", RoleLabel: "serveur membre", LAPS: "windows", ACLRead: true,
+		ReaderDetails: []enrich.LAPSReader{}, Readers: []string{"GG-ADM-T2"}, OpenReaders: []string{},
+		OutsideTier0Readers: []string{"GG-ADM-T2"}, UntieredReaders: []string{},
+	}
+	for _, o := range opts {
+		o(&l)
+	}
+	return l
+}
+
+func lapsRes(ls ...enrich.LAPSComputer) enrich.Result { return enrich.Result{LAPSReaders: ls} }
+
 func msas(ms ...enrich.ManagedServiceAccount) enrich.Result {
 	return enrich.Result{ManagedServiceAccounts: ms}
 }
@@ -538,6 +554,33 @@ func batchCases() []batchCase {
 			}),
 			msaObj("ok_servers$"),
 		), []string{"hit_user$"}, "hit_user$ (dmsa) : mot de passe récupérable par le(s) compte(s) utilisateur jdupont (lecteurs : SRV01$, jdupont)."},
+
+		{"RMP-ACL-015", lapsRes(
+			lapsObj("HIT-CA$", func(l *enrich.LAPSComputer) {
+				l.Tier, l.OutsideTier0Readers, l.Readers = "tier0", []string{"GG-ADM-T1"}, []string{"GG-ADM-T0", "GG-ADM-T1"}
+			}),
+			lapsObj("OK-T0$", func(l *enrich.LAPSComputer) {
+				l.Tier, l.Readers, l.OutsideTier0Readers = "tier0", []string{"GG-ADM-T0"}, []string{}
+			}),
+			lapsObj("OK-DC$", func(l *enrich.LAPSComputer) {
+				l.Tier, l.Privileged, l.OutsideTier0Readers = "tier0", true, []string{"Helpdesk"}
+			}),
+			lapsObj("OK-T1$", func(l *enrich.LAPSComputer) { l.Tier, l.OutsideTier0Readers = "tier1", []string{"GG-ADM-T1"} }),
+		), []string{"HIT-CA$"}, "HIT-CA$ (serveur membre, Tier 0, LAPS windows) : mot de passe lisible hors du Tier 0 par GG-ADM-T1 (lecteurs : GG-ADM-T0, GG-ADM-T1)."},
+		{"RMP-ACL-016", lapsRes(
+			lapsObj("HIT-PC$", func(l *enrich.LAPSComputer) {
+				l.Tier, l.OpenReaders, l.Readers = "tier2", []string{"Domain Users"}, []string{"Domain Users"}
+			}),
+			lapsObj("OK-DC$", func(l *enrich.LAPSComputer) { l.Privileged, l.OpenReaders = true, []string{"Domain Users"} }),
+			lapsObj("OK-PC$"),
+		), []string{"HIT-PC$"}, "HIT-PC$ (serveur membre, tier2, LAPS windows) : mot de passe lisible par Domain Users (lecteurs : Domain Users)."},
+		{"RMP-ACL-017", lapsRes(
+			lapsObj("HIT-PC$", func(l *enrich.LAPSComputer) {
+				l.Tier, l.RoleLabel, l.UntieredReaders, l.Readers = "tier2", "poste de travail", []string{"Helpdesk"}, []string{"GG-ADM-T2", "Helpdesk"}
+			}),
+			lapsObj("OK-PC$", func(l *enrich.LAPSComputer) { l.Tier = "tier2" }),
+			lapsObj("OK-SRV$", func(l *enrich.LAPSComputer) { l.UntieredReaders = []string{"Helpdesk"} }),
+		), []string{"HIT-PC$"}, "HIT-PC$ (poste de travail, Tier 2, LAPS windows) : mot de passe lisible hors tiering par Helpdesk (lecteurs : GG-ADM-T2, Helpdesk)."},
 
 		{"RMP-ACL-009", t1paths(
 			t1path("hit_helpdesk", func(p *enrich.ControlPath) {}),
@@ -886,7 +929,7 @@ func TestBatchRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA}}}
+	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema}}}
 	for _, tc := range batchCases() {
 		t.Run(tc.id, func(t *testing.T) {
 			c, err := Compile(byID(t, rs, tc.id))
@@ -943,6 +986,7 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.GPPPasswords = slices.DeleteFunc(slices.Clone(er.GPPPasswords), func(g enrich.GPPPassword) bool { return in(g.Name) })
 	er.WebEnrollment = slices.DeleteFunc(slices.Clone(er.WebEnrollment), func(w enrich.WebEnrollment) bool { return in(w.URL) })
 	er.PasswordPolicies = slices.DeleteFunc(slices.Clone(er.PasswordPolicies), func(p enrich.PasswordPolicy) bool { return in(p.Name) })
+	er.LAPSReaders = slices.DeleteFunc(slices.Clone(er.LAPSReaders), func(l enrich.LAPSComputer) bool { return in(l.SAMAccountName) })
 	er.ManagedServiceAccounts = slices.DeleteFunc(slices.Clone(er.ManagedServiceAccounts), func(m enrich.ManagedServiceAccount) bool { return in(m.SAMAccountName) })
 	return er
 }
@@ -962,8 +1006,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 80 {
-		t.Errorf("%d règles intégrées, 80 attendues", len(rs))
+	if len(rs) != 83 {
+		t.Errorf("%d règles intégrées, 83 attendues", len(rs))
 	}
 }
 

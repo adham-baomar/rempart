@@ -57,6 +57,9 @@ type Result struct {
 	// ManagedServiceAccounts : gMSA et dMSA avec les lecteurs de leur mot de
 	// passe (msDS-GroupMSAMembership, voir msa.go).
 	ManagedServiceAccounts []ManagedServiceAccount
+	// LAPSReaders : ordinateurs gérés par LAPS avec les lecteurs de leur mot
+	// de passe (voir laps.go).
+	LAPSReaders []LAPSComputer
 	// Unavailable : collections qui ne peuvent pas être évaluées sur ce
 	// snapshot, avec la raison (les règles qui les lisent sont non évaluées).
 	Unavailable map[string]string
@@ -88,6 +91,10 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	r.MemberServers = r.Tiering.applyTiers(snap, r.Users, r.Computers, r.Groups)
 	r.Accounts = Accounts(r.Users, r.Computers)
 	r.ManagedServiceAccounts = enrichMSAs(snap, r.Directory, r.Users, r.Computers, r.Groups)
+	r.LAPSReaders = enrichLAPSReaders(snap, r.Directory, r.Schema, r.Users, r.Computers, r.Groups)
+	if why := lapsUnavailable(snap); why != "" {
+		r.Unavailable["laps_readers"] = why
+	}
 	if !snap.Meta.HasSource(model.SourceLDAPMSA) {
 		r.Unavailable["managed_service_accounts"] = "msDS-GroupMSAMembership non collecté (snapshot antérieur à la v1.6 ou collecte des comptes en échec)"
 	}
@@ -117,6 +124,7 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 		"gpo_user_rights": securityTemplatesRead(snap), "gpo_local_groups": groupSettingsRead(snap)}
 	r.Warnings = append(r.Warnings, warns...)
 	r.Examined["managed_service_accounts"] = len(r.ManagedServiceAccounts)
+	r.Examined["laps_readers"] = len(r.LAPSReaders)
 	r.Warnings = append(r.Warnings, r.Tiering.Warnings...)
 	r.ControlPaths = r.Directory.ControlPaths(r.ControlEdges)
 	if r.ControlPaths == nil {

@@ -96,6 +96,7 @@ func printInspect(w io.Writer, snap *model.Snapshot, r *enrich.Result) {
 	}
 
 	printManagedServiceAccounts(w, r)
+	printLAPSReaders(w, r)
 	printGPOContent(w, snap, r)
 	printDCHardening(w, r)
 	printHostHardening(w, r)
@@ -345,6 +346,50 @@ func printManagedServiceAccounts(w io.Writer, r *enrich.Result) {
 			priv = ", privilégié"
 		}
 		fmt.Fprintf(w, "  %s %-24s %s, tier %s%s ; %s\n", mark, m.SAMAccountName, m.MSAKind, tier, priv, state)
+	}
+}
+
+// printLAPSReaders liste les ordinateurs gérés par LAPS avec les lecteurs de
+// leur mot de passe.
+func printLAPSReaders(w io.Writer, r *enrich.Result) {
+	if why := r.Unavailable["laps_readers"]; why != "" {
+		fmt.Fprintf(w, "\nLecteurs des mots de passe LAPS : non calculés (%s)\n", why)
+		return
+	}
+	fmt.Fprintf(w, "\nLecteurs des mots de passe LAPS (%d ordinateur(s) avec LAPS) :\n", len(r.LAPSReaders))
+	for _, l := range r.LAPSReaders {
+		tier := l.Tier
+		if tier == "" {
+			tier = "aucun"
+		}
+		var readers []string
+		for _, rd := range l.ReaderDetails {
+			label := rd.Name
+			switch {
+			case rd.OpenToAll:
+				label += " [ouvert à tous]"
+			case rd.Privileged:
+				label += " [Tier 0]"
+			case rd.Tier != "":
+				label += " [" + rd.Tier + "]"
+			default:
+				label += " [hors tiering]"
+			}
+			readers = append(readers, label)
+		}
+		state := strings.Join(readers, ", ")
+		switch {
+		case !l.ACLRead:
+			state = "non calculé (ACL ou attributs LAPS du schéma absents)"
+		case len(readers) == 0:
+			state = "aucun lecteur"
+		}
+		mark := " "
+		if !l.Privileged && (len(l.OpenReaders) > 0 || (l.Tier == enrich.Tier0 && len(l.OutsideTier0Readers) > 0) ||
+			(l.Tier == enrich.Tier2 && len(l.UntieredReaders) > 0)) {
+			mark = "!"
+		}
+		fmt.Fprintf(w, "  %s %-20s %-17s tier %-6s LAPS %-8s %s\n", mark, l.SAMAccountName, l.RoleLabel, tier, l.LAPS, state)
 	}
 }
 

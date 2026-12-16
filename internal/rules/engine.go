@@ -82,6 +82,7 @@ func collections(r *enrich.Result) map[string]any {
 		"host_hardening":           r.HostHardening,
 		"web_enrollment":           r.WebEnrollment,
 		"managed_service_accounts": r.ManagedServiceAccounts,
+		"laps_readers":             r.LAPSReaders,
 	}
 }
 

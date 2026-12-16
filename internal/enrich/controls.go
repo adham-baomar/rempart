@@ -14,6 +14,8 @@
 //	gMSA, dMSA    ReadGMSAPassword (autorisé par msDS-GroupMSAMembership à
 //	              récupérer le mot de passe géré), WriteGMSAMembership
 //	              (écriture de msDS-GroupMSAMembership : s'autoriser soi-même)
+//	ordinateur    ReadLAPSPassword (lecture du mot de passe LAPS : administrateur
+//	              local, donc maître du compte ordinateur ; voir laps.go)
 //
 // Avec la source ldap_containers, les UO, conteneurs, GPO et AdminSDHolder
 // sont aussi des cibles, reliées aux objets qu'ils contrôlent par les arêtes
@@ -49,6 +51,7 @@ const (
 	CtlWriteGPLink         = "WriteGPLink"
 	CtlReadGMSAPassword    = "ReadGMSAPassword"
 	CtlWriteGMSAMembership = "WriteGMSAMembership"
+	CtlReadLAPSPassword    = "ReadLAPSPassword"
 )
 
 // KindDomain désigne l'objet domaine dans les arêtes et les chemins.
@@ -164,6 +167,27 @@ func (d *Directory) ControlEdges(snap *model.Snapshot, ix *model.SchemaIndex) (e
 				continue
 			}
 			edges = append(edges, ControlEdge{Trustee: r, Target: target, Rights: []string{CtlReadGMSAPassword}})
+		}
+	}
+
+	// Lecture du mot de passe LAPS : attributs confidentiels propres à la
+	// forêt, résolus dans le schéma. L'arête rejoint celles déjà calculées
+	// pour l'ordinateur (un même trustee peut aussi y détenir GenericAll…).
+	for _, c := range snap.Computers {
+		attrs := lapsAttributes(ix, c.LAPSKind)
+		if len(attrs) == 0 || len(c.SecurityDescriptor) == 0 {
+			continue
+		}
+		target := d.Lookup(c.SID)
+		readers, err := d.lapsReaders(c.SecurityDescriptor, attrs, ix)
+		if err != nil {
+			continue // déjà signalé par l'analyse de la DACL de l'ordinateur
+		}
+		for _, r := range readers {
+			if r.p.Privileged || forestTier0(r.p.sid) || r.p.SID == target.SID {
+				continue
+			}
+			edges = append(edges, ControlEdge{Trustee: r.p, Target: target, Rights: []string{CtlReadLAPSPassword}})
 		}
 	}
 	return edges, examined, warnings
