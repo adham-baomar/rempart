@@ -22,6 +22,7 @@ import (
 
 func newInspectCommand(a *app) *cobra.Command {
 	var tier0OUs, tier1OUs, tier2OUs []string
+	var domain string
 	cmd := &cobra.Command{
 		Use:   "inspect <snapshot.json>",
 		Short: "Affiche les données enrichies d'un snapshot (sans connexion au domaine)",
@@ -32,19 +33,75 @@ func newInspectCommand(a *app) *cobra.Command {
 				return newUsageError("snapshot illisible : %v", err)
 			}
 			defer f.Close()
-			snap, err := model.ReadSnapshot(f)
+			in, err := model.ReadInput(f)
 			if err != nil {
 				return err
 			}
-			r := enrich.BuildWith(snap, snap.Meta.StartedAt, enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs})
-			printInspect(cmd.OutOrStdout(), snap, r)
+			snaps := in.Snapshots()
+			if domain != "" || in.Forest == nil {
+				snap, err := in.Select(domain)
+				if err != nil {
+					return newUsageError("%v", err)
+				}
+				snaps = []*model.Snapshot{snap}
+			}
+			out := cmd.OutOrStdout()
+			if in.Forest != nil {
+				printForestInspect(out, in.Forest)
+			}
+			for i, snap := range snaps {
+				if i > 0 || in.Forest != nil {
+					fmt.Fprintf(out, "\n══════ %s ══════\n\n", snap.Domain.DNSName)
+				}
+				r := enrich.BuildWith(snap, snap.Meta.StartedAt, enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs})
+				printInspect(out, snap, r)
+			}
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&domain, "domain", "", "collecte de forêt : n'afficher que ce domaine")
 	cmd.Flags().StringArrayVar(&tier1OUs, "tier1-ou", nil, "DN d'une UO Tier 1 (répétable) ; remplace la détection automatique")
 	cmd.Flags().StringArrayVar(&tier0OUs, "tier0-ou", nil, "DN d'une UO Tier 0 (répétable) ; remplace la détection automatique")
 	cmd.Flags().StringArrayVar(&tier2OUs, "tier2-ou", nil, "DN d'une UO Tier 2 (répétable) ; remplace la détection automatique")
 	return cmd
+}
+
+// printForestInspect affiche la forêt d'une collecte --forest.
+func printForestInspect(w io.Writer, b *model.ForestBundle) {
+	fmt.Fprintf(w, "Forêt %s (niveau fonctionnel %d), collectée le %s : %d domaine(s) collecté(s) sur %d\n",
+		b.Forest.RootDomain, b.Forest.FunctionalLevel, b.Meta.StartedAt.Format("2006-01-02 15:04"), len(b.Domains), len(b.Forest.Domains))
+	collected := map[string]bool{}
+	for _, s := range b.Domains {
+		collected[strings.ToLower(s.Domain.DNSName)] = true
+	}
+	for _, d := range b.Forest.Domains {
+		role := "enfant de " + d.Parent
+		switch {
+		case d.Root:
+			role = "racine de la forêt"
+		case d.TreeRoot:
+			role = "racine d'arborescence"
+		}
+		state := "collecté"
+		switch {
+		case d.Disabled:
+			state = "désactivé"
+		case !collected[strings.ToLower(d.DNSName)]:
+			state = "NON COLLECTÉ"
+		}
+		var dcs []string
+		for _, dc := range d.DCs {
+			label := dc.Host
+			if dc.RODC {
+				label += " (RODC)"
+			}
+			dcs = append(dcs, label)
+		}
+		fmt.Fprintf(w, "  %-28s %-10s %s ; %s ; DC : %s\n", d.DNSName, d.NetBIOSName, role, state, strings.Join(dcs, ", "))
+	}
+	for _, e := range b.Meta.Errors {
+		fmt.Fprintf(w, "  ✗ %s : %s\n", e.Domain, e.Message)
+	}
 }
 
 func printInspect(w io.Writer, snap *model.Snapshot, r *enrich.Result) {

@@ -31,6 +31,11 @@ type Session struct {
 	ContErr    error
 	TrustErr   error
 	PSOErr     error
+	ForestErr  error
+	// Forest : forêt renvoyée par CollectForest (défaut : corp.test seul).
+	Forest *model.Forest
+	// SID : SID du domaine (défaut : DomainSID).
+	SID string
 	// PSOUnreadable : la PSO renvoyée est illisible (droits insuffisants).
 	PSOUnreadable bool
 	LastCred      ldapc.Credentials // identifiants reçus par Bind
@@ -85,6 +90,13 @@ func (s *Session) Bind(_ context.Context, cred ldapc.Credentials) (ldapc.BindInf
 	return ldapc.BindInfo{Method: m, Identity: `u:CORP\audit`, ChannelBinding: true, Encrypted: true}, nil
 }
 
+func (s *Session) domainSID() string {
+	if s.SID != "" {
+		return s.SID
+	}
+	return DomainSID
+}
+
 func sid(rid uint32) winsec.SID { return winsec.MustParseSIDString(DomainSID).WithRID(rid) }
 
 func (s *Session) CollectDomain(_ context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (model.Domain, []string, error) {
@@ -96,7 +108,7 @@ func (s *Session) CollectDomain(_ context.Context, rd *ldapc.RootDSE, opts ldapc
 		Object:               model.Object{DN: rd.DefaultNamingContext},
 		DNSName:              rd.DomainDNSName(),
 		NetBIOSName:          "CORP",
-		SID:                  winsec.MustParseSIDString(DomainSID),
+		SID:                  winsec.MustParseSIDString(s.domainSID()),
 		FunctionalLevelLabel: rd.DomainFunctionality.String(),
 		MachineAccountQuota:  10,
 	}
@@ -233,4 +245,24 @@ func (s *Session) CollectPSO(context.Context, *ldapc.RootDSE, ldapc.CollectOptio
 		return []model.PasswordSettings{p}, []string{"PSO Admins : paramètres illisibles"}, nil
 	}
 	return []model.PasswordSettings{p}, nil, nil
+}
+
+// CollectForest renvoie Forest, ou une forêt réduite à corp.test.
+func (s *Session) CollectForest(_ context.Context, rd *ldapc.RootDSE, _ ldapc.CollectOptions) (*model.Forest, []string, error) {
+	if s.ForestErr != nil {
+		return nil, nil, s.ForestErr
+	}
+	if s.Forest != nil {
+		f := *s.Forest
+		f.Domains = append([]model.ForestDomain(nil), s.Forest.Domains...)
+		return &f, nil, nil
+	}
+	return &model.Forest{
+		RootDomain:      rd.ForestDNSName(),
+		FunctionalLevel: int(rd.ForestFunctionality),
+		Domains: []model.ForestDomain{{
+			DNSName: rd.DomainDNSName(), NetBIOSName: "CORP", DN: rd.DefaultNamingContext, Root: true, TreeRoot: true,
+			DCs: []model.ForestDC{{Host: s.Host, Site: "Default-First-Site-Name", GC: true}},
+		}},
+	}, nil, nil
 }

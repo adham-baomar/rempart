@@ -54,6 +54,11 @@ type collectFlags struct {
 	noDCRegistry bool
 	noWebEnroll  bool
 
+	// forest : collecter tous les domaines de la forêt ; domainServers :
+	// « domaine=DC » imposés pour certains domaines.
+	forest        bool
+	domainServers []string
+
 	output string
 	pretty bool
 	force  bool
@@ -67,6 +72,11 @@ func newCollectCommand(a *app) *cobra.Command {
 		Long: `Se connecte à un contrôleur de domaine, s'authentifie, lit le domaine, les
 utilisateurs, les groupes et les ordinateurs (avec leurs ACL), puis écrit un
 snapshot JSON analysable plus tard, y compris sur un autre poste.
+
+Avec --forest, la liste des domaines de la forêt est lue dans la partition de
+configuration, puis chaque domaine est collecté à son tour (découverte DNS de ses
+DC, sinon DC déclarés dans la configuration, ou --domain-server) : un seul
+fichier rempart-foret-<racine>-<date>.json regroupe un snapshot par domaine.
 
 Aucune écriture n'est faite dans l'annuaire. Les secrets ne sont jamais acceptés
 en argument : variable RMP_PASSWORD (ou RMP_NTHASH), --password-stdin, ou
@@ -106,7 +116,10 @@ saisie masquée.`,
 	fl.BoolVar(&f.noWebEnroll, "no-web-enrollment", false, "ne pas sonder les points d'inscription web AD CS (ESC8 : /certsrv/ et CES en HTTP et HTTPS ; protection étendue testée seulement sous Windows avec --auth sspi)")
 	fl.BoolVar(&f.noDCRegistry, "no-dc-registry", false, "ne pas lire le registre ni l'état du Spouleur des contrôleurs de domaine (lus seulement sous Windows avec --auth sspi)")
 
-	fl.StringVarP(&f.output, "output", "o", "", "fichier de sortie (défaut : rempart-<domaine>-<date>.json)")
+	fl.BoolVar(&f.forest, "forest", false, "collecter tous les domaines de la forêt (liste lue dans la partition de configuration) dans un seul fichier")
+	fl.StringArrayVar(&f.domainServers, "domain-server", nil, "avec --forest : DC à utiliser pour un domaine, « domaine=DC » (répétable ; défaut : découverte DNS puis DC déclarés dans la configuration)")
+
+	fl.StringVarP(&f.output, "output", "o", "", "fichier de sortie (défaut : rempart-<domaine>-<date>.json, rempart-foret-<racine>-<date>.json avec --forest)")
 	fl.BoolVar(&f.pretty, "pretty", false, "JSON indenté (fichier plus gros)")
 	fl.BoolVar(&f.force, "force", false, "écraser le fichier de sortie s'il existe")
 	return cmd
@@ -129,6 +142,9 @@ func (f collectFlags) toOptions() (collector.Options, error) {
 	}
 	if f.insecureSkipVerify && f.caFile != "" {
 		return collector.Options{}, newUsageError("--insecure-skip-verify et --ca-file sont incompatibles")
+	}
+	if len(f.domainServers) > 0 && !f.forest {
+		return collector.Options{}, newUsageError("--domain-server s'utilise avec --forest")
 	}
 	authDomain := f.authDomain
 	if authDomain == "" {
@@ -158,8 +174,30 @@ func (f collectFlags) toOptions() (collector.Options, error) {
 	}, nil
 }
 
+// parseDomainServers lit les valeurs « domaine=DC » de --domain-server.
+func parseDomainServers(values []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, v := range values {
+		dom, srv, ok := strings.Cut(v, "=")
+		dom = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(dom), "."))
+		srv = strings.TrimSpace(srv)
+		if !ok || dom == "" || srv == "" {
+			return nil, newUsageError("--domain-server %q : « domaine=DC » attendu", v)
+		}
+		if _, dup := out[dom]; dup {
+			return nil, newUsageError("--domain-server : domaine %s donné deux fois", dom)
+		}
+		out[dom] = srv
+	}
+	return out, nil
+}
+
 func (a *app) runCollect(cmd *cobra.Command, f collectFlags) error {
 	opts, err := f.toOptions()
+	if err != nil {
+		return err
+	}
+	servers, err := parseDomainServers(f.domainServers)
 	if err != nil {
 		return err
 	}
@@ -178,6 +216,22 @@ func (a *app) runCollect(cmd *cobra.Command, f collectFlags) error {
 		opts.WebEnrollment.Probe = *a.webProbe
 	}
 
+	if f.forest {
+		b, runErr := collector.RunForest(cmd.Context(), collector.ForestOptions{Options: opts, DomainServers: servers})
+		if b == nil {
+			return runErr
+		}
+		out := f.output
+		if out == "" {
+			out = defaultForestName(b)
+		}
+		if err := writeJSONFile(out, func(w io.Writer) error { return b.WriteJSON(w, f.pretty) }, f.force || f.output == ""); err != nil {
+			return err
+		}
+		printForestSummary(a.stdout, b, out)
+		return runErr
+	}
+
 	snap, runErr := collector.Run(cmd.Context(), opts)
 	if snap == nil {
 		return runErr
@@ -194,6 +248,15 @@ func (a *app) runCollect(cmd *cobra.Command, f collectFlags) error {
 	return runErr
 }
 
+// defaultForestName : rempart-foret-<racine>-<AAAAMMJJ-HHMMSS>.json (heure UTC).
+func defaultForestName(b *model.ForestBundle) string {
+	name := b.Forest.RootDomain
+	if name == "" {
+		name = "foret"
+	}
+	return fmt.Sprintf("rempart-foret-%s-%s.json", name, b.Meta.StartedAt.UTC().Format("20060102-150405"))
+}
+
 // defaultSnapshotName : rempart-<domaine>-<AAAAMMJJ-HHMMSS>.json (heure UTC).
 func defaultSnapshotName(s *model.Snapshot) string {
 	name := s.Domain.DNSName
@@ -206,6 +269,11 @@ func defaultSnapshotName(s *model.Snapshot) string {
 // writeSnapshotFile écrit de façon atomique (fichier temporaire puis
 // renommage) avec des droits restreints : le snapshot décrit tout l'annuaire.
 func writeSnapshotFile(path string, s *model.Snapshot, pretty, overwrite bool) error {
+	return writeJSONFile(path, func(w io.Writer) error { return s.WriteJSON(w, pretty) }, overwrite)
+}
+
+// writeJSONFile écrit le fichier path avec write, de façon atomique.
+func writeJSONFile(path string, write func(io.Writer) error, overwrite bool) error {
 	if !overwrite {
 		if _, err := os.Stat(path); err == nil {
 			return fmt.Errorf("%s existe déjà", path)
@@ -221,7 +289,7 @@ func writeSnapshotFile(path string, s *model.Snapshot, pretty, overwrite bool) e
 
 	// os.CreateTemp crée le fichier avec les droits 0600 (Unix) ; sous Windows il
 	// hérite des ACL du dossier, à choisir en conséquence.
-	if err := s.WriteJSON(tmp, pretty); err != nil {
+	if err := write(tmp); err != nil {
 		tmp.Close()
 		cleanup()
 		return err
@@ -243,6 +311,34 @@ func writeSnapshotFile(path string, s *model.Snapshot, pretty, overwrite bool) e
 }
 
 func printCollectSummary(w io.Writer, s *model.Snapshot, path string) {
+	printDomainSummary(w, s, true)
+	fmt.Fprintf(w, "Snapshot : %s\n", path)
+}
+
+// printForestSummary affiche le résumé de chaque domaine collecté, puis les
+// domaines en échec.
+func printForestSummary(w io.Writer, b *model.ForestBundle, path string) {
+	fmt.Fprintf(w, "Collecte de la forêt %s terminée en %s : %d domaine(s) collecté(s) sur %d\n",
+		b.Forest.RootDomain, b.Meta.Duration.Round(100*time.Millisecond), len(b.Domains), len(b.Forest.Domains))
+	for _, s := range b.Domains {
+		fmt.Fprintln(w)
+		printDomainSummary(w, s, false)
+	}
+	if len(b.Meta.Warnings) > 0 || len(b.Meta.Errors) > 0 {
+		fmt.Fprintln(w)
+	}
+	for _, m := range b.Meta.Warnings {
+		fmt.Fprintf(w, "  ! %s\n", m)
+	}
+	for _, e := range b.Meta.Errors {
+		fmt.Fprintf(w, "  ✗ %s : %s\n", e.Domain, e.Message)
+	}
+	fmt.Fprintf(w, "Snapshot : %s\n", path)
+}
+
+// printDomainSummary affiche le résumé de collecte d'un domaine. single :
+// collecte d'un seul domaine (suggère --forest si la forêt en compte d'autres).
+func printDomainSummary(w io.Writer, s *model.Snapshot, single bool) {
 	c := s.Meta.Connection
 	tls := c.Transport
 	if c.TLSVersion != "" {
@@ -259,6 +355,13 @@ func printCollectSummary(w io.Writer, s *model.Snapshot, path string) {
 		s.Meta.Duration.Round(100*time.Millisecond), c.DC, tls, auth, c.Identity)
 	fmt.Fprintf(w, "  domaine       %s (%s), niveau %s, SID %s\n",
 		s.Domain.DNSName, s.Domain.NetBIOSName, s.Domain.FunctionalLevelLabel, s.Domain.SID)
+	if f := s.Forest; f != nil && single {
+		if n := len(f.Domains); n > 1 {
+			fmt.Fprintf(w, "  forêt         racine %s, %d domaines (%s) : --forest pour les collecter tous\n", f.RootDomain, n, strings.Join(forestDomainNames(f), ", "))
+		} else {
+			fmt.Fprintf(w, "  forêt         racine %s, 1 domaine\n", f.RootDomain)
+		}
+	}
 	fmt.Fprintf(w, "  objets        %d utilisateurs, %d groupes, %d ordinateurs\n",
 		len(s.Users), len(s.Groups), len(s.Computers))
 	if s.Meta.HasSource(model.SourceLDAPMSA) {
@@ -340,7 +443,14 @@ func printCollectSummary(w io.Writer, s *model.Snapshot, path string) {
 	for _, e := range s.Meta.Errors {
 		fmt.Fprintf(w, "    ✗ %s : %s\n", e.Collection, e.Message)
 	}
-	fmt.Fprintf(w, "Snapshot : %s\n", path)
+}
+
+func forestDomainNames(f *model.Forest) []string {
+	out := make([]string, 0, len(f.Domains))
+	for _, d := range f.Domains {
+		out = append(out, d.DNSName)
+	}
+	return out
 }
 
 func ntauthCount(a *model.ADCS) int {

@@ -35,6 +35,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 	var rulesDir, format, output, htmlOut, sarifOut, csvOut, csvDelim string
 	var tier0OUs, tier1OUs, tier2OUs []string
 	var csvNoBOM bool
+	var domain string
 	cmd := &cobra.Command{
 		Use:   "analyze <snapshot.json>",
 		Short: "Évalue les règles sur un snapshot (sans connexion au domaine)",
@@ -61,9 +62,13 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 				return newUsageError("snapshot illisible : %v", err)
 			}
 			defer f.Close()
-			snap, err := model.ReadSnapshot(f)
+			in, err := model.ReadInput(f)
 			if err != nil {
 				return err
+			}
+			snap, err := in.Select(domain)
+			if err != nil {
+				return newUsageError("%v", err)
 			}
 
 			var extra fs.FS
@@ -138,6 +143,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 		},
 	}
 	fl := cmd.Flags()
+	fl.StringVar(&domain, "domain", "", "collecte de forêt (--forest) : domaine à analyser")
 	fl.StringVar(&rulesDir, "rules-dir", "", "répertoire de règles YAML supplémentaires (une règle de même identifiant remplace la règle intégrée)")
 	fl.StringVar(&format, "format", "text", "sortie standard : text (lisible), json, html, sarif (rapport complet) ou csv (défauts)")
 	fl.StringVarP(&output, "output", "o", "", "écrire aussi le rapport JSON complet dans ce fichier (droits 0600)")

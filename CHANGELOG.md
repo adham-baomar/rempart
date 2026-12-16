@@ -3,6 +3,27 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+### Ajouté
+
+- **Forêt multi-domaines, collecte** : `rempart collect --forest` lit la liste des domaines
+  de la forêt dans la partition de configuration (objets crossRef de `CN=Partitions`, DC
+  déclarés dans `CN=Sites`), puis collecte chaque domaine à son tour dans un seul fichier
+  `rempart-foret-<racine>-<date>.json` (un snapshot complet par domaine). Les DC d'un
+  domaine sont trouvés par DNS, sinon parmi ceux déclarés dans la configuration (RODC
+  exclus), ou imposés par `--domain-server domaine=DC`. Un refus d'authentification
+  n'entraîne pas d'essai sur un autre DC (verrouillage du compte d'audit). Un domaine en
+  échec n'arrête pas les autres : le fichier est écrit et le code de sortie signale l'échec.
+  Le registre des autorités et l'inscription web AD CS, communs à la forêt, ne sont
+  interrogés qu'une fois.
+- **Forêt dans chaque snapshot** : la liste des domaines et de leurs DC est aussi enregistrée
+  dans les collectes simples (champ `forest`, source `ldap_forest`) ; le résumé de collecte
+  l'affiche et suggère `--forest` quand la forêt compte plusieurs domaines.
+- `rempart inspect` lit une collecte de forêt (liste des domaines, puis chaque domaine ;
+  `--domain` pour n'en afficher qu'un) ; `rempart analyze --domain` analyse un domaine d'une
+  collecte de forêt.
+
 ## [1.6.0] - 2026-12-16
 
 86 règles. Nouvelle collecte requise pour lire `msDS-GroupMSAMembership` (source

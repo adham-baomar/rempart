@@ -42,6 +42,7 @@ type Session interface {
 	CollectContainers(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.Containers, []string, error)
 	CollectTrusts(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) ([]model.Trust, []string, error)
 	CollectPSO(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) ([]model.PasswordSettings, []string, error)
+	CollectForest(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.Forest, []string, error)
 	Close() error
 }
 
@@ -289,6 +290,17 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		snap.Meta.Stats["trusts"] = len(trusts)
 	}
 
+	// Domaines de la forêt (partition de configuration). Non bloquant.
+	forest, w, err := sess.CollectForest(ctx, rd, opts.Collect)
+	forestFailed, err := optionalFailed("forest", w, err)
+	if err != nil {
+		return nil, err
+	}
+	if !forestFailed {
+		snap.Forest = forest
+		snap.Meta.Stats["forest_domains"] = len(forest.Domains)
+	}
+
 	// PSO : la source n'est déclarée que si toutes les PSO sont lisibles, pour
 	// qu'un compte sans droit de lecture ne rende pas les règles faussement
 	// conformes.
@@ -516,6 +528,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	}
 	if !trustsFailed {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPTrusts)
+	}
+	if !forestFailed {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPForest)
 	}
 	if psoReadable {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPPSO)
