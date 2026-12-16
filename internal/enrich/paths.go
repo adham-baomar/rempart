@@ -56,6 +56,11 @@ type ControlPath struct {
 	Privileged bool `json:"tier0Target" expr:"tier0Target"`
 	// TargetTier : 0 pour un chemin vers le Tier 0, 1 vers le Tier 1.
 	TargetTier int `json:"targetTier" expr:"targetTier"`
+	// SourceDomain : autre domaine de la forêt dont relève la source (vide
+	// sinon) ; SourceForeignAdmin : la source est privilégiée dans ce domaine
+	// (administrateurs d'un autre domaine qui contrôlent celui-ci, RMP-ACL-021).
+	SourceDomain       string `json:"sourceDomain" expr:"sourceDomain"`
+	SourceForeignAdmin bool   `json:"sourceForeignAdmin" expr:"sourceForeignAdmin"`
 }
 
 type pathEdge struct {
@@ -190,6 +195,7 @@ func (g *pathGraph) path(src *Principal, dist map[string]int, next map[string]pa
 	cp := ControlPath{
 		Name: src.Name, SourceSID: src.SID, SourceKind: src.Kind, SourceDN: src.DN, Enabled: src.Enabled,
 		OpenToAll: src.LowPrivileged, Steps: []string{}, Rights: []string{},
+		SourceDomain: src.Domain, SourceForeignAdmin: src.Domain != "" && src.HomePrivileged,
 	}
 	cur := src.SID
 	rightsSteps, memberSteps := 0, 0

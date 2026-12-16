@@ -1,7 +1,7 @@
 # rules/ad/acl/RMP-ACL-004.yaml
 id: RMP-ACL-004
 schema_version: 1
-revision: 1
+revision: 2
 status: stable
 title: Droits de réplication (DCSync) accordés à un principal non privilégié
 description: >
@@ -29,8 +29,9 @@ target:
   requires: [ldap, ldap_sd]
 condition:
   engine: expr
+  # Administrateurs d'un autre domaine de la forêt : RMP-ACL-021.
   where: |
-    obj.direct && obj.dcsync && !obj.openToAll
+    obj.direct && obj.dcsync && !obj.openToAll && !obj.sourceForeignAdmin
 evidence:
   fields:
     - name

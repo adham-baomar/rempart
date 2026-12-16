@@ -217,7 +217,10 @@
             "managed_service_accounts",
             "laps_readers",
             "tier2_paths",
-            "delegations"
+            "delegations",
+            "external_tier0_members",
+            "forest_tier0_members",
+            "forest_admin_groups"
           ]
         },
         "requires": {
@@ -237,7 +240,8 @@
               "ldap_trusts",
               "ldap_pso",
               "http_ca",
-              "ldap_msa"
+              "ldap_msa",
+              "ldap_forest"
             ]
           }
         }

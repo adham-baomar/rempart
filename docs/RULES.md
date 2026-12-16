@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-86 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+90 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -25,6 +25,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | Règle | Sévérité | Titre |
 |---|---|---|
 | **Comptes privilégiés** | | |
+| [RMP-PRIV-011](#rmp-priv-011) | critique | Principal d'une autre forêt membre d'un groupe Tier 0 |
 | [RMP-PRIV-001](#rmp-priv-001) | élevée | Comptes privilégiés dont le mot de passe n'expire jamais |
 | [RMP-PRIV-002](#rmp-priv-002) | élevée | Comptes privilégiés dont le mot de passe a plus de trois ans |
 | [RMP-PRIV-003](#rmp-priv-003) | élevée | Mot de passe du compte krbtgt non renouvelé depuis plus d'un an |
@@ -32,7 +33,9 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PRIV-006](#rmp-priv-006) | élevée | Le groupe DnsAdmins contient des membres |
 | [RMP-PRIV-008](#rmp-priv-008) | élevée | Historique de SID dangereux sur un compte |
 | [RMP-PRIV-010](#rmp-priv-010) | élevée | Comptes privilégiés soumis à une politique de mot de passe plus faible que celle du domaine |
+| [RMP-PRIV-012](#rmp-priv-012) | élevée | Compte d'un autre domaine de la forêt membre d'un groupe Tier 0 |
 | [RMP-PRIV-004](#rmp-priv-004) | moyenne | Comptes privilégiés actifs mais inutilisés depuis plus de 90 jours |
+| [RMP-PRIV-013](#rmp-priv-013) | moyenne | Membres permanents dans Enterprise Admins ou Schema Admins |
 | [RMP-PRIV-007](#rmp-priv-007) | faible | Comptes marqués adminCount sans appartenance privilégiée |
 | [RMP-PRIV-009](#rmp-priv-009) | faible | Comptes actifs avec un historique de SID |
 | **Kerberos** | | |
@@ -75,6 +78,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-ACL-013](#rmp-acl-013) | élevée | Compte de service géré du Tier 0 lisible hors du Tier 0 |
 | [RMP-ACL-016](#rmp-acl-016) | élevée | Mot de passe LAPS lisible par tous |
 | [RMP-ACL-019](#rmp-acl-019) | élevée | Réinitialisation des mots de passe déléguée sur tout le domaine |
+| [RMP-ACL-021](#rmp-acl-021) | élevée | Administrateurs d'un autre domaine de la forêt contrôlant un objet Tier 0 |
 | [RMP-ACL-002](#rmp-acl-002) | moyenne | Identifiants de clé (msDS-KeyCredentialLink) sur des comptes privilégiés |
 | [RMP-ACL-010](#rmp-acl-010) | moyenne | Chemins de contrôle indirects vers le Tier 1 |
 | [RMP-ACL-017](#rmp-acl-017) | moyenne | Mot de passe LAPS d'un poste du Tier 2 lisible hors tiering |
@@ -117,6 +121,82 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-029](#rmp-proto-029) | faible | Contrôleurs de domaine sans audit de NTLM |
 
 ## Comptes privilégiés
+
+### RMP-PRIV-011
+
+**Principal d'une autre forêt membre d'un groupe Tier 0**
+
+*Principal from another forest is a member of a Tier 0 group*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 9 |
+| Statut | stable (révision 1) |
+| Collection | `external_tier0_members` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1199, T1078.002 |
+
+Un principal de sécurité étranger (objet de CN=ForeignSecurityPrincipals, venu d'une forêt ou d'un domaine approuvé hors de la forêt) est membre direct d'un groupe Tier 0 du domaine (Admins du domaine, Administrateurs, Opérateurs de compte…). Quiconque compromet le domaine partenaire, ou ce seul compte, obtient le contrôle total du domaine audité : la frontière de sécurité de la forêt est contournée.
+
+Condition :
+
+```
+obj.origin == "external"
+```
+
+**Correction** (effort 2) : Retirer le principal étranger du groupe Tier 0. Si un besoin d'administration croisée existe, créer dans le domaine audité un compte d'administration dédié, protégé comme un compte Tier 0, plutôt que d'accorder les droits à un compte d'une autre forêt. Activer le filtrage des SID sur l'approbation.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-011 - Liste et retire les principaux étrangers des groupes Tier 0.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Les membres de chaque groupe
+    traité sont sauvegardés (Export-Clixml) avant toute modification. Sans
+    -Sid, le script liste les principaux étrangers membres d'un groupe Tier 0.
+.EXAMPLE
+    .\RMP-PRIV-011.ps1 -Sid S-1-5-21-1111-2222-3333-1105 -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string] $Sid,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$domainSid = (Get-ADDomain -Server $Server).DomainSID.Value
+$tier0 = @("$domainSid-512", "$domainSid-518", "$domainSid-519", "$domainSid-520", "$domainSid-526", "$domainSid-527",
+    'S-1-5-32-544', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-5-32-550', 'S-1-5-32-551')
+$found = foreach ($g in $tier0) {
+    $group = Get-ADGroup -Filter "objectSid -eq '$g'" -Server $Server -Properties member
+    if (-not $group) { continue }
+    foreach ($dn in $group.member) {
+        if ($dn -notmatch ',CN=ForeignSecurityPrincipals,') { continue }
+        [pscustomobject]@{ Groupe = $group.Name; GroupeDN = $group.DistinguishedName; Membre = ($dn -split ',')[0] -replace '^CN=', ''; DN = $dn }
+    }
+}
+@($found) | Format-Table Groupe, Membre -AutoSize
+if (-not $Sid) { return }
+foreach ($f in @($found | Where-Object { $_.Membre -eq $Sid })) {
+    $backup = Join-Path $BackupDirectory "RMP-PRIV-011_$($f.Groupe)_$(Get-Date -Format 'yyyyMMdd-HHmmss').xml"
+    Get-ADGroupMember -Identity $f.GroupeDN -Server $Server | Export-Clixml -Path $backup -WhatIf:$false
+    if ($PSCmdlet.ShouldProcess($f.Groupe, "Retirer $Sid")) {
+        Set-ADGroup -Identity $f.GroupeDN -Remove @{ member = $f.DN } -Server $Server
+        Write-Host "$Sid retiré de $($f.Groupe) (sauvegarde : $backup)"
+    }
+}
+```
+
+</details>
 
 ### RMP-PRIV-001
 
@@ -551,6 +631,88 @@ Get-ADFineGrainedPasswordPolicy -Filter * | Sort-Object Precedence |
 
 </details>
 
+### RMP-PRIV-012
+
+**Compte d'un autre domaine de la forêt membre d'un groupe Tier 0**
+
+*Account from another domain of the forest is a member of a Tier 0 group*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `forest_tier0_members` |
+| Sources requises | `ldap`, `ldap_forest` |
+| Références | MITRE ATT&CK T1078.002, T1484 |
+
+Un compte ou un groupe d'un autre domaine de la même forêt est membre direct d'un groupe Tier 0 du domaine audité, en dehors des appartenances par défaut (Enterprise Admins et Schema Admins du domaine racine dans les groupes Administrateurs). Un administrateur, ou un attaquant, qui contrôle l'autre domaine contrôle aussi celui-ci : le cloisonnement entre domaines n'est plus qu'apparent. La règle n'est évaluée que sur une collecte de forêt complète (collect --forest).
+
+Condition :
+
+```
+!obj.forestAdmin
+```
+
+**Correction** (effort 2) : Retirer le compte ou le groupe de l'autre domaine du groupe Tier 0. Chaque domaine doit avoir ses propres administrateurs Tier 0 ; l'administration de toute la forêt relève d'Enterprise Admins, dont l'appartenance doit rester vide hors des opérations ponctuelles.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-012 - Liste et retire les membres venus d'autres domaines de la forêt des groupes Tier 0.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Les membres de chaque groupe
+    traité sont sauvegardés (Export-Clixml) avant toute modification. Sans
+    -MemberDN, le script liste les membres d'autres domaines.
+.EXAMPLE
+    .\RMP-PRIV-012.ps1 -MemberDN 'CN=adm-x,OU=Admins,DC=emea,DC=corp,DC=local' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string] $MemberDN,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$domain = Get-ADDomain -Server $Server
+$sid = $domain.DomainSID.Value
+$suffix = ',' + $domain.DistinguishedName
+$rootSid = (Get-ADDomain -Identity (Get-ADForest -Server $Server).RootDomain).DomainSID.Value
+$expected = @("$rootSid-518", "$rootSid-519", "$rootSid-527")
+$tier0 = @("$sid-512", "$sid-518", "$sid-519", "$sid-520", "$sid-526", "$sid-527",
+    'S-1-5-32-544', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-5-32-550', 'S-1-5-32-551')
+$found = foreach ($g in $tier0) {
+    $group = Get-ADGroup -Filter "objectSid -eq '$g'" -Server $Server -Properties member
+    if (-not $group) { continue }
+    foreach ($dn in $group.member) {
+        if ($dn.EndsWith($suffix, [StringComparison]::OrdinalIgnoreCase) -or $dn -match ',CN=ForeignSecurityPrincipals,') { continue }
+        $obj = Get-ADObject -Identity $dn -Server ((($dn -split ',') | Where-Object { $_ -like 'DC=*' }) -replace '^DC=', '' -join '.') -Properties objectSid
+        if ($expected -contains $obj.objectSid.Value) { continue }
+        [pscustomobject]@{ Groupe = $group.Name; GroupeDN = $group.DistinguishedName; Membre = $dn }
+    }
+}
+@($found) | Format-Table Groupe, Membre -AutoSize
+if (-not $MemberDN) { return }
+foreach ($f in @($found | Where-Object { $_.Membre -eq $MemberDN })) {
+    $backup = Join-Path $BackupDirectory "RMP-PRIV-012_$($f.Groupe)_$(Get-Date -Format 'yyyyMMdd-HHmmss').xml"
+    Get-ADGroup -Identity $f.GroupeDN -Server $Server -Properties member | Select-Object -ExpandProperty member | Export-Clixml -Path $backup -WhatIf:$false
+    if ($PSCmdlet.ShouldProcess($f.Groupe, "Retirer $MemberDN")) {
+        Set-ADGroup -Identity $f.GroupeDN -Remove @{ member = $MemberDN } -Server $Server
+        Write-Host "$MemberDN retiré de $($f.Groupe) (sauvegarde : $backup)"
+    }
+}
+```
+
+</details>
+
 ### RMP-PRIV-004
 
 **Comptes privilégiés actifs mais inutilisés depuis plus de 90 jours**
@@ -609,6 +771,78 @@ foreach ($sam in $SamAccountName) {
         $note = "Désactivé le $(Get-Date -Format 'yyyy-MM-dd') (RMP-PRIV-004, compte dormant). $($u.Description)"
         Set-ADUser -Identity $u -Server $Server -Description $note.Trim()
         Disable-ADAccount -Identity $u -Server $Server
+    }
+}
+```
+
+</details>
+
+### RMP-PRIV-013
+
+**Membres permanents dans Enterprise Admins ou Schema Admins**
+
+*Permanent members in Enterprise Admins or Schema Admins*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `forest_admin_groups` |
+| Sources requises | `ldap`, `ldap_forest` |
+| Références | MITRE ATT&CK T1078.002 |
+
+Enterprise Admins donne le contrôle de tous les domaines de la forêt, Schema Admins celui du schéma, qu'aucune opération ne permet de restaurer partiellement. Ces groupes du domaine racine doivent rester vides hors des opérations ponctuelles (ajout d'un domaine, extension de schéma) : tout compte qui y reste en permanence multiplie les occasions de vol de ses identifiants. L'Administrateur intégré du domaine racine, membre par défaut, n'est pas signalé.
+
+Condition :
+
+```
+obj.count > 0
+```
+
+**Correction** (effort 1) : Vider Enterprise Admins et Schema Admins et n'y placer un compte Tier 0 que le temps d'une opération qui l'exige, puis le retirer (ou utiliser l'appartenance temporaire de la fonctionnalité Privileged Access Management, avec une durée de vie). Les administrateurs de chaque domaine restent membres des Admins de leur domaine.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-013 - Vide Enterprise Admins et Schema Admins (hors Administrateur intégré).
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Les membres de chaque groupe
+    sont sauvegardés (Export-Clixml) avant toute modification. À lancer dans
+    le domaine racine de la forêt. -Keep conserve des membres nommés.
+.EXAMPLE
+    .\RMP-PRIV-013.ps1 -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string[]] $Keep = @(),
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$forest = Get-ADForest
+$root = Get-ADDomain -Identity $forest.RootDomain
+$server = (Get-ADDomainController -DomainName $root.DNSRoot -Discover).HostName[0]
+$rid500 = "$($root.DomainSID.Value)-500"
+foreach ($rid in 519, 518) {
+    $group = Get-ADGroup -Identity "$($root.DomainSID.Value)-$rid" -Server $server -Properties member
+    $backup = Join-Path $BackupDirectory "RMP-PRIV-013_$($group.Name)_$(Get-Date -Format 'yyyyMMdd-HHmmss').xml"
+    @($group.member) | Export-Clixml -Path $backup -WhatIf:$false
+    Write-Host "$($group.Name) : $(@($group.member).Count) membre(s), sauvegarde $backup"
+    foreach ($dn in @($group.member)) {
+        $dc = (($dn -split ',') | Where-Object { $_ -like 'DC=*' }) -replace '^DC=', '' -join '.'
+        $m = Get-ADObject -Identity $dn -Server $dc -Properties objectSid, sAMAccountName
+        if ($m.objectSid.Value -eq $rid500 -or $Keep -contains $m.sAMAccountName) { continue }
+        if ($PSCmdlet.ShouldProcess($group.Name, "Retirer $($m.sAMAccountName)")) {
+            Set-ADGroup -Identity $group -Remove @{ member = $dn } -Server $server
+        }
     }
 }
 ```
@@ -2645,7 +2879,7 @@ if ($PSCmdlet.ShouldProcess($a.DistinguishedName, 'Effacer msDS-AllowedToActOnBe
 | Sévérité | critique |
 | Niveau ANSSI | 1 |
 | Poids | 10 |
-| Statut | stable (révision 2) |
+| Statut | stable (révision 3) |
 | Collection | `control_paths` |
 | Sources requises | `ldap`, `ldap_sd` |
 | Références | ANSSI `vuln1_permissions_adminsdholder` (related) ; MITRE ATT&CK T1222.001, T1098 |
@@ -2655,7 +2889,7 @@ Un principal qui n'appartient pas au Tier 0 détient un droit abusable sur un co
 Condition :
 
 ```
-obj.direct && !obj.openToAll && !obj.dcsync
+obj.direct && !obj.openToAll && !obj.dcsync && !obj.sourceForeignAdmin
 ```
 
 **Correction** (effort 2) : Retirer le droit indiqué sur le premier objet du chemin (firstTargetDn : objet Tier 0, UO, GPO ou AdminSDHolder). Pour une GPO, vérifier aussi les droits sur son dossier SYSVOL. Pour un compte protégé (adminCount = 1), la correction se fait sur AdminSDHolder, sinon SDProp rétablit le droit sous 60 minutes. Si la délégation est voulue, le principal doit être traité comme Tier 0 (comptes dédiés, postes d'administration).
@@ -2726,7 +2960,7 @@ if ($changed -and $PSCmdlet.ShouldProcess($TargetDN, "Retirer les droits de $Tru
 | Sévérité | critique |
 | Niveau ANSSI | 1 |
 | Poids | 10 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `control_paths` |
 | Sources requises | `ldap`, `ldap_sd` |
 | Références | MITRE ATT&CK T1003.006 |
@@ -2736,7 +2970,7 @@ Un principal qui n'appartient pas au Tier 0 détient sur l'objet domaine les deu
 Condition :
 
 ```
-obj.direct && obj.dcsync && !obj.openToAll
+obj.direct && obj.dcsync && !obj.openToAll && !obj.sourceForeignAdmin
 ```
 
 **Correction** (effort 2) : Retirer les droits de réplication du principal sur la racine du domaine, sauf besoin documenté (Entra Connect en synchronisation de hachages, par exemple). Dans ce cas, protéger son compte comme un compte Tier 0 et surveiller les demandes de réplication (événement 4662 avec les GUID de réplication).
@@ -2798,7 +3032,7 @@ if ($removed -gt 0 -and $PSCmdlet.ShouldProcess($dn, "Retirer $removed droit(s) 
 | Sévérité | critique |
 | Niveau ANSSI | 1 |
 | Poids | 10 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `control_paths` |
 | Sources requises | `ldap`, `ldap_sd` |
 | Références | MITRE ATT&CK T1222.001, T1098 |
@@ -2808,7 +3042,7 @@ Un principal ouvert à tous (Domain Users, Authenticated Users, Everyone, Domain
 Condition :
 
 ```
-obj.openToAll
+obj.openToAll && !obj.sourceForeignAdmin
 ```
 
 **Correction** (effort 2) : Retirer immédiatement le premier droit du chemin (objet indiqué dans firstTargetDn) accordé au principal ouvert à tous, puis vérifier dans les journaux (événement 5136) que le droit n'a pas déjà été utilisé.
@@ -3108,7 +3342,7 @@ if ($changed -and $PSCmdlet.ShouldProcess($TargetDN, "Retirer la lecture LAPS de
 | Sévérité | élevée |
 | Niveau ANSSI | 2 |
 | Poids | 7 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `control_paths` |
 | Sources requises | `ldap`, `ldap_sd` |
 | Références | MITRE ATT&CK T1222.001, T1098 |
@@ -3118,7 +3352,7 @@ Un principal non privilégié atteint un objet Tier 0 en enchaînant plusieurs d
 Condition :
 
 ```
-!obj.direct && !obj.openToAll
+!obj.direct && !obj.openToAll && !obj.sourceForeignAdmin
 ```
 
 **Correction** (effort 3) : Couper le chemin au maillon le plus simple à corriger, en général le premier droit (objet indiqué dans firstTargetDn) : retirer l'ACE, ou sortir le principal du groupe. Relancer l'analyse : un autre chemin plus long peut apparaître.
@@ -3638,6 +3872,74 @@ foreach ($ace in $filtered) { [void]$acl.RemoveAccessRuleSpecific($ace) }
 if ($filtered.Count -gt 0 -and $PSCmdlet.ShouldProcess($TargetDN, "Retirer $($filtered.Count) ACE de $Trustee")) {
     Set-Acl -Path $path -AclObject $acl
 }
+```
+
+</details>
+
+### RMP-ACL-021
+
+**Administrateurs d'un autre domaine de la forêt contrôlant un objet Tier 0**
+
+*Administrators of another domain of the forest control a Tier 0 object*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `control_paths` |
+| Sources requises | `ldap`, `ldap_sd`, `ldap_forest` |
+| Références | MITRE ATT&CK T1222.001, T1078.002 |
+
+Un compte ou un groupe privilégié d'un autre domaine de la forêt (Admins du domaine de ce domaine, par exemple) détient sur un objet Tier 0 du domaine audité un droit de contrôle (GenericAll, WriteDacl, ajout de membre, DCSync…), directement ou par un chemin. Le domaine audité ne peut alors pas être plus sûr que l'autre domaine. Les droits que Windows accorde par défaut à Enterprise Admins ne sont pas signalés. La règle n'est évaluée que sur une collecte de forêt (collect --forest).
+
+Condition :
+
+```
+obj.sourceForeignAdmin
+```
+
+**Correction** (effort 2) : Retirer le droit accordé au principal de l'autre domaine sur l'objet (ou sur l'objet intermédiaire du chemin). Si l'administration croisée est voulue, la confier à un groupe Tier 0 du domaine audité dont les membres sont des comptes de ce domaine.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-ACL-021 - Retire les ACE explicites d'un principal d'un autre domaine sur un objet.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. L'ACL de l'objet est
+    sauvegardée en SDDL avant toute modification. Les ACE héritées ne sont
+    pas modifiées : traiter l'objet parent indiqué par le chemin.
+.EXAMPLE
+    .\RMP-ACL-021.ps1 -ObjectDN 'CN=Admins du domaine,CN=Users,DC=corp,DC=local' -Trustee 'EMEA\Admins du domaine' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $ObjectDN,
+    [Parameter(Mandatory = $true)] [string] $Trustee,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+    New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+}
+$path = "RMPAD:\$ObjectDN"
+$acl = Get-Acl -Path $path
+$acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-021_$(Get-Date -Format 'yyyyMMdd-HHmmss').sddl") -Encoding UTF8 -WhatIf:$false
+$sid = (New-Object System.Security.Principal.NTAccount($Trustee)).Translate([System.Security.Principal.SecurityIdentifier])
+$aces = @($acl.Access | Where-Object { -not $_.IsInherited -and $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) -eq $sid })
+$aces | Format-Table IdentityReference, ActiveDirectoryRights, ObjectType, AccessControlType -AutoSize
+if ($aces.Count -eq 0) { Write-Host 'Aucune ACE explicite pour ce principal.'; return }
+foreach ($ace in $aces) { [void]$acl.RemoveAccessRuleSpecific($ace) }
+if ($PSCmdlet.ShouldProcess($ObjectDN, "Retirer $($aces.Count) ACE de $Trustee")) { Set-Acl -Path $path -AclObject $acl }
 ```
 
 </details>

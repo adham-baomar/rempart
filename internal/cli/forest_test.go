@@ -4,6 +4,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -112,6 +113,25 @@ func TestCollectForestInspectAnalyze(t *testing.T) {
 	code, aout, aerr := analyzeCLI(t, path, "--domain", "emea.corp.test", "--format", "json")
 	if code != ExitOK || !strings.Contains(aout, `"emea.corp.test"`) {
 		t.Errorf("analyze --domain : %d %s", code, aerr)
+	}
+	// Collecte de forêt complète : les règles inter-domaines sont évaluées.
+	var rep struct {
+		Findings []struct {
+			RuleID string `json:"rule_id"`
+			Status string `json:"status"`
+		} `json:"findings"`
+	}
+	if err := json.Unmarshal([]byte(aout), &rep); err != nil {
+		t.Fatal(err)
+	}
+	status := map[string]string{}
+	for _, f := range rep.Findings {
+		status[f.RuleID] = f.Status
+	}
+	for _, id := range []string{"RMP-PRIV-011", "RMP-PRIV-012", "RMP-PRIV-013", "RMP-ACL-021"} {
+		if status[id] != "pass" {
+			t.Errorf("%s : statut %q, conforme attendu", id, status[id])
+		}
 	}
 	// analyze sans --domain : toute la forêt.
 	jsonOut, htmlOut, csvOut := filepath.Join(dir, "foret-rapport.json"), filepath.Join(dir, "foret.html"), filepath.Join(dir, "foret.csv")

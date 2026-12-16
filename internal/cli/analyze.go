@@ -86,6 +86,10 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 				return err
 			}
 			eopts := enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs}
+			if in.Forest != nil {
+				// Résolution des comptes des autres domaines (règles inter-domaines).
+				eopts.Forest = enrich.NewForestContext(in.Forest)
+			}
 			out := cmd.OutOrStdout()
 			files := analyzeOutputs{json: output, html: htmlOut, sarif: sarifOut, csv: csvOut, csvOpt: csvOpt}
 

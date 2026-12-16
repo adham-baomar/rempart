@@ -1,0 +1,89 @@
+# rules/ad/forest/RMP-PRIV-013.yaml
+id: RMP-PRIV-013
+schema_version: 1
+revision: 1
+status: stable
+title: Membres permanents dans Enterprise Admins ou Schema Admins
+description: >
+  Enterprise Admins donne le contrôle de tous les domaines de la forêt, Schema
+  Admins celui du schéma, qu'aucune opération ne permet de restaurer
+  partiellement. Ces groupes du domaine racine doivent rester vides hors des
+  opérations ponctuelles (ajout d'un domaine, extension de schéma) : tout
+  compte qui y reste en permanence multiplie les occasions de vol de ses
+  identifiants. L'Administrateur intégré du domaine racine, membre par défaut,
+  n'est pas signalé.
+i18n:
+  en:
+    title: Permanent members in Enterprise Admins or Schema Admins
+category: privileged_accounts
+severity: medium
+anssi_level: 3
+weight: 4
+saturation: 2
+tiering: any
+tags: [forest, enterprise-admins, schema-admins, tier0]
+references:
+  mitre:
+    - T1078.002
+target:
+  collection: forest_admin_groups
+  requires: [ldap, ldap_forest]
+condition:
+  engine: expr
+  where: |
+    obj.count > 0
+evidence:
+  fields:
+    - name
+    - count
+    - members
+  message: >-
+    {{ .name }} contient {{ .count }} compte(s) en permanence : {{ join .members ", " }}.
+remediation:
+  summary: >
+    Vider Enterprise Admins et Schema Admins et n'y placer un compte Tier 0 que
+    le temps d'une opération qui l'exige, puis le retirer (ou utiliser
+    l'appartenance temporaire de la fonctionnalité Privileged Access Management,
+    avec une durée de vie). Les administrateurs de chaque domaine restent
+    membres des Admins de leur domaine.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-013 - Vide Enterprise Admins et Schema Admins (hors Administrateur intégré).
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Les membres de chaque groupe
+        sont sauvegardés (Export-Clixml) avant toute modification. À lancer dans
+        le domaine racine de la forêt. -Keep conserve des membres nommés.
+    .EXAMPLE
+        .\RMP-PRIV-013.ps1 -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string[]] $Keep = @(),
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $forest = Get-ADForest
+    $root = Get-ADDomain -Identity $forest.RootDomain
+    $server = (Get-ADDomainController -DomainName $root.DNSRoot -Discover).HostName[0]
+    $rid500 = "$($root.DomainSID.Value)-500"
+    foreach ($rid in 519, 518) {
+        $group = Get-ADGroup -Identity "$($root.DomainSID.Value)-$rid" -Server $server -Properties member
+        $backup = Join-Path $BackupDirectory "RMP-PRIV-013_$($group.Name)_$(Get-Date -Format 'yyyyMMdd-HHmmss').xml"
+        @($group.member) | Export-Clixml -Path $backup -WhatIf:$false
+        Write-Host "$($group.Name) : $(@($group.member).Count) membre(s), sauvegarde $backup"
+        foreach ($dn in @($group.member)) {
+            $dc = (($dn -split ',') | Where-Object { $_ -like 'DC=*' }) -replace '^DC=', '' -join '.'
+            $m = Get-ADObject -Identity $dn -Server $dc -Properties objectSid, sAMAccountName
+            if ($m.objectSid.Value -eq $rid500 -or $Keep -contains $m.sAMAccountName) { continue }
+            if ($PSCmdlet.ShouldProcess($group.Name, "Retirer $($m.sAMAccountName)")) {
+                Set-ADGroup -Identity $group -Remove @{ member = $dn } -Server $server
+            }
+        }
+    }

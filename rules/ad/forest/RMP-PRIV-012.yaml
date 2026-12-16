@@ -1,0 +1,102 @@
+# rules/ad/forest/RMP-PRIV-012.yaml
+id: RMP-PRIV-012
+schema_version: 1
+revision: 1
+status: stable
+title: Compte d'un autre domaine de la forêt membre d'un groupe Tier 0
+description: >
+  Un compte ou un groupe d'un autre domaine de la même forêt est membre direct
+  d'un groupe Tier 0 du domaine audité, en dehors des appartenances par défaut
+  (Enterprise Admins et Schema Admins du domaine racine dans les groupes
+  Administrateurs). Un administrateur, ou un attaquant, qui contrôle l'autre
+  domaine contrôle aussi celui-ci : le cloisonnement entre domaines n'est plus
+  qu'apparent. La règle n'est évaluée que sur une collecte de forêt complète
+  (collect --forest).
+i18n:
+  en:
+    title: Account from another domain of the forest is a member of a Tier 0 group
+category: privileged_accounts
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 2
+tiering: any
+tags: [forest, cross-domain, tier0]
+references:
+  mitre:
+    - T1078.002
+    - T1484
+target:
+  collection: forest_tier0_members
+  requires: [ldap, ldap_forest]
+condition:
+  engine: expr
+  # Enterprise Admins, Schema Admins et Enterprise Key Admins de la racine :
+  # appartenance attendue, voir RMP-PRIV-013.
+  where: |
+    !obj.forestAdmin
+evidence:
+  fields:
+    - group
+    - member
+    - memberKind
+    - memberDomain
+  message: >-
+    {{ .member }} ({{ .memberKind }}, domaine {{ .memberDomain }}) est membre du groupe Tier 0 {{ .group }}.
+remediation:
+  summary: >
+    Retirer le compte ou le groupe de l'autre domaine du groupe Tier 0. Chaque
+    domaine doit avoir ses propres administrateurs Tier 0 ; l'administration de
+    toute la forêt relève d'Enterprise Admins, dont l'appartenance doit rester
+    vide hors des opérations ponctuelles.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-012 - Liste et retire les membres venus d'autres domaines de la forêt des groupes Tier 0.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Les membres de chaque groupe
+        traité sont sauvegardés (Export-Clixml) avant toute modification. Sans
+        -MemberDN, le script liste les membres d'autres domaines.
+    .EXAMPLE
+        .\RMP-PRIV-012.ps1 -MemberDN 'CN=adm-x,OU=Admins,DC=emea,DC=corp,DC=local' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string] $MemberDN,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $domain = Get-ADDomain -Server $Server
+    $sid = $domain.DomainSID.Value
+    $suffix = ',' + $domain.DistinguishedName
+    $rootSid = (Get-ADDomain -Identity (Get-ADForest -Server $Server).RootDomain).DomainSID.Value
+    $expected = @("$rootSid-518", "$rootSid-519", "$rootSid-527")
+    $tier0 = @("$sid-512", "$sid-518", "$sid-519", "$sid-520", "$sid-526", "$sid-527",
+        'S-1-5-32-544', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-5-32-550', 'S-1-5-32-551')
+    $found = foreach ($g in $tier0) {
+        $group = Get-ADGroup -Filter "objectSid -eq '$g'" -Server $Server -Properties member
+        if (-not $group) { continue }
+        foreach ($dn in $group.member) {
+            if ($dn.EndsWith($suffix, [StringComparison]::OrdinalIgnoreCase) -or $dn -match ',CN=ForeignSecurityPrincipals,') { continue }
+            $obj = Get-ADObject -Identity $dn -Server ((($dn -split ',') | Where-Object { $_ -like 'DC=*' }) -replace '^DC=', '' -join '.') -Properties objectSid
+            if ($expected -contains $obj.objectSid.Value) { continue }
+            [pscustomobject]@{ Groupe = $group.Name; GroupeDN = $group.DistinguishedName; Membre = $dn }
+        }
+    }
+    @($found) | Format-Table Groupe, Membre -AutoSize
+    if (-not $MemberDN) { return }
+    foreach ($f in @($found | Where-Object { $_.Membre -eq $MemberDN })) {
+        $backup = Join-Path $BackupDirectory "RMP-PRIV-012_$($f.Groupe)_$(Get-Date -Format 'yyyyMMdd-HHmmss').xml"
+        Get-ADGroup -Identity $f.GroupeDN -Server $Server -Properties member | Select-Object -ExpandProperty member | Export-Clixml -Path $backup -WhatIf:$false
+        if ($PSCmdlet.ShouldProcess($f.Groupe, "Retirer $MemberDN")) {
+            Set-ADGroup -Identity $f.GroupeDN -Remove @{ member = $MemberDN } -Server $Server
+            Write-Host "$MemberDN retiré de $($f.Groupe) (sauvegarde : $backup)"
+        }
+    }

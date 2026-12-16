@@ -294,6 +294,19 @@ func deleg(trustee string, opts ...func(*enrich.Delegation)) enrich.Delegation {
 
 func delegs(ds ...enrich.Delegation) enrich.Result { return enrich.Result{Delegations: ds} }
 
+// foreign construit un membre d'un groupe Tier 0 venu d'un autre domaine de la forêt.
+func foreign(name string, opts ...func(*enrich.ForeignMember)) enrich.ForeignMember {
+	m := enrich.ForeignMember{
+		Name: "Domain Admins / " + name, Group: "Domain Admins", GroupSID: "S-1-5-21-1-2-3-512", GroupDN: "CN=Domain Admins,CN=Users,DC=corp,DC=local",
+		Member: name, MemberSID: "S-1-5-21-4-5-6-1105", MemberDN: "CN=" + name + ",CN=Users,DC=emea,DC=corp,DC=local",
+		MemberKind: "user", Origin: enrich.OriginForest, MemberDomain: "emea.corp.local", Enabled: true,
+	}
+	for _, o := range opts {
+		o(&m)
+	}
+	return m
+}
+
 func msas(ms ...enrich.ManagedServiceAccount) enrich.Result {
 	return enrich.Result{ManagedServiceAccounts: ms}
 }
@@ -930,11 +943,33 @@ func batchCases() []batchCase {
 			acct("ok_adm", priv),
 		)}, []string{"hit_adm"}, "2 identifiant(s) de clé"},
 
+		{"RMP-PRIV-011", enrich.Result{ExternalTier0Members: []enrich.ForeignMember{
+			foreign("hit_partner", func(m *enrich.ForeignMember) {
+				m.Origin, m.MemberDomain, m.MemberKind = enrich.OriginExternal, "S-1-5-21-7-8-9", "unknown"
+				m.Member, m.Name = "S-1-5-21-7-8-9-1105", "Domain Admins / S-1-5-21-7-8-9-1105"
+			}),
+		}}, []string{"Domain Admins / S-1-5-21-7-8-9-1105"}, "(domaine S-1-5-21-7-8-9) est membre du groupe Tier 0 Domain Admins"},
+		{"RMP-PRIV-012", enrich.Result{ForestTier0Members: []enrich.ForeignMember{
+			foreign(`EMEA\hit_adm`, func(m *enrich.ForeignMember) { m.HomePrivileged = true }),
+			foreign(`CORP\ok_ea`, func(m *enrich.ForeignMember) {
+				m.Group, m.Name, m.ForestAdmin, m.MemberKind = "Administrators", `Administrators / CORP\ok_ea`, true, "group"
+			}),
+		}}, []string{`Domain Admins / EMEA\hit_adm`}, `EMEA\hit_adm (user, domaine emea.corp.local) est membre du groupe Tier 0 Domain Admins`},
+		{"RMP-PRIV-013", enrich.Result{ForestAdminGroups: []enrich.ForestAdminGroup{
+			{Name: "hit_ea", SID: "S-1-5-21-1-2-3-519", RID: 519, Members: []string{"adm-a", "adm-b (désactivé)"}, Count: 2},
+			{Name: "ok_sa", SID: "S-1-5-21-1-2-3-518", RID: 518, Members: []string{}},
+		}}, []string{"hit_ea"}, "hit_ea contient 2 compte(s) en permanence : adm-a, adm-b (désactivé)"},
+		{"RMP-ACL-021", paths(
+			path("hit_emea", func(p *enrich.ControlPath) { p.SourceDomain, p.SourceForeignAdmin = "emea.corp.local", true }),
+			path("ok_emea_user", func(p *enrich.ControlPath) { p.SourceDomain = "emea.corp.local" }),
+		), []string{"hit_emea"}, "hit_emea (domaine emea.corp.local) atteint Domain Admins"},
+
 		{"RMP-ACL-003", paths(
 			path("hit_helpdesk", func(p *enrich.ControlPath) {}),
 			path("ok_dcsync", func(p *enrich.ControlPath) { p.DCSync = true }),
 			path("ok_indirect", func(p *enrich.ControlPath) { p.Direct, p.Length = false, 2 }),
 			path("ok_open", func(p *enrich.ControlPath) { p.OpenToAll = true }),
+			path("ok_foreign", func(p *enrich.ControlPath) { p.SourceDomain, p.SourceForeignAdmin = "emea.corp.local", true }),
 		), []string{"hit_helpdesk"}, "hit_helpdesk (group) atteint Domain Admins"},
 		{"RMP-ACL-004", paths(
 			path("hit_sync", func(p *enrich.ControlPath) { p.DCSync = true; p.Target = "corp.local" }),
@@ -979,7 +1014,7 @@ func TestBatchRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema}}}
+	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema, model.SourceLDAPForest}}}
 	for _, tc := range batchCases() {
 		t.Run(tc.id, func(t *testing.T) {
 			c, err := Compile(byID(t, rs, tc.id))
@@ -1040,6 +1075,9 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.Delegations = slices.DeleteFunc(slices.Clone(er.Delegations), func(d enrich.Delegation) bool { return in(d.Name) })
 	er.LAPSReaders = slices.DeleteFunc(slices.Clone(er.LAPSReaders), func(l enrich.LAPSComputer) bool { return in(l.SAMAccountName) })
 	er.ManagedServiceAccounts = slices.DeleteFunc(slices.Clone(er.ManagedServiceAccounts), func(m enrich.ManagedServiceAccount) bool { return in(m.SAMAccountName) })
+	er.ExternalTier0Members = slices.DeleteFunc(slices.Clone(er.ExternalTier0Members), func(m enrich.ForeignMember) bool { return in(m.Name) })
+	er.ForestTier0Members = slices.DeleteFunc(slices.Clone(er.ForestTier0Members), func(m enrich.ForeignMember) bool { return in(m.Name) })
+	er.ForestAdminGroups = slices.DeleteFunc(slices.Clone(er.ForestAdminGroups), func(g enrich.ForestAdminGroup) bool { return in(g.Name) })
 	return er
 }
 
@@ -1058,8 +1096,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 86 {
-		t.Errorf("%d règles intégrées, 86 attendues", len(rs))
+	if len(rs) != 90 {
+		t.Errorf("%d règles intégrées, 90 attendues", len(rs))
 	}
 }
 

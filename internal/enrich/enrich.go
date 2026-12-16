@@ -65,6 +65,12 @@ type Result struct {
 	// Delegations : délégations explicites sur le domaine, les UO et les
 	// conteneurs (delegations.go).
 	Delegations []Delegation
+	// ExternalTier0Members, ForestTier0Members, ForestAdminGroups : membres
+	// des groupes Tier 0 venus d'autres forêts ou domaines, et groupes
+	// d'administration de la forêt (forest.go).
+	ExternalTier0Members []ForeignMember
+	ForestTier0Members   []ForeignMember
+	ForestAdminGroups    []ForestAdminGroup
 	// Unavailable : collections qui ne peuvent pas être évaluées sur ce
 	// snapshot, avec la raison (les règles qui les lisent sont non évaluées).
 	Unavailable map[string]string
@@ -85,7 +91,7 @@ func Build(snap *model.Snapshot, now time.Time) *Result {
 // BuildWith enrichit un snapshot avec des options (UO de tiering imposées).
 func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	r := &Result{
-		Directory:   NewDirectory(snap),
+		Directory:   newDirectory(snap, newForestView(snap, opt.Forest)),
 		Schema:      snap.Schema.Index(),
 		Unavailable: map[string]string{},
 	}
@@ -153,6 +159,14 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	if snap.Containers == nil {
 		r.Unavailable["delegations"] = "UO et conteneurs non collectés (snapshot sans la source ldap_containers)"
 	}
+	r.ExternalTier0Members, r.ForestTier0Members = enrichForeignMembers(snap, r.Directory)
+	if why := forestMembersUnavailable(r.Directory.forest); why != "" {
+		r.Unavailable["forest_tier0_members"] = why
+	}
+	r.ForestAdminGroups = enrichForestAdminGroups(snap, r.Directory)
+	tier0Groups := r.Directory.privilegedGroupCount(snap)
+	r.Examined["external_tier0_members"] = tier0Groups
+	r.Examined["forest_tier0_members"] = tier0Groups
 	if !r.Tiering.Tier1Available() {
 		r.Unavailable["tier1_paths"] = r.Tiering.Tier1Reason
 		r.Unavailable["member_servers"] = r.Tiering.Tier1Reason

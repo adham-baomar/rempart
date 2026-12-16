@@ -1,0 +1,87 @@
+# rules/ad/forest/RMP-ACL-021.yaml
+id: RMP-ACL-021
+schema_version: 1
+revision: 1
+status: stable
+title: Administrateurs d'un autre domaine de la forêt contrôlant un objet Tier 0
+description: >
+  Un compte ou un groupe privilégié d'un autre domaine de la forêt (Admins du
+  domaine de ce domaine, par exemple) détient sur un objet Tier 0 du domaine
+  audité un droit de contrôle (GenericAll, WriteDacl, ajout de membre, DCSync…),
+  directement ou par un chemin. Le domaine audité ne peut alors pas être plus
+  sûr que l'autre domaine. Les droits que Windows accorde par défaut à
+  Enterprise Admins ne sont pas signalés. La règle n'est évaluée que sur une
+  collecte de forêt (collect --forest).
+i18n:
+  en:
+    title: Administrators of another domain of the forest control a Tier 0 object
+category: acl_delegation
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 2
+tiering: any
+tags: [forest, cross-domain, acl, tier0]
+references:
+  mitre:
+    - T1222.001
+    - T1078.002
+target:
+  collection: control_paths
+  requires: [ldap, ldap_sd, ldap_forest]
+condition:
+  engine: expr
+  where: |
+    obj.sourceForeignAdmin
+evidence:
+  fields:
+    - name
+    - sourceDomain
+    - target
+    - steps
+    - firstTargetDn
+  message: >-
+    {{ .name }} (domaine {{ .sourceDomain }}) atteint {{ .target }} : {{ join .steps " ; " }}.
+remediation:
+  summary: >
+    Retirer le droit accordé au principal de l'autre domaine sur l'objet (ou sur
+    l'objet intermédiaire du chemin). Si l'administration croisée est voulue,
+    la confier à un groupe Tier 0 du domaine audité dont les membres sont des
+    comptes de ce domaine.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-021 - Retire les ACE explicites d'un principal d'un autre domaine sur un objet.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. L'ACL de l'objet est
+        sauvegardée en SDDL avant toute modification. Les ACE héritées ne sont
+        pas modifiées : traiter l'objet parent indiqué par le chemin.
+    .EXAMPLE
+        .\RMP-ACL-021.ps1 -ObjectDN 'CN=Admins du domaine,CN=Users,DC=corp,DC=local' -Trustee 'EMEA\Admins du domaine' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $ObjectDN,
+        [Parameter(Mandatory = $true)] [string] $Trustee,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+        New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+    }
+    $path = "RMPAD:\$ObjectDN"
+    $acl = Get-Acl -Path $path
+    $acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-021_$(Get-Date -Format 'yyyyMMdd-HHmmss').sddl") -Encoding UTF8 -WhatIf:$false
+    $sid = (New-Object System.Security.Principal.NTAccount($Trustee)).Translate([System.Security.Principal.SecurityIdentifier])
+    $aces = @($acl.Access | Where-Object { -not $_.IsInherited -and $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) -eq $sid })
+    $aces | Format-Table IdentityReference, ActiveDirectoryRights, ObjectType, AccessControlType -AutoSize
+    if ($aces.Count -eq 0) { Write-Host 'Aucune ACE explicite pour ce principal.'; return }
+    foreach ($ace in $aces) { [void]$acl.RemoveAccessRuleSpecific($ace) }
+    if ($PSCmdlet.ShouldProcess($ObjectDN, "Retirer $($aces.Count) ACE de $Trustee")) { Set-Acl -Path $path -AclObject $acl }

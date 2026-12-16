@@ -37,6 +37,23 @@ selon [SemVer](https://semver.org/lang/fr/).
 - `rempart diff` compare deux rapports de forêt : score et niveau de la forêt, domaines
   apparus ou disparus, puis comparaison de chaque domaine. `--fail-on-regression` signale
   aussi un domaine qui n'est plus analysé.
+- **Règles inter-domaines** (90 règles, dossier `rules/ad/forest`) :
+  - **RMP-PRIV-011** (critique) : principal d'une autre forêt (ForeignSecurityPrincipal)
+    membre direct d'un groupe Tier 0. Évaluable sur une collecte simple.
+  - **RMP-PRIV-012** (élevée) : compte ou groupe d'un autre domaine de la forêt membre direct
+    d'un groupe Tier 0, hors appartenances par défaut (Enterprise Admins, Schema Admins et
+    Enterprise Key Admins de la racine). Non évaluée tant que tous les domaines de la forêt
+    ne sont pas dans la collecte (`collect --forest`), sauf forêt d'un seul domaine.
+  - **RMP-PRIV-013** (moyenne) : membres permanents d'Enterprise Admins ou de Schema Admins
+    (domaine racine, Administrateur intégré exclu).
+  - **RMP-ACL-021** (élevée) : administrateurs d'un autre domaine de la forêt qui contrôlent
+    un objet Tier 0 (droit direct ou chemin). Ces chemins ne relèvent plus de RMP-ACL-003 à
+    006 (révisions incrémentées).
+- Sur une collecte de forêt, les comptes et groupes des autres domaines sont résolus (nom
+  `DOMAINE\compte`, domaine, privilégié chez lui) ; Enterprise Admins, Schema Admins et
+  Enterprise Key Admins de la racine sont Tier 0 dans chaque domaine. `rempart inspect`
+  affiche les membres Tier 0 venus d'ailleurs et les membres permanents d'Enterprise Admins
+  et de Schema Admins.
 
 ## [1.6.0] - 2026-12-16
 

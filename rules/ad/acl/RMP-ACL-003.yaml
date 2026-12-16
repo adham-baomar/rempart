@@ -1,7 +1,7 @@
 # rules/ad/acl/RMP-ACL-003.yaml
 id: RMP-ACL-003
 schema_version: 1
-revision: 2
+revision: 3
 status: stable
 title: Principaux non privilégiés contrôlant directement un objet Tier 0
 description: >
@@ -35,9 +35,10 @@ target:
   requires: [ldap, ldap_sd]
 condition:
   engine: expr
+  # Administrateurs d'un autre domaine de la forêt : RMP-ACL-021.
   # Les principaux ouverts à tous relèvent de RMP-ACL-006, le DCSync de RMP-ACL-004.
   where: |
-    obj.direct && !obj.openToAll && !obj.dcsync
+    obj.direct && !obj.openToAll && !obj.dcsync && !obj.sourceForeignAdmin
 evidence:
   fields:
     - name

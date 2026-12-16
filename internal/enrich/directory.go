@@ -15,9 +15,11 @@
 // Les cycles d'imbrication (autorisés par AD) sont gérés : chaque groupe n'est
 // visité qu'une fois.
 //
-// Limite assumée : seul le domaine audité est collecté. Les RID 518, 519 et 527
-// (Schema Admins, Enterprise Admins, Enterprise Key Admins) sont rattachés à son
-// SID, ce qui est exact pour le domaine racine de la forêt.
+// Les RID 518, 519 et 527 (Schema Admins, Enterprise Admins, Enterprise Key
+// Admins) sont rattachés au SID du domaine racine quand il est connu (voir
+// forest.go), et à défaut au SID du domaine audité (exact pour la racine). Les
+// principaux des autres domaines de la forêt sont nommés et rattachés à leur
+// domaine si la collecte de forêt est fournie.
 package enrich
 
 import (
@@ -47,6 +49,12 @@ type Principal struct {
 	Enabled       bool   `json:"enabled" expr:"enabled"`
 	Privileged    bool   `json:"privileged" expr:"privileged"`
 	LowPrivileged bool   `json:"lowPrivileged" expr:"lowPrivileged"`
+	// Domain : nom DNS d'un autre domaine de la forêt dont relève le
+	// principal (vide pour le domaine audité et les principaux bien connus).
+	Domain string `json:"domain,omitempty" expr:"domain"`
+	// HomePrivileged : principal d'un autre domaine, privilégié dans son
+	// domaine (connu seulement avec la collecte de forêt).
+	HomePrivileged bool `json:"homePrivileged,omitempty" expr:"homePrivileged"`
 
 	sid winsec.SID
 }
@@ -117,11 +125,18 @@ type Directory struct {
 	members    map[string][]string // groupe → membres directs (SID)
 	memberOf   map[string][]string // principal → groupes directs (SID)
 	groupsMemo map[string][]string
+	// forest : contexte de forêt (nil pour l'annuaire d'un domaine seul,
+	// construit par NewForestContext).
+	forest *forestView
 }
 
-// NewDirectory construit l'annuaire à partir du snapshot.
-func NewDirectory(snap *model.Snapshot) *Directory {
+// NewDirectory construit l'annuaire à partir du snapshot seul.
+func NewDirectory(snap *model.Snapshot) *Directory { return newDirectory(snap, nil) }
+
+// newDirectory construit l'annuaire avec une vue de la forêt (nil : aucune).
+func newDirectory(snap *model.Snapshot, forest *forestView) *Directory {
 	d := &Directory{
+		forest:     forest,
 		domain:     snap.Domain.SID,
 		bySID:      map[string]*Principal{},
 		byDN:       map[string]string{},
@@ -197,6 +212,12 @@ func (d *Directory) resolveDN(dn string) (string, bool) {
 		return s, true
 	}
 	if !strings.Contains(strings.ToLower(dn), ",cn=foreignsecurityprincipals,") {
+		// Membre d'un autre domaine de la forêt, connu par la collecte de forêt.
+		if d.forest != nil && d.forest.ctx != nil {
+			if sid, ok := d.forest.ctx.byDN[strings.ToLower(dn)]; ok {
+				return d.Lookup(winsec.MustParseSIDString(sid)).SID, true
+			}
+		}
 		return "", false
 	}
 	rdn, _, _ := strings.Cut(dn, ",")
@@ -236,8 +257,17 @@ func (d *Directory) Lookup(sid winsec.SID) *Principal {
 	if d.isDomainRID(sid, broadRIDs...) {
 		p.LowPrivileged = true
 	}
-	if d.isDomainRID(sid, privilegedRIDs...) {
+	if d.isDomainRID(sid, privilegedRIDs...) || d.forest.isForestAdmin(sid) {
 		p.Privileged = true
+	}
+	if dom := d.forest.domainOf(sid); dom != "" {
+		p.Domain = dom
+		if fp, ok := d.forest.ctx.principal(key); ok {
+			p.Name, p.Kind, p.DN, p.Enabled, p.HomePrivileged = fp.name, fp.kind, fp.dn, fp.enabled, fp.homePrivileged
+			if p.DN != "" {
+				d.byDN[strings.ToLower(p.DN)] = key
+			}
+		}
 	}
 	d.bySID[key] = p
 	return p
@@ -310,6 +340,12 @@ func (d *Directory) classify() {
 		}
 		for _, r := range broadRIDs {
 			broad = append(broad, d.domain.WithRID(r).String())
+		}
+	}
+	// Groupes de la forêt (domaine racine) : Tier 0 de chaque domaine.
+	if d.forest != nil && !d.forest.root.IsZero() {
+		for _, r := range forestAdminRIDs {
+			priv = append(priv, d.forest.root.WithRID(r).String())
 		}
 	}
 	// Privilégié : un groupe tier 0, un de ses membres (même indirect), un compte tier 0.

@@ -63,6 +63,9 @@ type Match struct {
 func collections(r *enrich.Result) map[string]any {
 	return map[string]any{
 		"domains":                  r.Domains,
+		"external_tier0_members":   r.ExternalTier0Members,
+		"forest_tier0_members":     r.ForestTier0Members,
+		"forest_admin_groups":      r.ForestAdminGroups,
 		"accounts":                 r.Accounts,
 		"users":                    r.Users,
 		"computers":                r.Computers,

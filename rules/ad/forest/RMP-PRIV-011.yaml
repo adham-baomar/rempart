@@ -1,0 +1,93 @@
+# rules/ad/forest/RMP-PRIV-011.yaml
+id: RMP-PRIV-011
+schema_version: 1
+revision: 1
+status: stable
+title: Principal d'une autre forêt membre d'un groupe Tier 0
+description: >
+  Un principal de sécurité étranger (objet de CN=ForeignSecurityPrincipals,
+  venu d'une forêt ou d'un domaine approuvé hors de la forêt) est membre direct
+  d'un groupe Tier 0 du domaine (Admins du domaine, Administrateurs, Opérateurs
+  de compte…). Quiconque compromet le domaine partenaire, ou ce seul compte,
+  obtient le contrôle total du domaine audité : la frontière de sécurité de la
+  forêt est contournée.
+i18n:
+  en:
+    title: Principal from another forest is a member of a Tier 0 group
+category: privileged_accounts
+severity: critical
+anssi_level: 1
+weight: 9
+saturation: 1
+tiering: any
+tags: [forest, trust, foreign-security-principal, tier0]
+references:
+  mitre:
+    - T1199
+    - T1078.002
+target:
+  collection: external_tier0_members
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.origin == "external"
+evidence:
+  fields:
+    - group
+    - member
+    - memberSid
+    - memberDomain
+  message: >-
+    {{ .member }} (domaine {{ .memberDomain }}) est membre du groupe Tier 0 {{ .group }}.
+remediation:
+  summary: >
+    Retirer le principal étranger du groupe Tier 0. Si un besoin d'administration
+    croisée existe, créer dans le domaine audité un compte d'administration
+    dédié, protégé comme un compte Tier 0, plutôt que d'accorder les droits à un
+    compte d'une autre forêt. Activer le filtrage des SID sur l'approbation.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-011 - Liste et retire les principaux étrangers des groupes Tier 0.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Les membres de chaque groupe
+        traité sont sauvegardés (Export-Clixml) avant toute modification. Sans
+        -Sid, le script liste les principaux étrangers membres d'un groupe Tier 0.
+    .EXAMPLE
+        .\RMP-PRIV-011.ps1 -Sid S-1-5-21-1111-2222-3333-1105 -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string] $Sid,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $domainSid = (Get-ADDomain -Server $Server).DomainSID.Value
+    $tier0 = @("$domainSid-512", "$domainSid-518", "$domainSid-519", "$domainSid-520", "$domainSid-526", "$domainSid-527",
+        'S-1-5-32-544', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-5-32-550', 'S-1-5-32-551')
+    $found = foreach ($g in $tier0) {
+        $group = Get-ADGroup -Filter "objectSid -eq '$g'" -Server $Server -Properties member
+        if (-not $group) { continue }
+        foreach ($dn in $group.member) {
+            if ($dn -notmatch ',CN=ForeignSecurityPrincipals,') { continue }
+            [pscustomobject]@{ Groupe = $group.Name; GroupeDN = $group.DistinguishedName; Membre = ($dn -split ',')[0] -replace '^CN=', ''; DN = $dn }
+        }
+    }
+    @($found) | Format-Table Groupe, Membre -AutoSize
+    if (-not $Sid) { return }
+    foreach ($f in @($found | Where-Object { $_.Membre -eq $Sid })) {
+        $backup = Join-Path $BackupDirectory "RMP-PRIV-011_$($f.Groupe)_$(Get-Date -Format 'yyyyMMdd-HHmmss').xml"
+        Get-ADGroupMember -Identity $f.GroupeDN -Server $Server | Export-Clixml -Path $backup -WhatIf:$false
+        if ($PSCmdlet.ShouldProcess($f.Groupe, "Retirer $Sid")) {
+            Set-ADGroup -Identity $f.GroupeDN -Remove @{ member = $f.DN } -Server $Server
+            Write-Host "$Sid retiré de $($f.Groupe) (sauvegarde : $backup)"
+        }
+    }

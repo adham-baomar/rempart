@@ -46,14 +46,16 @@ func newInspectCommand(a *app) *cobra.Command {
 				snaps = []*model.Snapshot{snap}
 			}
 			out := cmd.OutOrStdout()
+			eopts := enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs}
 			if in.Forest != nil {
 				printForestInspect(out, in.Forest)
+				eopts.Forest = enrich.NewForestContext(in.Forest)
 			}
 			for i, snap := range snaps {
 				if i > 0 || in.Forest != nil {
 					fmt.Fprintf(out, "\n══════ %s ══════\n\n", snap.Domain.DNSName)
 				}
-				r := enrich.BuildWith(snap, snap.Meta.StartedAt, enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs})
+				r := enrich.BuildWith(snap, snap.Meta.StartedAt, eopts)
 				printInspect(out, snap, r)
 			}
 			return nil
@@ -125,6 +127,7 @@ func printInspect(w io.Writer, snap *model.Snapshot, r *enrich.Result) {
 	}
 	fmt.Fprintf(w, "Comptes privilégiés actifs (%d) : %s\n", len(priv), strings.Join(priv, ", "))
 	fmt.Fprintf(w, "Principaux ouverts à tous (%d) : %s\n\n", len(open), strings.Join(open, ", "))
+	printForeignMembers(w, r)
 
 	printTiering(w, r.Tiering)
 	if r.Tiering.Tier1Available() {
@@ -543,4 +546,38 @@ func epaLabel(epa string) string {
 		return "non vérifiée"
 	}
 	return epa
+}
+
+// printForeignMembers affiche les membres des groupes Tier 0 venus d'une autre
+// forêt ou d'un autre domaine de la forêt, et les membres permanents
+// d'Enterprise Admins et Schema Admins (domaine racine).
+func printForeignMembers(w io.Writer, r *enrich.Result) {
+	shown := false
+	for _, m := range r.ExternalTier0Members {
+		fmt.Fprintf(w, "Membre Tier 0 d'une autre forêt : %s dans %s (domaine %s)\n", m.Member, m.Group, m.MemberDomain)
+		shown = true
+	}
+	for _, m := range r.ForestTier0Members {
+		note := ""
+		if m.ForestAdmin {
+			note = ", appartenance par défaut"
+		}
+		fmt.Fprintf(w, "Membre Tier 0 d'un autre domaine : %s dans %s (domaine %s%s)\n", m.Member, m.Group, m.MemberDomain, note)
+		shown = true
+	}
+	if why := r.Unavailable["forest_tier0_members"]; why != "" {
+		fmt.Fprintf(w, "Membres venus des autres domaines non résolus : %s\n", why)
+		shown = true
+	}
+	for _, g := range r.ForestAdminGroups {
+		list := "aucun membre permanent"
+		if g.Count > 0 {
+			list = strings.Join(g.Members, ", ")
+		}
+		fmt.Fprintf(w, "%s (%d) : %s\n", g.Name, g.Count, list)
+		shown = true
+	}
+	if shown {
+		fmt.Fprintln(w)
+	}
 }
