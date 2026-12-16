@@ -3,7 +3,13 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [1.7.0] - 2026-12-16
+
+90 règles. Forêts multi-domaines : `collect --forest` collecte tous les domaines dans un
+seul fichier, `analyze` produit un rapport de forêt (score du domaine le plus faible) et
+quatre règles inter-domaines s'ajoutent. Une nouvelle collecte est utile pour enregistrer
+la forêt (source `ldap_forest`) ; le format du snapshot reste en version 1 (champ
+facultatif `forest`). Sur une forêt d'un seul domaine, les résultats ne changent pas.
 
 ### Ajouté
 
@@ -309,6 +315,7 @@ Kerberos, NTLM), ACL SYSVOL et registre des autorités sous Windows, 38 règles,
 maturité, rapports JSON, HTML et SARIF, comparaison de rapports, scripts de remédiation
 PowerShell.
 
+[1.7.0]: https://github.com/adham75/rempart/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/adham75/rempart/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/adham75/rempart/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/adham75/rempart/compare/v1.3.0...v1.4.0
