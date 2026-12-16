@@ -5,7 +5,7 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
-83 règles. Nouvelle collecte requise pour lire `msDS-GroupMSAMembership` (source
+86 règles. Nouvelle collecte requise pour lire `msDS-GroupMSAMembership` (source
 `ldap_msa`, toutes plateformes). Le format du snapshot reste en version 1 (champ facultatif
 `group_msa_membership`).
 
@@ -38,6 +38,21 @@ selon [SemVer](https://semver.org/lang/fr/).
 - **RMP-ACL-016** (élevée) : mot de passe LAPS lisible par un principal ouvert à tous.
 - **RMP-ACL-017** (moyenne) : mot de passe LAPS d'un poste du Tier 2 lisible par un principal
   hors tiering (helpdesk non classé).
+- **Chemins de contrôle vers le Tier 2** : collection `tier2_paths`, calculée comme pour le
+  Tier 1 (UO T2 détectée ou `--tier2-ou`). Un chemin qui atteint déjà le Tier 0 ou le Tier 1
+  n'est pas compté deux fois. Bloc « Chemins vers le Tier 2 » dans `rempart inspect`.
+- **Délégations sur les UO et le domaine** : collection `delegations`, une entrée par ACE
+  explicite (non héritée) qui accorde un droit de contrôle à un principal non privilégié sur
+  la racine du domaine, une UO ou un conteneur (réinitialisation de mot de passe, membres de
+  groupe, création et suppression d'objets, écriture d'attributs, contrôle total). Les
+  groupes intégrés et les délégations par défaut de Windows sont écartés. Bloc
+  « Délégations » dans `rempart inspect`.
+- **RMP-ACL-018** (moyenne) : principal hors tiering qui contrôle un poste, un compte ou un
+  groupe du Tier 2.
+- **RMP-ACL-019** (élevée) : délégation de réinitialisation de mot de passe posée à la racine
+  du domaine ou sur `CN=Users`.
+- **RMP-ACL-020** (faible) : délégation accordée directement à un compte utilisateur plutôt
+  qu'à un groupe.
 
 ## [1.5.0] - 2026-12-16
 

@@ -60,6 +60,11 @@ type Result struct {
 	// LAPSReaders : ordinateurs gérés par LAPS avec les lecteurs de leur mot
 	// de passe (voir laps.go).
 	LAPSReaders []LAPSComputer
+	// Tier2Paths : chemins des principaux sans tier vers le Tier 2 (tier2.go).
+	Tier2Paths []ControlPath
+	// Delegations : délégations explicites sur le domaine, les UO et les
+	// conteneurs (delegations.go).
+	Delegations []Delegation
 	// Unavailable : collections qui ne peuvent pas être évaluées sur ce
 	// snapshot, avec la raison (les règles qui les lisent sont non évaluées).
 	Unavailable map[string]string
@@ -138,6 +143,16 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	}
 	r.Tier1Paths = r.Directory.Tier1Paths(r.ControlEdges, r.Tiering, snap, tier0Hosts)
 	r.Examined["tier1_paths"] = examined
+	r.Tier2Paths = r.Directory.Tier2Paths(r.ControlEdges, r.Tiering, snap, tier0Hosts)
+	r.Examined["tier2_paths"] = examined
+	if why := r.Tiering.Tier2Reason(); why != "" {
+		r.Unavailable["tier2_paths"] = why
+	}
+	r.Delegations = enrichDelegations(snap, r.Directory, r.Schema, r.Tiering, r.Users, r.Computers, r.Groups)
+	r.Examined["delegations"] = delegationTargets(snap)
+	if snap.Containers == nil {
+		r.Unavailable["delegations"] = "UO et conteneurs non collectés (snapshot sans la source ldap_containers)"
+	}
 	if !r.Tiering.Tier1Available() {
 		r.Unavailable["tier1_paths"] = r.Tiering.Tier1Reason
 		r.Unavailable["member_servers"] = r.Tiering.Tier1Reason

@@ -1,0 +1,106 @@
+# rules/ad/delegation/RMP-ACL-020.yaml
+id: RMP-ACL-020
+schema_version: 1
+revision: 1
+status: stable
+title: Délégation accordée directement à un compte utilisateur
+description: >
+  Une délégation d'administration (droit d'écriture, de réinitialisation,
+  de création ou de contrôle) sur la racine du domaine, une UO ou un
+  conteneur est accordée directement à un compte utilisateur plutôt qu'à un
+  groupe. Ces droits nominatifs se perdent de vue : ils survivent au départ
+  de la personne ou à son changement de poste, n'apparaissent dans aucune
+  revue des groupes et restent attachés au compte bureautique. Les
+  délégations doivent être accordées à des groupes de rôle, rangés dans le
+  tier qu'ils administrent.
+i18n:
+  en:
+    title: Delegation granted directly to a user account
+category: acl_delegation
+severity: low
+anssi_level: 4
+weight: 2
+saturation: 3
+tiering: any
+tags: [acl, delegation, hygiene]
+references:
+  mitre:
+    - T1098
+target:
+  collection: delegations
+  requires: [ldap, ldap_sd]
+condition:
+  engine: expr
+  where: |
+    obj.trusteeKind == "user"
+evidence:
+  fields:
+    - trustee
+    - container
+    - containerDn
+    - rights
+    - appliesTo
+  message: >-
+    {{ .trustee }} (compte utilisateur) détient sur {{ .container }} ({{ .containerDn }}) : {{ join .rights ", " }}.
+remediation:
+  summary: >
+    Créer (ou réutiliser) un groupe de rôle, lui accorder la même
+    délégation, y placer le compte d'administration dédié de la personne,
+    puis retirer les ACE du compte utilisateur.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-020 - Remplace une délégation accordée à un compte utilisateur par une délégation à un groupe.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. L'ACL de -TargetDN (racine
+        du domaine, UO ou conteneur) est sauvegardée en SDDL, puis les ACE
+        explicites d'autorisation accordées à -Trustee sont affichées.
+        Avec -ReplaceWithGroup, les mêmes droits sont d'abord accordés au groupe
+        indiqué ; les ACE du compte sont ensuite retirées.
+        Une ACE héritée se corrige sur le parent.
+    .EXAMPLE
+        .\RMP-ACL-020.ps1 -TargetDN 'OU=COMPUTERS,OU=T2,OU=ADMIN,DC=corp,DC=local' -Trustee 'CORP\jdupont' -ReplaceWithGroup 'CORP\GG-ADM-T2' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $TargetDN,
+        [Parameter(Mandatory = $true)] [string] $Trustee,
+        [string] $ReplaceWithGroup,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    function ConvertTo-Sid([string] $Name) {
+        if ($Name -match '^S-1-') { return New-Object System.Security.Principal.SecurityIdentifier($Name) }
+        (New-Object System.Security.Principal.NTAccount($Name)).Translate([System.Security.Principal.SecurityIdentifier])
+    }
+    if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+        New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+    }
+    $path = "RMPAD:\$TargetDN"
+    $acl = Get-Acl -Path $path
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-020_$stamp.sddl") -Encoding UTF8 -WhatIf:$false
+    $sid = ConvertTo-Sid $Trustee
+    $mine = @($acl.Access | Where-Object {
+        -not $_.IsInherited -and $_.AccessControlType -eq 'Allow' -and
+        $(try { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) -eq $sid } catch { $false }) })
+    $mine | Format-Table ActiveDirectoryRights, ObjectType, InheritanceType, InheritedObjectType -AutoSize
+    if ($mine.Count -eq 0) { Write-Warning "Aucune ACE explicite de $Trustee sur $TargetDN."; return }
+    if ($ReplaceWithGroup) {
+        $gsid = ConvertTo-Sid $ReplaceWithGroup
+        foreach ($ace in $mine) {
+            $rule = New-Object System.DirectoryServices.ActiveDirectoryAccessRule($gsid, $ace.ActiveDirectoryRights,
+                $ace.AccessControlType, $ace.ObjectType, $ace.InheritanceType, $ace.InheritedObjectType)
+            $acl.AddAccessRule($rule)
+        }
+        Write-Host "Les mêmes droits sont accordés à $ReplaceWithGroup ; placer $Trustee (ou son compte d'administration dédié) dans ce groupe."
+    }
+    foreach ($ace in $mine) { [void]$acl.RemoveAccessRuleSpecific($ace) }
+    if ($PSCmdlet.ShouldProcess($TargetDN, "Retirer les ACE de $Trustee")) { Set-Acl -Path $path -AclObject $acl }

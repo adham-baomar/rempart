@@ -97,6 +97,7 @@ func printInspect(w io.Writer, snap *model.Snapshot, r *enrich.Result) {
 
 	printManagedServiceAccounts(w, r)
 	printLAPSReaders(w, r)
+	printTier2AndDelegations(w, r)
 	printGPOContent(w, snap, r)
 	printDCHardening(w, r)
 	printHostHardening(w, r)
@@ -390,6 +391,39 @@ func printLAPSReaders(w io.Writer, r *enrich.Result) {
 			mark = "!"
 		}
 		fmt.Fprintf(w, "  %s %-20s %-17s tier %-6s LAPS %-8s %s\n", mark, l.SAMAccountName, l.RoleLabel, tier, l.LAPS, state)
+	}
+}
+
+// printTier2AndDelegations affiche les chemins vers le Tier 2 et les
+// délégations explicites sur le domaine, les UO et les conteneurs.
+func printTier2AndDelegations(w io.Writer, r *enrich.Result) {
+	if why := r.Unavailable["tier2_paths"]; why != "" {
+		fmt.Fprintf(w, "\nChemins vers le Tier 2 : non calculés (%s)\n", why)
+	} else {
+		fmt.Fprintf(w, "\nChemins vers le Tier 2 depuis des principaux hors tiering (%d) :\n", len(r.Tier2Paths))
+		for _, p := range r.Tier2Paths {
+			fmt.Fprintf(w, "  %s : %s\n", p.Name, strings.Join(p.Steps, " ; "))
+		}
+	}
+	if why := r.Unavailable["delegations"]; why != "" {
+		fmt.Fprintf(w, "\nDélégations : non inventoriées (%s)\n", why)
+		return
+	}
+	fmt.Fprintf(w, "\nDélégations explicites sur le domaine, les UO et les conteneurs (%d) :\n", len(r.Delegations))
+	for _, d := range r.Delegations {
+		tier := d.TrusteeTier
+		switch {
+		case d.OpenToAll:
+			tier = "ouvert à tous"
+		case tier == "":
+			tier = "hors tiering"
+		}
+		mark := " "
+		if (d.ResetPassword && (d.ContainerKind == enrich.KindDomain || strings.HasPrefix(strings.ToLower(d.ContainerDN), "cn=users,"))) ||
+			d.TrusteeKind == enrich.AccountUser {
+			mark = "!"
+		}
+		fmt.Fprintf(w, "  %s %s → %s (%s, %s) : %s\n", mark, d.Container, d.Trustee, d.TrusteeKind, tier, strings.Join(d.Rights, ", "))
 	}
 }
 

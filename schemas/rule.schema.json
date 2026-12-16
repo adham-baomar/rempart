@@ -215,7 +215,9 @@
             "host_hardening",
             "web_enrollment",
             "managed_service_accounts",
-            "laps_readers"
+            "laps_readers",
+            "tier2_paths",
+            "delegations"
           ]
         },
         "requires": {

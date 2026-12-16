@@ -83,6 +83,8 @@ func collections(r *enrich.Result) map[string]any {
 		"web_enrollment":           r.WebEnrollment,
 		"managed_service_accounts": r.ManagedServiceAccounts,
 		"laps_readers":             r.LAPSReaders,
+		"tier2_paths":              r.Tier2Paths,
+		"delegations":              r.Delegations,
 	}
 }
 

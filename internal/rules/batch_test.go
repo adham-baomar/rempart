@@ -265,6 +265,35 @@ func lapsObj(name string, opts ...func(*enrich.LAPSComputer)) enrich.LAPSCompute
 
 func lapsRes(ls ...enrich.LAPSComputer) enrich.Result { return enrich.Result{LAPSReaders: ls} }
 
+// t2path construit un chemin direct (ReadLAPSPassword) vers un poste du Tier 2.
+func t2path(name string, opt func(*enrich.ControlPath)) enrich.ControlPath {
+	p := enrich.ControlPath{
+		Name: name, SourceKind: "group", Enabled: true, Target: "PC-T201$", TargetKind: "computer",
+		FirstTarget: "PC-T201$", FirstTargetDN: "CN=PC-T201,OU=T2,DC=corp,DC=local", Length: 1, Direct: true,
+		Steps: []string{name + " : ReadLAPSPassword sur PC-T201$"}, Rights: []string{"ReadLAPSPassword"},
+		LastRights: []string{"ReadLAPSPassword"}, TargetTier: 2,
+	}
+	opt(&p)
+	return p
+}
+
+func t2paths(ps ...enrich.ControlPath) enrich.Result { return enrich.Result{Tier2Paths: ps} }
+
+// deleg construit une délégation de réinitialisation à un groupe, à la racine du domaine.
+func deleg(trustee string, opts ...func(*enrich.Delegation)) enrich.Delegation {
+	d := enrich.Delegation{
+		Name: "corp.local / " + trustee, Container: "corp.local", ContainerDN: "DC=corp,DC=local", ContainerKind: "domain",
+		Broad: true, Trustee: trustee, TrusteeKind: "group", TrusteeEnabled: true,
+		Rights: []string{"réinitialisation du mot de passe (sur user)"}, AppliesTo: []string{"user"}, ResetPassword: true,
+	}
+	for _, o := range opts {
+		o(&d)
+	}
+	return d
+}
+
+func delegs(ds ...enrich.Delegation) enrich.Result { return enrich.Result{Delegations: ds} }
+
 func msas(ms ...enrich.ManagedServiceAccount) enrich.Result {
 	return enrich.Result{ManagedServiceAccounts: ms}
 }
@@ -581,6 +610,27 @@ func batchCases() []batchCase {
 			lapsObj("OK-PC$", func(l *enrich.LAPSComputer) { l.Tier = "tier2" }),
 			lapsObj("OK-SRV$", func(l *enrich.LAPSComputer) { l.UntieredReaders = []string{"Helpdesk"} }),
 		), []string{"HIT-PC$"}, "HIT-PC$ (poste de travail, Tier 2, LAPS windows) : mot de passe lisible hors tiering par Helpdesk (lecteurs : GG-ADM-T2, Helpdesk)."},
+
+		{"RMP-ACL-018", t2paths(
+			t2path("hit_helpdesk", func(p *enrich.ControlPath) {}),
+			t2path("hit_chain", func(p *enrich.ControlPath) { p.Direct, p.Length = false, 2 }),
+		), []string{"hit_chain", "hit_helpdesk"}, "hit_chain (group) atteint PC-T201$ (Tier 2) : hit_chain : ReadLAPSPassword sur PC-T201$."},
+		{"RMP-ACL-019", delegs(
+			deleg("hit_root", func(d *enrich.Delegation) {}),
+			deleg("hit_users", func(d *enrich.Delegation) {
+				d.Name, d.ContainerKind, d.Container, d.ContainerDN = "Users / hit_users", "container", "Users", "CN=Users,DC=corp,DC=local"
+			}),
+			deleg("ok_ou", func(d *enrich.Delegation) {
+				d.ContainerKind, d.Container, d.ContainerDN = "ou", "STAFF", "OU=STAFF,DC=corp,DC=local"
+			}),
+			deleg("ok_noreset", func(d *enrich.Delegation) {
+				d.ResetPassword, d.Rights = false, []string{"écriture de member (sur group)"}
+			}),
+		), []string{"Users / hit_users", "corp.local / hit_root"}, "hit_users (group) peut réinitialiser les mots de passe depuis Users (CN=Users,DC=corp,DC=local) : réinitialisation du mot de passe (sur user)."},
+		{"RMP-ACL-020", delegs(
+			deleg("hit_user", func(d *enrich.Delegation) { d.TrusteeKind = "user" }),
+			deleg("ok_group"),
+		), []string{"corp.local / hit_user"}, "hit_user (compte utilisateur) détient sur corp.local (DC=corp,DC=local) : réinitialisation du mot de passe (sur user)."},
 
 		{"RMP-ACL-009", t1paths(
 			t1path("hit_helpdesk", func(p *enrich.ControlPath) {}),
@@ -986,6 +1036,8 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.GPPPasswords = slices.DeleteFunc(slices.Clone(er.GPPPasswords), func(g enrich.GPPPassword) bool { return in(g.Name) })
 	er.WebEnrollment = slices.DeleteFunc(slices.Clone(er.WebEnrollment), func(w enrich.WebEnrollment) bool { return in(w.URL) })
 	er.PasswordPolicies = slices.DeleteFunc(slices.Clone(er.PasswordPolicies), func(p enrich.PasswordPolicy) bool { return in(p.Name) })
+	er.Tier2Paths = slices.DeleteFunc(slices.Clone(er.Tier2Paths), func(p enrich.ControlPath) bool { return in(p.Name) })
+	er.Delegations = slices.DeleteFunc(slices.Clone(er.Delegations), func(d enrich.Delegation) bool { return in(d.Name) })
 	er.LAPSReaders = slices.DeleteFunc(slices.Clone(er.LAPSReaders), func(l enrich.LAPSComputer) bool { return in(l.SAMAccountName) })
 	er.ManagedServiceAccounts = slices.DeleteFunc(slices.Clone(er.ManagedServiceAccounts), func(m enrich.ManagedServiceAccount) bool { return in(m.SAMAccountName) })
 	return er
@@ -1006,8 +1058,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 83 {
-		t.Errorf("%d règles intégrées, 83 attendues", len(rs))
+	if len(rs) != 86 {
+		t.Errorf("%d règles intégrées, 86 attendues", len(rs))
 	}
 }
 

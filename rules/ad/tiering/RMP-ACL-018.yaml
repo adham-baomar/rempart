@@ -1,0 +1,116 @@
+# rules/ad/tiering/RMP-ACL-018.yaml
+id: RMP-ACL-018
+schema_version: 1
+revision: 1
+status: stable
+title: Principaux hors tiering contrôlant des objets du Tier 2
+description: >
+  Un principal qui n'appartient à aucun tier (ni privilégié, ni rangé sous une
+  UO de tiering) contrôle un objet du Tier 2 : poste de travail, compte ou
+  groupe rangé sous l'UO Tier 2, sous-UO, ou GPO liée à ces UO. Le contrôle
+  peut être direct (contrôle total, réinitialisation de mot de passe,
+  lecture du mot de passe LAPS, délégation sur l'UO, modification d'une GPO)
+  ou passer par d'autres objets ; l'appartenance directe à un groupe du
+  Tier 2 compte aussi. C'est le cas typique d'un groupe d'assistance
+  (helpdesk) ou du compte bureautique d'un technicien : exposé à la
+  messagerie et à la navigation, il donne accès à tous les postes. Les
+  chemins qui atteignent déjà le Tier 0 ou le Tier 1 relèvent de RMP-ACL-003
+  à 006 et 009/010.
+i18n:
+  en:
+    title: Principals outside the tiering model controlling Tier 2 objects
+category: acl_delegation
+severity: medium
+anssi_level: 3
+weight: 4
+saturation: 5
+tiering: any
+tags: [acl, tier2, tiering, helpdesk, control-path]
+references:
+  mitre:
+    - T1222.001
+    - T1098
+    - T1078.002
+target:
+  collection: tier2_paths
+  requires: [ldap, ldap_sd]
+condition:
+  engine: expr
+  where: |
+    true
+evidence:
+  fields:
+    - name
+    - sourceKind
+    - openToAll
+    - target
+    - steps
+    - firstTargetDn
+  message: >-
+    {{ .name }} ({{ .sourceKind }}{{ if .openToAll }}, ouvert à tous{{ end }}) atteint {{ .target }} (Tier 2) : {{ join .steps " ; " }}.
+remediation:
+  summary: >
+    Ranger le groupe ou le compte d'administration des postes sous l'UO
+    Tier 2 (comptes dédiés, distincts des comptes bureautiques), ou retirer
+    le droit indiqué sur le premier objet du chemin (firstTargetDn). Pour un
+    membre d'un groupe du Tier 2, le remplacer par son compte
+    d'administration du Tier 2.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-018 - Retire les ACE explicites d'un principal sur un objet Tier 2,
+        ou retire un membre d'un groupe Tier 2.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier.
+        Jeu « ACE » (-TargetDN, -Trustee) : l'ACL de l'objet est sauvegardée en
+        SDDL, puis seules les ACE explicites d'autorisation accordées à -Trustee
+        sont retirées ; une ACE héritée se corrige sur l'UO parente indiquée.
+        Jeu « Membre » (-GroupDN, -Member) : la liste des membres directs est
+        sauvegardée, puis -Member est retiré du groupe.
+    .EXAMPLE
+        .\RMP-ACL-018.ps1 -TargetDN 'OU=COMPUTERS,OU=T2,OU=ADMIN,DC=corp,DC=local' -Trustee 'CORP\Helpdesk' -Apply
+    .EXAMPLE
+        .\RMP-ACL-018.ps1 -GroupDN 'CN=GG-ADM-T2,OU=GROUPS,OU=T2,OU=ADMIN,DC=corp,DC=local' -Member 'jdupont' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High', DefaultParameterSetName = 'Ace')]
+    param(
+        [Parameter(Mandatory = $true, ParameterSetName = 'Ace')] [string] $TargetDN,
+        [Parameter(Mandatory = $true, ParameterSetName = 'Ace')] [string] $Trustee,
+        [Parameter(Mandatory = $true, ParameterSetName = 'Member')] [string] $GroupDN,
+        [Parameter(Mandatory = $true, ParameterSetName = 'Member')] [string] $Member,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    if ($PSCmdlet.ParameterSetName -eq 'Member') {
+        $members = Get-ADGroupMember -Identity $GroupDN -Server $Server
+        $members | Select-Object Name, SamAccountName, ObjectClass, DistinguishedName |
+            Export-Csv -Path (Join-Path $BackupDirectory "RMP-ACL-018_members_$stamp.csv") -NoTypeInformation -Encoding UTF8 -WhatIf:$false
+        if ($PSCmdlet.ShouldProcess($GroupDN, "Retirer $Member")) {
+            Remove-ADGroupMember -Identity $GroupDN -Members $Member -Server $Server -Confirm:$false
+        }
+        return
+    }
+    if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+        New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+    }
+    $path = "RMPAD:\$TargetDN"
+    $acl = Get-Acl -Path $path
+    $acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-018_$stamp.sddl") -Encoding UTF8 -WhatIf:$false
+    $sid = (New-Object System.Security.Principal.NTAccount($Trustee)).Translate([System.Security.Principal.SecurityIdentifier])
+    $mine = @($acl.Access | Where-Object {
+        try { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) -eq $sid } catch { $false } })
+    $mine | Format-Table AccessControlType, ActiveDirectoryRights, ObjectType, InheritanceType, IsInherited -AutoSize
+    $changed = $false
+    foreach ($ace in $mine) {
+        if ($ace.IsInherited) { Write-Warning "ACE héritée ($($ace.ActiveDirectoryRights)) : à corriger sur l'UO parente."; continue }
+        if ($ace.AccessControlType -eq 'Allow') { [void]$acl.RemoveAccessRuleSpecific($ace); $changed = $true }
+    }
+    if ($changed -and $PSCmdlet.ShouldProcess($TargetDN, "Retirer les droits de $Trustee")) { Set-Acl -Path $path -AclObject $acl }

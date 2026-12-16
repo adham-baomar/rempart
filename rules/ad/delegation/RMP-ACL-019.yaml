@@ -1,0 +1,111 @@
+# rules/ad/delegation/RMP-ACL-019.yaml
+id: RMP-ACL-019
+schema_version: 1
+revision: 1
+status: stable
+title: Réinitialisation des mots de passe déléguée sur tout le domaine
+description: >
+  Un principal non privilégié peut réinitialiser le mot de passe des
+  comptes utilisateur de tout le domaine : la délégation (droit
+  « Réinitialiser le mot de passe », tous les droits étendus ou contrôle
+  total, héritable vers les utilisateurs) est posée à la racine du domaine
+  ou sur le conteneur par défaut CN=Users. Seuls les comptes protégés par
+  AdminSDHolder y échappent : les administrateurs du Tier 1 et du Tier 2,
+  les comptes de service et les comptes sensibles non membres d'un groupe
+  privilégié sont réinitialisables. Une assistance doit recevoir ce droit
+  sur les seules UO des utilisateurs bureautiques.
+i18n:
+  en:
+    title: Password reset delegated over the whole domain
+category: acl_delegation
+severity: high
+anssi_level: 2
+weight: 7
+saturation: 3
+tiering: any
+tags: [acl, delegation, helpdesk, password-reset]
+references:
+  mitre:
+    - T1098
+    - T1222.001
+target:
+  collection: delegations
+  requires: [ldap, ldap_sd]
+condition:
+  engine: expr
+  where: |
+    obj.resetPassword && (obj.containerKind == "domain" || hasPrefix(lower(obj.containerDn), "cn=users,"))
+evidence:
+  fields:
+    - trustee
+    - trusteeKind
+    - openToAll
+    - container
+    - containerDn
+    - rights
+    - appliesTo
+  message: >-
+    {{ .trustee }} ({{ .trusteeKind }}{{ if .openToAll }}, ouvert à tous{{ end }}) peut réinitialiser les mots de passe depuis {{ .container }} ({{ .containerDn }}) : {{ join .rights ", " }}.
+remediation:
+  summary: >
+    Retirer la délégation de la racine du domaine (ou de CN=Users) et la
+    reposer sur les UO des utilisateurs bureautiques seulement (assistant
+    Délégation de contrôle, classe « Objets Utilisateur »). Déplacer les
+    comptes encore rangés dans CN=Users vers ces UO ou vers celle de leur
+    tier.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-019 - Retire une délégation de réinitialisation de mot de passe posée sur tout le domaine.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. L'ACL de -TargetDN (racine
+        du domaine, UO ou conteneur) est sauvegardée en SDDL, puis les ACE
+        explicites d'autorisation accordées à -Trustee sont affichées.
+        Elles sont retirées ; avec -ResetPasswordOnly, seules les ACE de
+        réinitialisation de mot de passe et de droits étendus le sont. Reposer
+        ensuite la délégation sur l'UO des comptes concernés.
+        Une ACE héritée se corrige sur le parent.
+    .EXAMPLE
+        .\RMP-ACL-019.ps1 -TargetDN 'DC=corp,DC=local' -Trustee 'CORP\Helpdesk' -ResetPasswordOnly -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $TargetDN,
+        [Parameter(Mandatory = $true)] [string] $Trustee,
+        [switch] $ResetPasswordOnly,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    function ConvertTo-Sid([string] $Name) {
+        if ($Name -match '^S-1-') { return New-Object System.Security.Principal.SecurityIdentifier($Name) }
+        (New-Object System.Security.Principal.NTAccount($Name)).Translate([System.Security.Principal.SecurityIdentifier])
+    }
+    if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+        New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+    }
+    $path = "RMPAD:\$TargetDN"
+    $acl = Get-Acl -Path $path
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-019_$stamp.sddl") -Encoding UTF8 -WhatIf:$false
+    $sid = ConvertTo-Sid $Trustee
+    $mine = @($acl.Access | Where-Object {
+        -not $_.IsInherited -and $_.AccessControlType -eq 'Allow' -and
+        $(try { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) -eq $sid } catch { $false }) })
+    $mine | Format-Table ActiveDirectoryRights, ObjectType, InheritanceType, InheritedObjectType -AutoSize
+    if ($mine.Count -eq 0) { Write-Warning "Aucune ACE explicite de $Trustee sur $TargetDN."; return }
+    $filtered = @($mine)
+    if ($ResetPasswordOnly) {
+        $reset = [guid]'00299570-246d-11d0-a768-00aa006e0529'
+        $filtered = @($mine | Where-Object { $_.ObjectType -eq $reset -or $_.ObjectType -eq [guid]::Empty })
+    }
+    foreach ($ace in $filtered) { [void]$acl.RemoveAccessRuleSpecific($ace) }
+    if ($filtered.Count -gt 0 -and $PSCmdlet.ShouldProcess($TargetDN, "Retirer $($filtered.Count) ACE de $Trustee")) {
+        Set-Acl -Path $path -AclObject $acl
+    }
