@@ -38,6 +38,10 @@ type Result struct {
 	// si les descripteurs de sécurité n'ont pas été collectés).
 	ControlEdges []ControlEdge
 	ControlPaths []ControlPath
+	// HopEdges : arêtes de délégation Kerberos et AD CS (hops.go) ;
+	// AttackPaths : chemins multi-sauts qui en utilisent au moins une.
+	HopEdges    []ControlEdge
+	AttackPaths []ControlPath
 	// Tiering : UO de tiering retenues ; Tier1Paths : chemins vers le Tier 1 ;
 	// MemberServers : serveurs membres avec leur tier (voir tier1.go).
 	Tiering       *Tiering
@@ -164,6 +168,9 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	if r.ControlPaths == nil {
 		r.ControlPaths = []ControlPath{}
 	}
+	r.HopEdges = r.Directory.HopEdges(snap, r.Templates, r.Authorities, r.DCHardening)
+	r.AttackPaths = r.Directory.AttackPaths(r.ControlEdges, r.HopEdges)
+	r.Examined["attack_paths"] = examined
 	tier0Hosts := map[string]bool{}
 	for _, c := range r.Computers {
 		if c.Tier == Tier0 {

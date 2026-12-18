@@ -205,6 +205,7 @@
             "cert_authorities",
             "acl_edges",
             "control_paths",
+            "attack_paths",
             "tier1_paths",
             "member_servers",
             "gpp_passwords",

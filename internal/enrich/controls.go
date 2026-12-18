@@ -65,6 +65,13 @@ type ControlEdge struct {
 	Target  *Principal `json:"target"`
 	Rights  []string   `json:"rights,omitempty"`
 	Kind    string     `json:"kind,omitempty"`
+	// Tech : technique de l'arête quand elle ne vient pas d'une ACL (v2.0-beta,
+	// voir hops.go : TechRBCD, TechConstrained, TechUnconstrained, TechADCS).
+	Tech string `json:"tech,omitempty"`
+	// Conditional : l'arête dépend d'une condition non vérifiée par la
+	// collecte ; Note la dit en clair.
+	Conditional bool   `json:"conditional,omitempty"`
+	Note        string `json:"note,omitempty"`
 }
 
 // controlChecks décrit, pour une nature d'objet, les droits à évaluer.

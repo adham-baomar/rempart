@@ -214,6 +214,54 @@
         }
       }
     },
+    "attack_paths": {
+      "description": "Chemins d'attaque vers le Tier 0 et mesure des pas (v2.0-beta) ; absent sans chemin.",
+      "type": "object",
+      "required": ["total", "certain", "conditional", "min_hops", "by_hops", "by_technique", "open_to_all", "truncated", "paths"],
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "certain": { "type": "integer", "minimum": 0 },
+        "conditional": { "type": "integer", "minimum": 0 },
+        "min_hops": { "type": "integer", "minimum": 0 },
+        "by_hops": { "type": "object", "additionalProperties": { "type": "integer" } },
+        "by_technique": { "type": "object", "additionalProperties": { "type": "integer" } },
+        "open_to_all": { "type": "integer", "minimum": 0 },
+        "truncated": { "type": "integer", "minimum": 0 },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["source", "source_kind", "open_to_all", "target", "hops", "conditional", "techniques", "conditions", "chain"],
+            "properties": {
+              "source": { "type": "string" },
+              "source_kind": { "type": "string" },
+              "source_dn": { "type": "string" },
+              "open_to_all": { "type": "boolean" },
+              "target": { "type": "string" },
+              "hops": { "type": "integer", "minimum": 1 },
+              "conditional": { "type": "boolean" },
+              "techniques": { "type": "array", "items": { "type": "string" } },
+              "conditions": { "type": "array", "items": { "type": "string" } },
+              "chain": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["from", "to", "kind"],
+                  "properties": {
+                    "from": { "type": "string" },
+                    "to": { "type": "string" },
+                    "kind": { "enum": ["rights", "member", "inherit", "gpo", "gplink"] },
+                    "via": { "type": "string" },
+                    "technique": { "type": "string" },
+                    "conditional": { "type": "boolean" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "tiering": {
       "description": "UO de tiering retenues (v1.2) ; absent des rapports antérieurs.",
       "type": "object",

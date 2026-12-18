@@ -44,6 +44,8 @@
 
   {{ template "findings" .V }}
 
+  {{ template "attackpaths" .V }}
+
   {{ template "tiering" .V }}
 
   {{ template "collection" .V }}
@@ -240,6 +242,34 @@
       {{ end }}
     </div>
   </details>
+  {{ end }}
+{{- end }}
+
+{{- define "attackpaths" }}
+  {{ with .R.AttackPaths }}{{ $ap := . }}
+  <h2>Chemins d'attaque vers le Tier 0</h2>
+  <div class="panel">
+    <p><strong>{{ .Total }}</strong> principal(aux) non privilégié(s) atteignent le Tier 0 : <strong>{{ .Certain }}</strong> par un chemin certain{{ if .Conditional }}, <strong>{{ .Conditional }}</strong> par un chemin conditionnel (non compté dans le score){{ end }}{{ if .OpenToAll }}, dont <strong>{{ .OpenToAll }}</strong> ouvert(s) à tous les utilisateurs{{ end }}. Chemin le plus court : <strong>{{ .MinHops }}</strong> pas.</p>
+    <p class="muted">Pas jusqu'au Tier 0 : {{ range $i, $k := .HopKeys }}{{ if $i }} · {{ end }}{{ $k }} pas : {{ index $ap.ByHops $k }}{{ end }}. Techniques : {{ range $i, $k := .TechniqueKeys }}{{ if $i }} · {{ end }}{{ $k }} : {{ index $ap.ByTechnique $k }}{{ end }}.</p>
+    <table class="paths">
+      <thead><tr><th>Source</th><th>Pas</th><th>Chemin de bout en bout</th></tr></thead>
+      <tbody>
+      {{ range .Paths }}
+        <tr{{ if .Conditional }} class="cond"{{ end }}>
+          <td>{{ .Source }} <span class="muted">({{ .SourceKind }}){{ if .OpenToAll }} · ouvert à tous{{ end }}</span></td>
+          <td>{{ .Hops }}</td>
+          <td>
+            <ol class="chain">
+            {{ range .Chain }}<li><span class="node">{{ .From }}</span> <span class="arrow">{{ if eq .Kind "member" }}est membre de{{ else if eq .Kind "inherit" }}transmet ses ACL à{{ else if eq .Kind "gpo" }}GPO appliquée à{{ else if eq .Kind "gplink" }}GPO liée, appliquée à{{ else }}{{ .Via }} →{{ end }}</span> <span class="node">{{ .To }}</span>{{ if .Conditional }} <span class="badge st-not_evaluated">conditionnel</span>{{ end }}</li>{{ end }}
+            </ol>
+            {{ if .Conditional }}<div class="muted">{{ join .Conditions " ; " }}</div>{{ end }}
+          </td>
+        </tr>
+      {{ end }}
+      </tbody>
+    </table>
+    {{ if .Truncated }}<p class="muted">{{ .Truncated }} chemin(s) plus long(s) non détaillé(s) ici : voir le rapport JSON pour les {{ .Total }} sources, ou corriger d'abord les plus courts.</p>{{ end }}
+  </div>
   {{ end }}
 {{- end }}
 

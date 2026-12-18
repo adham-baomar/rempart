@@ -204,6 +204,7 @@ func analyzeOne(snap *model.Snapshot, engine *rules.Engine, eopts enrich.Options
 	}
 	rep := report.BuildWith(snap, findings, CurrentBuildInfo().Version, time.Now(), acc, source)
 	rep.Tiering = report.TieringOf(er.Tiering)
+	rep.AttackPaths = report.AttackPathsOf(er)
 	// La matrice ne dépend que des constats ; une erreur ne peut venir que des
 	// fichiers d'exigences embarqués, couverts par les tests.
 	if m, err := compliance.EvaluateWith(findings, acc); err == nil {
