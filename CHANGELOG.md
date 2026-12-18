@@ -16,7 +16,7 @@ reste en version 1 (champs facultatifs `authn`, `assigned_authn_policy_silo`,
 `role_separation_enabled`, `audit_filter`, `crl_period*`, `crl_publication_urls`,
 `cacert_publication_urls`, `extended`, `pki_endpoints`,
 `strong_certificate_binding_enforcement`, `certificate_mapping_methods`, `build_number`,
-`ubr`, `rpc_probes`).
+`ubr`, `rpc_probes`, `rpc_filters`, `rpc_filters_read`).
 
 ### Ajouté
 
@@ -31,6 +31,11 @@ reste en version 1 (champs facultatifs `authn`, `assigned_authn_policy_silo`,
   chaque DC. Résumé de collecte : ligne « RPC coercion ».
 - RMP-PKI-023 mappage fort des certificats non appliqué par un DC (high, niveau 2).
 - RMP-PKI-024 ESC10 : mappage UPN accepté par Schannel sur un DC (high, niveau 3).
+- **Filtres RPC persistants** des DC (`netsh rpc filter`) : lus en lecture seule dans
+  `BFE\Parameters\Policy\Persistent\Filter` et décodés (action, condition sur le jeton,
+  interface). Un filtre RPC bloque l'appel de méthode mais pas la liaison : RMP-PROTO-033
+  ne retient plus une interface bloquée ou réservée par filtre (MS-DFSNM aux Admins du
+  domaine). Le résumé de collecte distingue DC testés, joignables et liaisons acceptées.
 - RMP-PROTO-033 interface RPC de coercition joignable sur un DC (medium, niveau 3).
 - **Préfixe de règle `TIER`** dans le schéma des règles et des rapports. Les règles TIER
   restent rangées dans la catégorie « Comptes privilégiés » du score.

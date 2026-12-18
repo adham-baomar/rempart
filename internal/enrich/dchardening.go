@@ -101,6 +101,56 @@ type DCHardening struct {
 	CoercionProbed   bool     `json:"coercionProbed" expr:"coercionProbed"`
 	CoercionExposed  []string `json:"coercionExposed" expr:"coercionExposed"`
 	CoercionUntested []string `json:"coercionUntested" expr:"coercionUntested"`
+	// CoercionFiltered : liaisons acceptées mais couvertes par un filtre RPC
+	// persistant (« … : bloquée par filtre RPC » ou « … : réservée par filtre
+	// RPC »), non comptées dans CoercionExposed. CoercionFiltersUnknown : le
+	// registre n'a pas permis de lire les filtres (les liaisons acceptées
+	// restent alors exposées).
+	CoercionFiltered       []string `json:"coercionFiltered" expr:"coercionFiltered"`
+	CoercionFiltersUnknown bool     `json:"coercionFiltersUnknown" expr:"coercionFiltersUnknown"`
+}
+
+// Effet d'un ensemble de filtres RPC sur une interface.
+const (
+	rpcFilterNone     = ""
+	rpcFilterBlocked  = "bloquée par filtre RPC"
+	rpcFilterRestrict = "réservée par filtre RPC"
+)
+
+// rpcFilterEffect évalue les filtres persistants qui visent l'interface uuid.
+// Un blocage sans condition sur le jeton la ferme à tous ; avec une
+// autorisation (ou un blocage) conditionnée par le jeton de l'appelant, elle
+// reste ouverte à certains comptes seulement (« réservée »). Une autorisation
+// sans condition annule le blocage (poids des filtres non évalué : prudent).
+func rpcFilterEffect(filters []model.RPCFilter, uuid string) string {
+	uuid = strings.ToLower(uuid)
+	blockAll, permitAll, scoped := false, false, false
+	for _, f := range filters {
+		hit := false
+		for _, i := range f.Interfaces {
+			if strings.EqualFold(i, uuid) {
+				hit = true
+			}
+		}
+		if !hit {
+			continue
+		}
+		switch {
+		case f.Action == model.RPCFilterBlock && !f.UserToken:
+			blockAll = true
+		case f.Action == model.RPCFilterPermit && !f.UserToken:
+			permitAll = true
+		default:
+			scoped = true
+		}
+	}
+	switch {
+	case !blockAll || permitAll:
+		return rpcFilterNone
+	case scoped:
+		return rpcFilterRestrict
+	}
+	return rpcFilterBlocked
 }
 
 // kdcArmorLabel nomme un niveau CbacAndArmorLevel.
@@ -351,13 +401,23 @@ func enrichDCHardening(snap *model.Snapshot, computers []Computer) []DCHardening
 		}
 		h.KDCArmorLabel, h.KDCArmorSupported = kdcArmorLabel(h.KDCArmorLevel), h.KDCArmorLevel >= 1
 		applyCertMapping(&h, reg, gpos, osVersions[strings.ToLower(c.SAMAccountName)])
-		h.CoercionExposed, h.CoercionUntested = []string{}, []string{}
+		h.CoercionExposed, h.CoercionUntested, h.CoercionFiltered = []string{}, []string{}, []string{}
 		if p := probes[strings.ToLower(c.SAMAccountName)]; p != nil {
 			h.CoercionProbed = true
+			filtersRead := reg != nil && reg.Error == "" && reg.RPCFiltersRead
+			h.CoercionFiltersUnknown = !filtersRead
 			for _, i := range p.Interfaces {
 				label := i.Protocol + ` (\pipe\` + i.Pipe + ")"
 				switch i.Status {
 				case model.RPCProbeExposed:
+					// Le filtre RPC bloque l'appel de méthode, pas la liaison :
+					// une liaison acceptée ne suffit donc pas à conclure.
+					if filtersRead {
+						if eff := rpcFilterEffect(reg.RPCFilters, i.UUID); eff != rpcFilterNone {
+							h.CoercionFiltered = append(h.CoercionFiltered, label+" : "+eff)
+							continue
+						}
+					}
 					h.CoercionExposed = append(h.CoercionExposed, label)
 				case model.RPCProbeError:
 					h.CoercionUntested = append(h.CoercionUntested, label+" : "+i.Detail)

@@ -112,8 +112,37 @@ type DCRegistry struct {
 	// illisibles (v1.8).
 	BuildNumber string  `json:"build_number,omitempty"`
 	UBR         *uint32 `json:"ubr,omitempty"`
+	// RPCFilters : filtres RPC persistants (netsh rpc filter) décodés dans
+	// BFE\Parameters\Policy\Persistent\Filter, limités à ceux qui visent une
+	// interface de coercition. RPCFiltersRead : clé lue ; faux (avec
+	// RPCFiltersError si elle est refusée) = état des filtres inconnu (v1.8).
+	RPCFilters      []RPCFilter `json:"rpc_filters,omitempty"`
+	RPCFiltersRead  bool        `json:"rpc_filters_read,omitempty"`
+	RPCFiltersError string      `json:"rpc_filters_error,omitempty"`
 	// Error : registre illisible (les champs sont alors vides).
 	Error string `json:"error,omitempty"`
+}
+
+// Actions d'un filtre RPC.
+const (
+	RPCFilterBlock  = "block"
+	RPCFilterPermit = "permit"
+)
+
+// RegBFEFilters : filtres persistants du moteur de filtrage de base (BFE).
+const RegBFEFilters = `SYSTEM\CurrentControlSet\Services\BFE\Parameters\Policy\Persistent\Filter`
+
+// RPCFilter est un filtre RPC persistant (couche RPC_UM) décodé.
+type RPCFilter struct {
+	Key string `json:"key"`
+	// Action : block ou permit.
+	Action     string `json:"action"`
+	Conditions int    `json:"conditions"`
+	// UserToken : le filtre porte une condition remote_user_token (il ne vaut
+	// que pour certains appelants, par exemple les Admins du domaine).
+	UserToken bool `json:"user_token,omitempty"`
+	// Interfaces : UUID d'interface surveillés visés par le filtre.
+	Interfaces []string `json:"interfaces,omitempty"`
 }
 
 // RegistryValue est une ligne de la section [Registry Values] de GptTmpl.inf :

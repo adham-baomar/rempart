@@ -585,16 +585,24 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		}
 		if rpcOK {
 			snap.RPCProbes = probes
-			n := 0
+			n, reached := 0, 0
 			for _, p := range probes {
+				up := false
 				for _, i := range p.Interfaces {
+					if i.Status != model.RPCProbeError {
+						up = true
+					}
 					if i.Status == model.RPCProbeExposed {
 						n++
 					}
 				}
+				if up {
+					reached++
+				}
 			}
 			snap.Meta.Stats["rpc_exposed"] = n
-			log.Info("collection terminée", "collection", "interfaces RPC de coercition", "dc", len(probes), "exposées", n, "avertissements", len(w))
+			snap.Meta.Stats["rpc_reachable"] = reached
+			log.Info("collection terminée", "collection", "interfaces RPC de coercition", "dc", len(probes), "joignables", reached, "liaisons acceptées", n, "avertissements", len(w))
 		}
 	}
 
