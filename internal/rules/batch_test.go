@@ -412,6 +412,15 @@ func batchCases() []batchCase {
 			acct("ok_old_user", pwdAge(800)),
 		)}, []string{"krbtgt"}, "800 jours"},
 
+		{"RMP-KRB-013", enrich.Result{Users: users(
+			acct("krbtgt", pwdAge(200), func(a *enrich.Account) { a.RID, a.KeyVersion = 502, 6 }),
+			acct("hit_never_rotated_twice", pwdAge(30), func(a *enrich.Account) { a.RID, a.KeyVersion = 502, 3 }),
+			acct("ok_recent", pwdAge(30), func(a *enrich.Account) { a.RID, a.KeyVersion = 502, 6 }),
+			acct("ok_unknown_version", pwdAge(30), func(a *enrich.Account) { a.RID = 502 }),
+			acct("ok_older_than_a_year", pwdAge(800), func(a *enrich.Account) { a.RID, a.KeyVersion = 502, 2 }), // RMP-PRIV-003
+			acct("ok_not_krbtgt", pwdAge(200)),
+		)}, []string{"hit_never_rotated_twice", "krbtgt"}, "mot de passe inchangé depuis 30 jours, version de clé 3"},
+
 		{"RMP-PRIV-004", enrich.Result{Users: users(
 			acct("hit_dormant", priv, func(a *enrich.Account) { a.LastLogonDays = 200 }),
 			acct("hit_never", priv, func(a *enrich.Account) { a.LastLogonDays, a.CreatedDays = -1, 365 }),
@@ -1004,6 +1013,26 @@ func batchCases() []batchCase {
 			}),
 			domain(),
 		}}, []string{"hit-renew.local", "hit-service.local", "hit-ticket.local"}, "TGT 10 h, ticket de service 600 min, renouvellement illimité (source : GPO « Default Domain Policy »)."},
+		{"RMP-PROTO-035", enrich.Result{Domains: []enrich.Domain{
+			domain(func(d *enrich.Domain) {
+				d.Name, d.RecycleBinKnown, d.RecycleBinAvailable = "hit.local", true, true
+			}),
+			domain(func(d *enrich.Domain) {
+				d.Name, d.RecycleBinKnown, d.RecycleBinAvailable, d.RecycleBinEnabled = "ok-enabled.local", true, true, true
+			}),
+			domain(func(d *enrich.Domain) { d.Name, d.RecycleBinKnown = "ok-too-old.local", true }),
+			domain(func(d *enrich.Domain) { d.Name = "ok-unknown.local" }),
+		}}, []string{"hit.local"}, "n'est activée dans aucun périmètre"},
+		{"RMP-PROTO-034", enrich.Result{AuditPolicy: []enrich.AuditPolicy{
+			{Name: "DC01$", Role: enrich.AuditRoleDC, Evaluated: true, Checked: 13, Missing: []string{"Ouverture de session : exigé réussite et échec, effectif réussite (GPO « DC Audit »)"}},
+			{Name: "DC02$", Role: enrich.AuditRoleDC, Evaluated: true, Checked: 13, Missing: []string{}},
+			{Name: "CA01$", Role: enrich.AuditRoleCA, Evaluated: true, Checked: 7, Missing: []string{"Services de certification : exigé réussite et échec, effectif aucun audit (aucune GPO ne la définit)"}},
+		}}, []string{"DC01$"}, "Ouverture de session : exigé réussite et échec, effectif réussite"},
+		{"RMP-PKI-025", enrich.Result{AuditPolicy: []enrich.AuditPolicy{
+			{Name: "DC01$", Role: enrich.AuditRoleDC, Evaluated: true, Checked: 13, Missing: []string{"Ouverture de session : x"}},
+			{Name: "CA01$", Role: enrich.AuditRoleCA, Evaluated: true, Checked: 7, Missing: []string{"Services de certification : exigé réussite et échec, effectif aucun audit (aucune GPO ne la définit)"}},
+			{Name: "CA02$", Role: enrich.AuditRoleCA, Evaluated: true, Checked: 7, Missing: []string{}},
+		}}, []string{"CA01$"}, "Services de certification : exigé réussite et échec"},
 		{"RMP-KRB-011", dcs(
 			dch("DC01$", func(h *enrich.DCHardening) {
 				h.KDCArmorLevel, h.KDCArmorLabel, h.KDCArmorSupported = 0, "non pris en charge", false
@@ -1202,6 +1231,7 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.ExternalTier0Members = slices.DeleteFunc(slices.Clone(er.ExternalTier0Members), func(m enrich.ForeignMember) bool { return in(m.Name) })
 	er.ForestTier0Members = slices.DeleteFunc(slices.Clone(er.ForestTier0Members), func(m enrich.ForeignMember) bool { return in(m.Name) })
 	er.ForestAdminGroups = slices.DeleteFunc(slices.Clone(er.ForestAdminGroups), func(g enrich.ForestAdminGroup) bool { return in(g.Name) })
+	er.AuditPolicy = slices.DeleteFunc(slices.Clone(er.AuditPolicy), func(a enrich.AuditPolicy) bool { return in(a.Name) })
 	er.CRLs = slices.DeleteFunc(slices.Clone(er.CRLs), func(c enrich.CRL) bool { return in(c.Name) })
 	er.PKIEndpoints = slices.DeleteFunc(slices.Clone(er.PKIEndpoints), func(e enrich.PKIEndpoint) bool { return in(e.Name) })
 	er.NTAuthCertificates = slices.DeleteFunc(slices.Clone(er.NTAuthCertificates), func(n enrich.NTAuthCertificate) bool { return in(n.Name) })
@@ -1223,8 +1253,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 105 {
-		t.Errorf("%d règles intégrées, 105 attendues", len(rs))
+	if len(rs) != 109 {
+		t.Errorf("%d règles intégrées, 109 attendues", len(rs))
 	}
 }
 

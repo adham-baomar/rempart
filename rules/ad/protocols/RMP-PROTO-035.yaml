@@ -1,0 +1,78 @@
+# rules/ad/protocols/RMP-PROTO-035.yaml
+id: RMP-PROTO-035
+schema_version: 1
+revision: 1
+status: stable
+title: Corbeille Active Directory non activée
+description: >
+  La corbeille Active Directory (fonctionnalité facultative « Recycle Bin
+  Feature ») conserve les objets supprimés avec tous leurs attributs, ce qui
+  permet de restaurer un utilisateur, un groupe ou une unité d'organisation
+  effacés par erreur ou par un attaquant, sans restauration faisant autorité
+  d'une sauvegarde. Sans elle, un objet supprimé perd ses appartenances et la
+  plupart de ses attributs. Elle exige le niveau fonctionnel de forêt
+  Windows Server 2008 R2 ; son activation est irréversible. Rempart lit
+  l'attribut msDS-EnabledFeatureBL de la fonctionnalité dans la partition de
+  configuration.
+i18n:
+  en:
+    title: Active Directory Recycle Bin not enabled
+category: protocols_gpo
+severity: low
+anssi_level: 3
+weight: 2
+saturation: 1
+tiering: any
+tags: [recycle-bin, recovery, resilience]
+references:
+  links:
+    - https://learn.microsoft.com/windows-server/identity/ad-ds/get-started/adac/introduction-to-active-directory-administrative-center-enhancements--level-100-#ad_recycle_bin_mgmt
+target:
+  collection: domains
+  requires: [ldap, ldap_forest]
+condition:
+  engine: expr
+  where: |
+    obj.recycleBinKnown && obj.recycleBinAvailable && !obj.recycleBinEnabled
+evidence:
+  fields:
+    - name
+  message: >-
+    Domaine {{ .name }} : la corbeille Active Directory n'est activée dans aucun périmètre de la forêt.
+remediation:
+  summary: >
+    Activer la corbeille Active Directory pour la forêt (Enable-ADOptionalFeature),
+    avec un compte Enterprise Admins. L'opération est irréversible et ne
+    perturbe pas les services ; elle augmente un peu la taille de la base NTDS
+    (les objets supprimés sont conservés pendant la durée de vie des objets
+    supprimés, 180 jours par défaut).
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PROTO-035 - Active la corbeille Active Directory.
+    .DESCRIPTION
+        Affiche l'état de la corbeille. Avec -Apply, l'active pour toute la
+        forêt. Irréversible. Compte Enterprise Admins, niveau fonctionnel de
+        forêt 2008 R2 ou plus. Simulation par défaut.
+    .EXAMPLE
+        .\RMP-PROTO-035.ps1
+        .\RMP-PROTO-035.ps1 -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param([switch] $Apply)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $feature = Get-ADOptionalFeature -Filter "Name -eq 'Recycle Bin Feature'"
+    Write-Host ("Corbeille AD : " + $(if ($feature.EnabledScopes.Count -gt 0) { 'activée' } else { 'désactivée' }))
+    if ($feature.EnabledScopes.Count -eq 0) {
+        $forest = (Get-ADForest).Name
+        if ($Apply -and $PSCmdlet.ShouldProcess($forest, 'Activer la corbeille AD (irréversible)')) {
+            Enable-ADOptionalFeature -Identity $feature -Scope ForestOrConfigurationSet -Target $forest -Confirm:$false
+            Write-Host 'Corbeille activée.'
+        } else {
+            Write-Host 'Simulation : relancer avec -Apply pour activer (irréversible).'
+        }
+    }

@@ -212,6 +212,7 @@
             "gpo_user_rights",
             "gpo_local_groups",
             "dc_hardening",
+            "audit_policy",
             "host_hardening",
             "web_enrollment",
             "managed_service_accounts",

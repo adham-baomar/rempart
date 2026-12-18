@@ -82,6 +82,11 @@ type Account struct {
 	// stratégie d'authentification assignés au compte (v1.8, source ldap_authn).
 	AssignedAuthNPolicySilo string `json:"assigned_authn_policy_silo,omitempty"`
 	AssignedAuthNPolicy     string `json:"assigned_authn_policy,omitempty"`
+
+	// KeyVersionNumber : msDS-KeyVersionNumber (v1.8). Pour krbtgt, il vaut 2 à
+	// la création du domaine et augmente de 1 à chaque changement de mot de
+	// passe : il sert à estimer le nombre de rotations. Nil si illisible.
+	KeyVersionNumber *uint32 `json:"key_version_number,omitempty"`
 }
 
 // HasUAC indique si un bit de userAccountControl est positionné.

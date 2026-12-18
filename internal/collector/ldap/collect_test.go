@@ -92,7 +92,7 @@ func fakeDomain(t *testing.T) *fakeServer {
 					"primaryGroupID":       {"513"}, "adminCount": {"1"},
 					"pwdLastSet": {ft(testPwdLastSet)}, "accountExpires": {"9223372036854775807"},
 					"memberOf;range=0-1":            {"CN=Domain Admins,CN=Users,DC=corp,DC=test", "CN=Backup Operators,CN=Builtin,DC=corp,DC=test"},
-					"msDS-SupportedEncryptionTypes": {"28"},
+					"msDS-SupportedEncryptionTypes": {"28"}, "msDS-KeyVersionNumber": {"5"},
 				})},
 				{dn: "CN=gmsa_web,CN=Managed Service Accounts,DC=corp,DC=test", attrs: sd(map[string][]string{
 					"objectGUID": {guidBytes(1200)}, "objectSid": {sidBytes(1200)}, "sAMAccountName": {"gmsa_web$"},
@@ -194,6 +194,9 @@ func TestCollectUsers(t *testing.T) {
 	}
 	if svc.SupportedEncryptionTypes == nil || *svc.SupportedEncryptionTypes != 28 || !model.RC4Allowed(svc.SupportedEncryptionTypes) {
 		t.Errorf("chiffrements : %v", svc.SupportedEncryptionTypes)
+	}
+	if svc.KeyVersionNumber == nil || *svc.KeyVersionNumber != 5 {
+		t.Errorf("version de clé : %v", svc.KeyVersionNumber)
 	}
 	if users[1].ManagedServiceAccount != "gmsa" || users[0].ManagedServiceAccount != "" {
 		t.Errorf("gMSA : %q", users[1].ManagedServiceAccount)

@@ -5,9 +5,10 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
-105 règles. Version 1.8, étape 1 : silos d'authentification et Kerberos du Tier 0 ;
+109 règles. Version 1.8, étape 1 : silos d'authentification et Kerberos du Tier 0 ;
 étape 2 : PKI en environnement isolé (annuaire, puis points HTTP) et comptes de secours ;
-étape 3 : mappage des certificats et coercition sur les DC. Une nouvelle collecte est
+étape 3 : mappage des certificats et coercition sur les DC ;
+étape 4 : journalisation et reprise (audit avancé, corbeille AD, rotation de krbtgt). Une nouvelle collecte est
 nécessaire pour les silos (source `ldap_authn`), le blindage Kerberos (registre des DC,
 Registry.pol), la stratégie Kerberos du domaine, les CRL de l'annuaire (source
 `ldap_cdp`) et les nouvelles valeurs du registre des autorités ; le format du snapshot
@@ -37,6 +38,16 @@ reste en version 1 (champs facultatifs `authn`, `assigned_authn_policy_silo`,
   ne retient plus une interface bloquée ou réservée par filtre (MS-DFSNM aux Admins du
   domaine). Le résumé de collecte distingue DC testés, joignables et liaisons acceptées.
 - RMP-PROTO-033 interface RPC de coercition joignable sur un DC (medium, niveau 3).
+- **Journalisation et reprise** (étape 4) : audit avancé des GPO (`audit.csv`, par GUID de
+  sous-catégorie) évalué sur chaque DC et chaque serveur d'autorité (collection
+  `audit_policy`) ; corbeille Active Directory (`msDS-EnabledFeatureBL`, lue avec la forêt,
+  champ facultatif `recycle_bin`) ; version de clé de krbtgt (`msDS-KeyVersionNumber`,
+  champ facultatif `key_version_number`).
+- RMP-PROTO-034 audit avancé insuffisant sur un DC (medium, niveau 2).
+- RMP-PKI-025 audit avancé insuffisant sur un serveur d'autorité (medium, niveau 3).
+- RMP-PROTO-035 corbeille Active Directory non activée (low, niveau 3).
+- RMP-KRB-013 krbtgt sans double rotation récente : plus de 180 jours (jusqu'à 365, au-delà
+  RMP-PRIV-003) ou version de clé inférieure à 4 (medium, niveau 2).
 - **Préfixe de règle `TIER`** dans le schéma des règles et des rapports. Les règles TIER
   restent rangées dans la catégorie « Comptes privilégiés » du score.
 - **Silos et stratégies d'authentification** (source `ldap_authn`) : objets

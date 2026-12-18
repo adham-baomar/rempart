@@ -55,6 +55,8 @@ type Result struct {
 	// DCHardening : signature LDAP et SMB, liaison de canal, NTLMv1 et
 	// Spouleur, par contrôleur de domaine.
 	DCHardening []DCHardening
+	// AuditPolicy : audit avancé des DC et des serveurs d'autorité (v1.8).
+	AuditPolicy []AuditPolicy
 	// HostHardening : NTLM (et, plus tard, protection de LSA) sur chaque
 	// ordinateur Windows actif, d'après les GPO (et le registre des DC).
 	HostHardening []HostHardening
@@ -122,6 +124,10 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	r.DCHardening = enrichDCHardening(snap, r.Computers)
 	if why := dcHardeningUnavailable(snap); why != "" {
 		r.Unavailable["dc_hardening"] = why
+	}
+	r.AuditPolicy = enrichAudit(snap, r.Computers)
+	if why := auditUnavailable(snap); why != "" {
+		r.Unavailable["audit_policy"] = why
 	}
 	r.WebEnrollment = enrichWebEnrollment(snap.ADCS)
 	if why := webEnrollmentUnavailable(snap); why != "" {

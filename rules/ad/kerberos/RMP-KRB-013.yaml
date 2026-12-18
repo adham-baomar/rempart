@@ -1,0 +1,90 @@
+# rules/ad/kerberos/RMP-KRB-013.yaml
+id: RMP-KRB-013
+schema_version: 1
+revision: 1
+status: stable
+title: Compte krbtgt sans double rotation récente (plus de 180 jours ou moins de deux changements)
+description: >
+  La clé du compte krbtgt signe tous les tickets Kerberos du domaine. Un
+  attaquant qui l'a obtenue (DCSync, sauvegarde de DC) forge des Golden Tickets
+  tant que le mot de passe n'a pas été changé deux fois : le KDC accepte la clé
+  courante et la précédente. L'ANSSI et Microsoft recommandent une double
+  rotation au moins tous les 180 jours, à l'écart d'au moins la durée de vie
+  maximale d'un ticket. Rempart relève le compte krbtgt du domaine (RID 502)
+  dont le mot de passe a plus de 180 jours (au plus 365 : au-delà,
+  RMP-PRIV-003 s'applique), ou dont la version de clé (msDS-KeyVersionNumber,
+  2 à la création du domaine, +1 par changement) est inférieure à 4, c'est-à-dire
+  qui n'a jamais été changé deux fois. La version de clé est une estimation :
+  elle repart de 2 si le compte a été recréé et peut être lue avec un retard
+  de réplication.
+i18n:
+  en:
+    title: krbtgt without a recent double rotation (older than 180 days or fewer than two changes)
+category: kerberos
+severity: medium
+anssi_level: 2
+weight: 3
+saturation: 1
+tiering: any
+tags: [krbtgt, golden-ticket, password, rotation]
+references:
+  anssi:
+    - id: vuln2_krbtgt
+      relation: related
+  mitre:
+    - T1558.001
+  links:
+    - https://learn.microsoft.com/windows-server/identity/ad-ds/manage/forest-recovery-guide/ad-forest-recovery-reset-the-krbtgt-password
+target:
+  collection: users
+  requires: [ldap]
+condition:
+  engine: expr
+  # RID 502 : krbtgt du domaine (les krbtgt_NNNNN des RODC suivent leur RODC).
+  where: |
+    obj.rid == 502 && obj.passwordAgeDays <= 365
+    && (obj.passwordAgeDays > 180 || (obj.keyVersion > 0 && obj.keyVersion < 4))
+evidence:
+  fields:
+    - sAMAccountName
+    - passwordAgeDays
+    - keyVersion
+  message: >-
+    {{ .sAMAccountName }} : mot de passe inchangé depuis {{ .passwordAgeDays }} jours{{ if gt .keyVersion 0 }}, version de clé {{ .keyVersion }} (2 à la création du domaine, +1 par changement){{ end }}.
+remediation:
+  summary: >
+    Planifier une double rotation du mot de passe de krbtgt tous les 180 jours
+    au plus : deux changements successifs, séparés d'au moins la durée de vie
+    maximale d'un ticket (10 heures par défaut) et de la fin de la réplication
+    complète, avec le script officiel New-KrbtgtKeys.ps1 (mode simulation
+    d'abord). Ne jamais enchaîner les deux changements sans attendre : les
+    tickets en cours deviendraient invalides.
+  effort: 2
+  references:
+    - https://github.com/microsoftarchive/New-KrbtgtKeys.ps1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-KRB-013 - Diagnostic de la rotation de krbtgt (lecture seule).
+    .DESCRIPTION
+        Affiche, sur chaque contrôleur de domaine inscriptible, la date du
+        dernier changement (pwdLastSet) et la version de clé du compte krbtgt,
+        pour vérifier la réplication avant et après une rotation. La rotation
+        se fait avec New-KrbtgtKeys.ps1 (mode simulation puis réel), deux fois,
+        à au moins 10 heures d'intervalle.
+    #>
+    [CmdletBinding()]
+    param()
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    foreach ($dc in Get-ADDomainController -Filter 'IsReadOnly -eq $false') {
+        $u = Get-ADUser -Identity krbtgt -Server $dc.HostName -Properties PasswordLastSet, 'msDS-KeyVersionNumber'
+        [pscustomobject]@{
+            DC               = $dc.HostName
+            PasswordLastSet  = $u.PasswordLastSet
+            AgeJours         = [int]((Get-Date) - $u.PasswordLastSet).TotalDays
+            VersionDeCle     = $u.'msDS-KeyVersionNumber'
+        }
+    }

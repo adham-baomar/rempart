@@ -44,6 +44,9 @@ type Account struct {
 	MemberOf        []string `json:"memberOf" expr:"memberOf"`               // noms des groupes transitifs
 	PasswordAgeDays int      `json:"passwordAgeDays" expr:"passwordAgeDays"` // -1 si jamais défini
 	LastLogonDays   int      `json:"lastLogonDays" expr:"lastLogonDays"`     // -1 si jamais connecté
+	// KeyVersion : msDS-KeyVersionNumber (0 si illisible). Pour krbtgt : 2 à
+	// la création du domaine, +1 par changement de mot de passe.
+	KeyVersion      int      `json:"keyVersion" expr:"keyVersion"`
 	RC4Allowed      bool     `json:"rc4Allowed" expr:"rc4Allowed"`
 	DESAllowed      bool     `json:"desAllowed" expr:"desAllowed"`
 	DelegatesTo     []string `json:"delegatesTo" expr:"delegatesTo"`         // délégation contrainte
@@ -160,6 +163,9 @@ func (d *Directory) account(kind string, p model.Principal, a model.Account, dcs
 		NotDelegated:            a.HasUAC(model.UACNotDelegated),
 		DomainController:        a.HasUAC(model.UACServerTrustAccount),
 		ReadOnlyDC:              a.HasUAC(model.UACPartialSecretsAccount),
+	}
+	if a.KeyVersionNumber != nil {
+		acc.KeyVersion = int(*a.KeyVersionNumber)
 	}
 	if a.LastLogonTimestamp != nil {
 		acc.LastLogonDays = int(now.Sub(*a.LastLogonTimestamp).Hours() / 24)

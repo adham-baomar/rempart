@@ -34,7 +34,7 @@ var accountAttributes = []string{
 	"pwdLastSet", "lastLogonTimestamp", "accountExpires",
 	"msDS-SupportedEncryptionTypes", "msDS-AllowedToDelegateTo",
 	"msDS-AllowedToActOnBehalfOfOtherIdentity", "msDS-KeyCredentialLink",
-	"msDS-AssignedAuthNPolicySilo", "msDS-AssignedAuthNPolicy",
+	"msDS-AssignedAuthNPolicySilo", "msDS-AssignedAuthNPolicy", "msDS-KeyVersionNumber",
 }
 
 func attributeList(groups ...[]string) []string {

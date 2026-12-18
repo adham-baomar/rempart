@@ -206,6 +206,9 @@ func (r *attrReader) account() model.Account {
 	if v, ok := r.uint32v("msDS-SupportedEncryptionTypes"); ok {
 		a.SupportedEncryptionTypes = &v
 	}
+	if v, ok := r.uint32v("msDS-KeyVersionNumber"); ok {
+		a.KeyVersionNumber = &v
+	}
 	return a
 }
 
