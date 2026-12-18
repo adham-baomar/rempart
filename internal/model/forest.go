@@ -36,6 +36,22 @@ type Forest struct {
 	FunctionalLevel int    `json:"functional_level"`
 	// Domains : domaines de la forêt, racine en premier puis par nom DNS.
 	Domains []ForestDomain `json:"domains"`
+	// RecycleBin : état de la corbeille Active Directory (fonctionnalité
+	// facultative « Recycle Bin Feature », v1.8). Nil si illisible ou non lue.
+	RecycleBin *RecycleBinState `json:"recycle_bin,omitempty"`
+}
+
+// RecycleBinState est l'état de la fonctionnalité facultative de la corbeille
+// AD : msDS-EnabledFeatureBL de CN=Recycle Bin Feature,CN=Optional Features,
+// CN=Directory Service,CN=Windows NT,CN=Services,<configuration>. Activée si
+// elle l'est dans au moins un périmètre (la forêt). L'activation est
+// irréversible.
+type RecycleBinState struct {
+	Present bool     `json:"present"`
+	Enabled bool     `json:"enabled"`
+	Scopes  []string `json:"scopes,omitempty"`
+	// FunctionalLevelRequired : niveau fonctionnel de forêt exigé (msDS-RequiredForestBehaviorVersion).
+	FunctionalLevelRequired int `json:"functional_level_required,omitempty"`
 }
 
 // ForestDomain est un domaine de la forêt (crossRef avec FLAG_CR_NTDS_DOMAIN).

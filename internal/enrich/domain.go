@@ -16,11 +16,12 @@ import (
 
 // Niveaux fonctionnels (msDS-Behavior-Version).
 const (
-	FunctionalLevel2003 = 2
-	FunctionalLevel2008 = 3
-	FunctionalLevel2012 = 5
-	FunctionalLevel2016 = 7
-	FunctionalLevel2025 = 10
+	FunctionalLevel2003   = 2
+	FunctionalLevel2008   = 3
+	FunctionalLevel2008R2 = 4
+	FunctionalLevel2012   = 5
+	FunctionalLevel2016   = 7
+	FunctionalLevel2025   = 10
 )
 
 // Domain est un domaine enrichi.
@@ -53,6 +54,13 @@ type Domain struct {
 	MaxRenewAgeDays      int    `json:"maxRenewAgeDays" expr:"maxRenewAgeDays"`
 	MaxServiceAgeMinutes int    `json:"maxServiceAgeMinutes" expr:"maxServiceAgeMinutes"`
 	KerberosPolicyOrigin string `json:"kerberosPolicyOrigin" expr:"kerberosPolicyOrigin"`
+
+	// Corbeille Active Directory (v1.8) : RecycleBinKnown si la fonctionnalité
+	// facultative a pu être lue ; RecycleBinAvailable si le niveau fonctionnel
+	// de la forêt permet de l'activer (2008 R2 ou plus).
+	RecycleBinKnown     bool `json:"recycleBinKnown" expr:"recycleBinKnown"`
+	RecycleBinEnabled   bool `json:"recycleBinEnabled" expr:"recycleBinEnabled"`
+	RecycleBinAvailable bool `json:"recycleBinAvailable" expr:"recycleBinAvailable"`
 }
 
 // Défauts de la stratégie Kerberos (Default Domain Policy).
@@ -111,8 +119,14 @@ func enrichDomain(snap *model.Snapshot) []Domain {
 	dom := snap.Domain
 	pp := dom.PasswordPolicy
 	ticket, renew, service, origin := kerberosPolicy(snap)
+	var rb *model.RecycleBinState
+	if snap.Forest != nil {
+		rb = snap.Forest.RecycleBin
+	}
 	return []Domain{{
-		MaxTicketAgeHours: ticket, MaxRenewAgeDays: renew, MaxServiceAgeMinutes: service, KerberosPolicyOrigin: origin,
+		RecycleBinKnown: rb != nil, RecycleBinEnabled: rb != nil && rb.Enabled,
+		RecycleBinAvailable: rb != nil && rb.Present && dom.ForestFunctionalLevel >= FunctionalLevel2008R2,
+		MaxTicketAgeHours:   ticket, MaxRenewAgeDays: renew, MaxServiceAgeMinutes: service, KerberosPolicyOrigin: origin,
 		Name: dom.DNSName, NetBIOSName: dom.NetBIOSName, SID: dom.SID.String(), Forest: dom.ForestDNSName,
 		DomainFunctionalLevel: dom.DomainFunctionalLevel, ForestFunctionalLevel: dom.ForestFunctionalLevel,
 		FunctionalLevelLabel: dom.FunctionalLevelLabel,

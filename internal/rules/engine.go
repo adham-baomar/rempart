@@ -82,6 +82,7 @@ func collections(r *enrich.Result) map[string]any {
 		"gpo_user_rights":          r.GPOUserRights,
 		"gpo_local_groups":         r.GPOLocalGroups,
 		"dc_hardening":             r.DCHardening,
+		"audit_policy":             r.AuditPolicy,
 		"host_hardening":           r.HostHardening,
 		"web_enrollment":           r.WebEnrollment,
 		"managed_service_accounts": r.ManagedServiceAccounts,

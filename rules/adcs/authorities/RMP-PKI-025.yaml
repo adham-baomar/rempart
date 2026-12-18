@@ -1,0 +1,97 @@
+# rules/adcs/authorities/RMP-PKI-025.yaml
+id: RMP-PKI-025
+schema_version: 1
+revision: 1
+status: stable
+title: Audit avancé insuffisant sur un serveur d'autorité de certification
+description: >
+  RMP-PKI-020 vérifie le filtre d'audit de l'autorité elle-même (AuditFilter).
+  Il ne produit toutefois aucun événement tant que la sous-catégorie d'audit
+  avancé « Services de certification » n'est pas activée sur le serveur, et
+  l'émission frauduleuse d'un certificat (ESC1 à ESC8) n'est alors visible
+  nulle part. Rempart lit l'audit.csv des GPO qui s'appliquent au serveur de
+  chaque autorité d'entreprise et le compare au minimum attendu :
+  Services de certification (réussite et échec), ouverture de session,
+  gestion des comptes et des groupes, modification de la stratégie d'audit et
+  création de processus. Une sous-catégorie qu'aucune GPO ne définit est
+  comptée sans audit ; l'audit local (auditpol) n'est pas lisible à distance.
+i18n:
+  en:
+    title: Insufficient advanced audit policy on a certification authority server
+category: pki_adcs
+severity: medium
+anssi_level: 3
+weight: 3
+saturation: 2
+tiering: any
+tags: [adcs, audit, logging, detection]
+references:
+  mitre:
+    - T1562.002
+  links:
+    - https://learn.microsoft.com/windows-server/identity/ad-cs/active-directory-certificate-services-overview
+target:
+  collection: audit_policy
+  requires: [ldap, smb_gpo_content]
+condition:
+  engine: expr
+  where: |
+    obj.role == "ca" && len(obj.missing) > 0
+evidence:
+  fields:
+    - name
+    - missing
+  message: >-
+    Le serveur d'autorité {{ .name }} n'audite pas assez : {{ range $i, $m := .missing }}{{ if $i }} ; {{ end }}{{ $m }}{{ end }}.
+remediation:
+  summary: >
+    Dans une GPO liée aux serveurs d'autorité de certification, activer en
+    configuration avancée de la stratégie d'audit les sous-catégories listées
+    (« Services de certification » en réussite et échec en priorité), puis
+    régler AuditFilter à 127 sur l'autorité (RMP-PKI-020) et dimensionner le
+    journal Sécurité : la catégorie d'émission est volumineuse sur une
+    autorité très sollicitée.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-PKI-025 - Audit avancé d'un serveur d'autorité de certification.
+    .DESCRIPTION
+        À exécuter sur le serveur concerné, en administrateur local. Affiche,
+        pour chaque sous-catégorie exigée (par GUID, indépendant de la langue),
+        l'état local de l'audit avancé. Avec -Apply, active localement ce qui
+        manque. Un réglage local n'est durable que s'il est reporté dans la
+        GPO du rôle (Configuration avancée de la stratégie d'audit) : sinon la
+        GPO le réécrit. Masque : 1 réussite, 2 échec.
+    .EXAMPLE
+        .\RMP-PKI-025.ps1
+        .\RMP-PKI-025.ps1 -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param([switch] $Apply)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $exigences = @(
+        @{ Guid = '{0CCE9221-69AE-11D9-BED3-505054503030}'; Nom = 'Services de certification'; Min = 3 }
+        @{ Guid = '{0CCE9215-69AE-11D9-BED3-505054503030}'; Nom = 'Ouverture de session'; Min = 3 }
+        @{ Guid = '{0CCE921B-69AE-11D9-BED3-505054503030}'; Nom = 'Ouverture de session spéciale'; Min = 1 }
+        @{ Guid = '{0CCE9235-69AE-11D9-BED3-505054503030}'; Nom = 'Gestion des comptes d'utilisateurs'; Min = 3 }
+        @{ Guid = '{0CCE9237-69AE-11D9-BED3-505054503030}'; Nom = 'Gestion des groupes de sécurité'; Min = 1 }
+        @{ Guid = '{0CCE922F-69AE-11D9-BED3-505054503030}'; Nom = 'Modification de la stratégie d'audit'; Min = 1 }
+        @{ Guid = '{0CCE922B-69AE-11D9-BED3-505054503030}'; Nom = 'Création du processus'; Min = 1 }
+    )
+    foreach ($e in $exigences) {
+        $csv = & auditpol.exe /get /subcategory:$($e.Guid) /r | ConvertFrom-Csv
+        $actuel = [string]$csv.'Inclusion Setting'
+        $reussite = ($actuel -match 'Success|Réussite|Succès') ; $echec = ($actuel -match 'Failure|Échec|Echec')
+        $masque = [int]$reussite + 2 * [int]$echec
+        $ok = ($masque -band $e.Min) -eq $e.Min
+        [pscustomobject]@{ SousCategorie = $e.Nom; Exige = $e.Min; Effectif = $masque; Conforme = $ok }
+        if (-not $ok -and $Apply -and $PSCmdlet.ShouldProcess($e.Nom, 'auditpol /set')) {
+            $nouveau = $masque -bor $e.Min
+            $s = if ($nouveau -band 1) { 'enable' } else { 'disable' }; $f = if ($nouveau -band 2) { 'enable' } else { 'disable' }
+            & auditpol.exe /set /subcategory:$($e.Guid) /success:$s /failure:$f | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "auditpol /set a échoué pour $($e.Nom)" }
+        }
+    }

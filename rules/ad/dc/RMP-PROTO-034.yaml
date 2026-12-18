@@ -1,0 +1,108 @@
+# rules/ad/dc/RMP-PROTO-034.yaml
+id: RMP-PROTO-034
+schema_version: 1
+revision: 1
+status: stable
+title: Audit avancé insuffisant sur un contrôleur de domaine
+description: >
+  Un contrôleur de domaine dont la stratégie d'audit avancé n'enregistre pas
+  l'authentification Kerberos, la gestion des comptes et des groupes, les
+  modifications de l'annuaire, les ouvertures de session ni les changements de
+  la stratégie d'audit ne permet ni de détecter les attaques courantes
+  (Kerberoasting, DCSync, ajout à un groupe privilégié, Golden Ticket) ni de
+  reconstituer un incident. Rempart lit l'audit.csv des GPO qui s'appliquent
+  au DC (Default Domain Controllers Policy comprise) et compare, par
+  sous-catégorie (identifiée par son GUID, donc indépendante de la langue), le
+  réglage effectif à l'audit recommandé par Microsoft et l'ANSSI. Une
+  sous-catégorie qu'aucune GPO ne définit est comptée sans audit : les
+  défauts de Windows ne sont pas évalués. L'audit posé localement (auditpol)
+  n'est pas lisible à distance, et l'audit hérité (GptTmpl.inf) n'est pas
+  évalué.
+i18n:
+  en:
+    title: Insufficient advanced audit policy on a domain controller
+category: protocols_gpo
+severity: medium
+anssi_level: 2
+weight: 4
+saturation: 2
+tiering: any
+tags: [audit, logging, detection, domain-controllers, gpo]
+references:
+  mitre:
+    - T1562.002
+  links:
+    - https://learn.microsoft.com/windows-server/identity/ad-ds/plan/security-best-practices/audit-policy-recommendations
+target:
+  collection: audit_policy
+  requires: [ldap, smb_gpo_content]
+condition:
+  engine: expr
+  where: |
+    obj.role == "dc" && len(obj.missing) > 0
+evidence:
+  fields:
+    - name
+    - missing
+  message: >-
+    Le contrôleur de domaine {{ .name }} n'audite pas assez : {{ range $i, $m := .missing }}{{ if $i }} ; {{ end }}{{ $m }}{{ end }}.
+remediation:
+  summary: >
+    Dans la GPO des contrôleurs de domaine (Default Domain Controllers Policy
+    ou une GPO dédiée liée à l'UO Domain Controllers), configurer la stratégie
+    d'audit avancée (Configuration de l'ordinateur > Paramètres Windows >
+    Paramètres de sécurité > Configuration avancée de la stratégie d'audit)
+    pour les sous-catégories listées, et activer « Forcer les paramètres de
+    sous-catégorie de la stratégie d'audit à remplacer ceux de la catégorie »
+    (SCENoApplyLegacyAuditPolicy = 1). Dimensionner le journal Sécurité et
+    l'exporter vers un collecteur central.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-PROTO-034 - Audit avancé d'un contrôleur de domaine.
+    .DESCRIPTION
+        À exécuter sur le serveur concerné, en administrateur local. Affiche,
+        pour chaque sous-catégorie exigée (par GUID, indépendant de la langue),
+        l'état local de l'audit avancé. Avec -Apply, active localement ce qui
+        manque. Un réglage local n'est durable que s'il est reporté dans la
+        GPO du rôle (Configuration avancée de la stratégie d'audit) : sinon la
+        GPO le réécrit. Masque : 1 réussite, 2 échec.
+    .EXAMPLE
+        .\RMP-PROTO-034.ps1
+        .\RMP-PROTO-034.ps1 -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param([switch] $Apply)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $exigences = @(
+        @{ Guid = '{0CCE923F-69AE-11D9-BED3-505054503030}'; Nom = 'Validation des informations d'identification'; Min = 3 }
+        @{ Guid = '{0CCE9242-69AE-11D9-BED3-505054503030}'; Nom = 'Service d'authentification Kerberos'; Min = 3 }
+        @{ Guid = '{0CCE9240-69AE-11D9-BED3-505054503030}'; Nom = 'Opérations de ticket de service Kerberos'; Min = 3 }
+        @{ Guid = '{0CCE9235-69AE-11D9-BED3-505054503030}'; Nom = 'Gestion des comptes d'utilisateurs'; Min = 3 }
+        @{ Guid = '{0CCE9236-69AE-11D9-BED3-505054503030}'; Nom = 'Gestion des comptes d'ordinateurs'; Min = 1 }
+        @{ Guid = '{0CCE9237-69AE-11D9-BED3-505054503030}'; Nom = 'Gestion des groupes de sécurité'; Min = 1 }
+        @{ Guid = '{0CCE923A-69AE-11D9-BED3-505054503030}'; Nom = 'Autres événements de gestion des comptes'; Min = 1 }
+        @{ Guid = '{0CCE923B-69AE-11D9-BED3-505054503030}'; Nom = 'Accès au service d'annuaire'; Min = 2 }
+        @{ Guid = '{0CCE923C-69AE-11D9-BED3-505054503030}'; Nom = 'Modification du service d'annuaire'; Min = 1 }
+        @{ Guid = '{0CCE9215-69AE-11D9-BED3-505054503030}'; Nom = 'Ouverture de session'; Min = 3 }
+        @{ Guid = '{0CCE921B-69AE-11D9-BED3-505054503030}'; Nom = 'Ouverture de session spéciale'; Min = 1 }
+        @{ Guid = '{0CCE922F-69AE-11D9-BED3-505054503030}'; Nom = 'Modification de la stratégie d'audit'; Min = 1 }
+        @{ Guid = '{0CCE9228-69AE-11D9-BED3-505054503030}'; Nom = 'Utilisation de privilèges sensibles'; Min = 3 }
+    )
+    foreach ($e in $exigences) {
+        $csv = & auditpol.exe /get /subcategory:$($e.Guid) /r | ConvertFrom-Csv
+        $actuel = [string]$csv.'Inclusion Setting'
+        $reussite = ($actuel -match 'Success|Réussite|Succès') ; $echec = ($actuel -match 'Failure|Échec|Echec')
+        $masque = [int]$reussite + 2 * [int]$echec
+        $ok = ($masque -band $e.Min) -eq $e.Min
+        [pscustomobject]@{ SousCategorie = $e.Nom; Exige = $e.Min; Effectif = $masque; Conforme = $ok }
+        if (-not $ok -and $Apply -and $PSCmdlet.ShouldProcess($e.Nom, 'auditpol /set')) {
+            $nouveau = $masque -bor $e.Min
+            $s = if ($nouveau -band 1) { 'enable' } else { 'disable' }; $f = if ($nouveau -band 2) { 'enable' } else { 'disable' }
+            & auditpol.exe /set /subcategory:$($e.Guid) /success:$s /failure:$f | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "auditpol /set a échoué pour $($e.Nom)" }
+        }
+    }

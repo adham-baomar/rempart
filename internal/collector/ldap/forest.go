@@ -64,6 +64,9 @@ func (c *Conn) CollectForest(ctx context.Context, rd *RootDSE, opts CollectOptio
 	} else {
 		warnings = append(warnings, attachDCs(f, sites)...)
 	}
+	rb, w := c.collectRecycleBin(ctx, rd)
+	f.RecycleBin = rb
+	warnings = append(warnings, w...)
 	f.Sort()
 	c.log.Info("collection terminée", "collection", "forêt", "domaines", len(f.Domains), "avertissements", len(warnings))
 	return f, warnings, nil
@@ -209,4 +212,39 @@ func hasValueFold(values []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// RecycleBinDN renvoie le DN de la fonctionnalité facultative de la corbeille AD.
+func RecycleBinDN(rd *RootDSE) string {
+	return "CN=Recycle Bin Feature,CN=Optional Features,CN=Directory Service,CN=Windows NT,CN=Services," + rd.ConfigurationNamingContext
+}
+
+// collectRecycleBin lit l'état de la corbeille AD : msDS-EnabledFeatureBL
+// liste les périmètres (la partition de configuration) où la fonctionnalité
+// est activée. Non bloquant : une lecture refusée donne nil et un avertissement.
+func (c *Conn) collectRecycleBin(ctx context.Context, rd *RootDSE) (*model.RecycleBinState, []string) {
+	req := goldap.NewSearchRequest(RecycleBinDN(rd), goldap.ScopeBaseObject, goldap.NeverDerefAliases, 0, 0, false,
+		"(objectClass=*)", []string{"msDS-EnabledFeatureBL", "msDS-RequiredForestBehaviorVersion"}, nil)
+	res, err := c.Search(ctx, req)
+	if err != nil {
+		if isNoSuchObject(err) {
+			// Fonctionnalité absente du schéma de configuration (forêt avant 2008 R2).
+			return &model.RecycleBinState{Present: false}, nil
+		}
+		return nil, []string{fmt.Sprintf("corbeille AD illisible : %v", err)}
+	}
+	if len(res.Entries) == 0 {
+		return &model.RecycleBinState{Present: false}, nil
+	}
+	return recycleBinFromEntry(res.Entries[0]), nil
+}
+
+// recycleBinFromEntry décode l'objet de la fonctionnalité facultative.
+func recycleBinFromEntry(e *goldap.Entry) *model.RecycleBinState {
+	st := &model.RecycleBinState{Present: true, Scopes: e.GetEqualFoldAttributeValues("msDS-EnabledFeatureBL")}
+	st.Enabled = len(st.Scopes) > 0
+	if v, err := strconv.Atoi(strings.TrimSpace(e.GetEqualFoldAttributeValue("msDS-RequiredForestBehaviorVersion"))); err == nil {
+		st.FunctionalLevelRequired = v
+	}
+	return st
 }

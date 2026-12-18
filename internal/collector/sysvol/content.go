@@ -135,6 +135,8 @@ func fileKind(p string) (kind, part string) {
 	switch {
 	case part == "machine" && rest == "microsoft/windows nt/secedit/gpttmpl.inf":
 		return "secedit", part
+	case part == "machine" && rest == "microsoft/windows nt/audit/audit.csv":
+		return "audit", part
 	case part == "machine" && rest == "registry.pol":
 		return "regpol", part
 	case strings.HasPrefix(rest, "preferences/") && strings.HasSuffix(rest, ".xml"):
@@ -222,6 +224,9 @@ func readContent(ctx context.Context, fsys fs.FS) (*model.GPOContent, error) {
 			out.RegistryValues = append(out.RegistryValues, parseRegistryValues(text)...)
 			out.Services = parseServices(text)
 			out.KerberosPolicy = parseKerberosPolicy(text)
+		case "audit":
+			out.AuditFile = true
+			out.AuditPolicy = parseAuditCSV(decodeText(data))
 		case "regpol":
 			vals, err := parseRegistryPol(data)
 			if err != nil {

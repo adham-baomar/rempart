@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-105 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+109 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -53,6 +53,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-KRB-008](#rmp-krb-008) | moyenne | Approbation de forêt entrante autorisant la délégation de TGT |
 | [RMP-KRB-010](#rmp-krb-010) | moyenne | Approbation limitée au chiffrement RC4 |
 | [RMP-KRB-011](#rmp-krb-011) | moyenne | Blindage Kerberos (FAST) non pris en charge par un contrôleur de domaine |
+| [RMP-KRB-013](#rmp-krb-013) | moyenne | Compte krbtgt sans double rotation récente (plus de 180 jours ou moins de deux changements) |
 | [RMP-KRB-012](#rmp-krb-012) | faible | Stratégie Kerberos du domaine plus permissive que les valeurs par défaut |
 | **PKI / AD CS** | | |
 | [RMP-PKI-001](#rmp-pki-001) | critique | ESC1 : modèle de certificat permettant l'usurpation d'identité par sujet fourni |
@@ -76,6 +77,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PKI-018](#rmp-pki-018) | moyenne | Certificat expiré ou d'une autorité hors service d'inscription dans NTAuthCertificates |
 | [RMP-PKI-020](#rmp-pki-020) | moyenne | Audit de l'autorité de certification incomplet (AuditFilter différent de 127) |
 | [RMP-PKI-022](#rmp-pki-022) | moyenne | Répondeur OCSP injoignable, en erreur ou dont le certificat de signature expire sous 14 jours |
+| [RMP-PKI-025](#rmp-pki-025) | moyenne | Audit avancé insuffisant sur un serveur d'autorité de certification |
 | [RMP-PKI-017](#rmp-pki-017) | faible | Point AIA HTTP injoignable ou qui ne sert pas le certificat de l'autorité |
 | [RMP-PKI-019](#rmp-pki-019) | faible | Séparation des rôles non imposée sur l'autorité de certification |
 | **ACL et délégations** | | |
@@ -131,9 +133,11 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-031](#rmp-proto-031) | moyenne | Protection de LSA absente sur les serveurs et postes |
 | [RMP-PROTO-032](#rmp-proto-032) | moyenne | Credential Guard inactif sur les serveurs et postes |
 | [RMP-PROTO-033](#rmp-proto-033) | moyenne | Interface RPC de coercition (EFSRPC, MS-DFSNM) joignable sur un contrôleur de domaine |
+| [RMP-PROTO-034](#rmp-proto-034) | moyenne | Audit avancé insuffisant sur un contrôleur de domaine |
 | [RMP-PROTO-005](#rmp-proto-005) | faible | Niveau fonctionnel du domaine inférieur à Windows Server 2016 |
 | [RMP-PROTO-011](#rmp-proto-011) | faible | Mot de passe LAPS expiré depuis plus de 30 jours sur un ordinateur actif |
 | [RMP-PROTO-029](#rmp-proto-029) | faible | Contrôleurs de domaine sans audit de NTLM |
+| [RMP-PROTO-035](#rmp-proto-035) | faible | Corbeille Active Directory non activée |
 
 ## Comptes privilégiés
 
@@ -2027,6 +2031,65 @@ if ($PSCmdlet.ShouldProcess($GpoName, "HKLM\$key : EnableCbacAndArmor = 1, CbacA
     Set-GPRegistryValue -Name $GpoName -Key "HKLM\$key" -ValueName 'EnableCbacAndArmor' -Type DWord -Value 1 | Out-Null
     Set-GPRegistryValue -Name $GpoName -Key "HKLM\$key" -ValueName 'CbacAndArmorLevel' -Type DWord -Value $Level | Out-Null
     Write-Host "GPO $GpoName modifiée ; appliquer par gpupdate /force sur les DC puis relancer ce script."
+}
+```
+
+</details>
+
+### RMP-KRB-013
+
+**Compte krbtgt sans double rotation récente (plus de 180 jours ou moins de deux changements)**
+
+*krbtgt without a recent double rotation (older than 180 days or fewer than two changes)*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 2 |
+| Poids | 3 |
+| Statut | stable (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln2_krbtgt` (related) ; MITRE ATT&CK T1558.001 ; <https://learn.microsoft.com/windows-server/identity/ad-ds/manage/forest-recovery-guide/ad-forest-recovery-reset-the-krbtgt-password> |
+
+La clé du compte krbtgt signe tous les tickets Kerberos du domaine. Un attaquant qui l'a obtenue (DCSync, sauvegarde de DC) forge des Golden Tickets tant que le mot de passe n'a pas été changé deux fois : le KDC accepte la clé courante et la précédente. L'ANSSI et Microsoft recommandent une double rotation au moins tous les 180 jours, à l'écart d'au moins la durée de vie maximale d'un ticket. Rempart relève le compte krbtgt du domaine (RID 502) dont le mot de passe a plus de 180 jours (au plus 365 : au-delà, RMP-PRIV-003 s'applique), ou dont la version de clé (msDS-KeyVersionNumber, 2 à la création du domaine, +1 par changement) est inférieure à 4, c'est-à-dire qui n'a jamais été changé deux fois. La version de clé est une estimation : elle repart de 2 si le compte a été recréé et peut être lue avec un retard de réplication.
+
+Condition :
+
+```
+obj.rid == 502 && obj.passwordAgeDays <= 365
+&& (obj.passwordAgeDays > 180 || (obj.keyVersion > 0 && obj.keyVersion < 4))
+```
+
+**Correction** (effort 2) : Planifier une double rotation du mot de passe de krbtgt tous les 180 jours au plus : deux changements successifs, séparés d'au moins la durée de vie maximale d'un ticket (10 heures par défaut) et de la fin de la réplication complète, avec le script officiel New-KrbtgtKeys.ps1 (mode simulation d'abord). Ne jamais enchaîner les deux changements sans attendre : les tickets en cours deviendraient invalides.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-KRB-013 - Diagnostic de la rotation de krbtgt (lecture seule).
+.DESCRIPTION
+    Affiche, sur chaque contrôleur de domaine inscriptible, la date du
+    dernier changement (pwdLastSet) et la version de clé du compte krbtgt,
+    pour vérifier la réplication avant et après une rotation. La rotation
+    se fait avec New-KrbtgtKeys.ps1 (mode simulation puis réel), deux fois,
+    à au moins 10 heures d'intervalle.
+#>
+[CmdletBinding()]
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+foreach ($dc in Get-ADDomainController -Filter 'IsReadOnly -eq $false') {
+    $u = Get-ADUser -Identity krbtgt -Server $dc.HostName -Properties PasswordLastSet, 'msDS-KeyVersionNumber'
+    [pscustomobject]@{
+        DC               = $dc.HostName
+        PasswordLastSet  = $u.PasswordLastSet
+        AgeJours         = [int]((Get-Date) - $u.PasswordLastSet).TotalDays
+        VersionDeCle     = $u.'msDS-KeyVersionNumber'
+    }
 }
 ```
 
@@ -4016,6 +4079,81 @@ if ($PSCmdlet.ShouldProcess($env:COMPUTERNAME, 'certutil -pulse puis redémarrag
     Start-Sleep -Seconds 10
     Restart-Service -Name OCSPSvc
     Write-Host 'Inscription automatique déclenchée ; vérifier le nouveau certificat dans la console du répondeur.'
+}
+```
+
+</details>
+
+### RMP-PKI-025
+
+**Audit avancé insuffisant sur un serveur d'autorité de certification**
+
+*Insufficient advanced audit policy on a certification authority server*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 3 |
+| Statut | stable (révision 1) |
+| Collection | `audit_policy` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1562.002 ; <https://learn.microsoft.com/windows-server/identity/ad-cs/active-directory-certificate-services-overview> |
+
+RMP-PKI-020 vérifie le filtre d'audit de l'autorité elle-même (AuditFilter). Il ne produit toutefois aucun événement tant que la sous-catégorie d'audit avancé « Services de certification » n'est pas activée sur le serveur, et l'émission frauduleuse d'un certificat (ESC1 à ESC8) n'est alors visible nulle part. Rempart lit l'audit.csv des GPO qui s'appliquent au serveur de chaque autorité d'entreprise et le compare au minimum attendu : Services de certification (réussite et échec), ouverture de session, gestion des comptes et des groupes, modification de la stratégie d'audit et création de processus. Une sous-catégorie qu'aucune GPO ne définit est comptée sans audit ; l'audit local (auditpol) n'est pas lisible à distance.
+
+Condition :
+
+```
+obj.role == "ca" && len(obj.missing) > 0
+```
+
+**Correction** (effort 2) : Dans une GPO liée aux serveurs d'autorité de certification, activer en configuration avancée de la stratégie d'audit les sous-catégories listées (« Services de certification » en réussite et échec en priorité), puis régler AuditFilter à 127 sur l'autorité (RMP-PKI-020) et dimensionner le journal Sécurité : la catégorie d'émission est volumineuse sur une autorité très sollicitée.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-PKI-025 - Audit avancé d'un serveur d'autorité de certification.
+.DESCRIPTION
+    À exécuter sur le serveur concerné, en administrateur local. Affiche,
+    pour chaque sous-catégorie exigée (par GUID, indépendant de la langue),
+    l'état local de l'audit avancé. Avec -Apply, active localement ce qui
+    manque. Un réglage local n'est durable que s'il est reporté dans la
+    GPO du rôle (Configuration avancée de la stratégie d'audit) : sinon la
+    GPO le réécrit. Masque : 1 réussite, 2 échec.
+.EXAMPLE
+    .\RMP-PKI-025.ps1
+    .\RMP-PKI-025.ps1 -Apply
+#>
+[CmdletBinding(SupportsShouldProcess)]
+param([switch] $Apply)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$exigences = @(
+    @{ Guid = '{0CCE9221-69AE-11D9-BED3-505054503030}'; Nom = 'Services de certification'; Min = 3 }
+    @{ Guid = '{0CCE9215-69AE-11D9-BED3-505054503030}'; Nom = 'Ouverture de session'; Min = 3 }
+    @{ Guid = '{0CCE921B-69AE-11D9-BED3-505054503030}'; Nom = 'Ouverture de session spéciale'; Min = 1 }
+    @{ Guid = '{0CCE9235-69AE-11D9-BED3-505054503030}'; Nom = 'Gestion des comptes d'utilisateurs'; Min = 3 }
+    @{ Guid = '{0CCE9237-69AE-11D9-BED3-505054503030}'; Nom = 'Gestion des groupes de sécurité'; Min = 1 }
+    @{ Guid = '{0CCE922F-69AE-11D9-BED3-505054503030}'; Nom = 'Modification de la stratégie d'audit'; Min = 1 }
+    @{ Guid = '{0CCE922B-69AE-11D9-BED3-505054503030}'; Nom = 'Création du processus'; Min = 1 }
+)
+foreach ($e in $exigences) {
+    $csv = & auditpol.exe /get /subcategory:$($e.Guid) /r | ConvertFrom-Csv
+    $actuel = [string]$csv.'Inclusion Setting'
+    $reussite = ($actuel -match 'Success|Réussite|Succès') ; $echec = ($actuel -match 'Failure|Échec|Echec')
+    $masque = [int]$reussite + 2 * [int]$echec
+    $ok = ($masque -band $e.Min) -eq $e.Min
+    [pscustomobject]@{ SousCategorie = $e.Nom; Exige = $e.Min; Effectif = $masque; Conforme = $ok }
+    if (-not $ok -and $Apply -and $PSCmdlet.ShouldProcess($e.Nom, 'auditpol /set')) {
+        $nouveau = $masque -bor $e.Min
+        $s = if ($nouveau -band 1) { 'enable' } else { 'disable' }; $f = if ($nouveau -band 2) { 'enable' } else { 'disable' }
+        & auditpol.exe /set /subcategory:$($e.Guid) /success:$s /failure:$f | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "auditpol /set a échoué pour $($e.Nom)" }
+    }
 }
 ```
 
@@ -8482,6 +8620,87 @@ if (-not $Apply) {
 
 </details>
 
+### RMP-PROTO-034
+
+**Audit avancé insuffisant sur un contrôleur de domaine**
+
+*Insufficient advanced audit policy on a domain controller*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 2 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `audit_policy` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1562.002 ; <https://learn.microsoft.com/windows-server/identity/ad-ds/plan/security-best-practices/audit-policy-recommendations> |
+
+Un contrôleur de domaine dont la stratégie d'audit avancé n'enregistre pas l'authentification Kerberos, la gestion des comptes et des groupes, les modifications de l'annuaire, les ouvertures de session ni les changements de la stratégie d'audit ne permet ni de détecter les attaques courantes (Kerberoasting, DCSync, ajout à un groupe privilégié, Golden Ticket) ni de reconstituer un incident. Rempart lit l'audit.csv des GPO qui s'appliquent au DC (Default Domain Controllers Policy comprise) et compare, par sous-catégorie (identifiée par son GUID, donc indépendante de la langue), le réglage effectif à l'audit recommandé par Microsoft et l'ANSSI. Une sous-catégorie qu'aucune GPO ne définit est comptée sans audit : les défauts de Windows ne sont pas évalués. L'audit posé localement (auditpol) n'est pas lisible à distance, et l'audit hérité (GptTmpl.inf) n'est pas évalué.
+
+Condition :
+
+```
+obj.role == "dc" && len(obj.missing) > 0
+```
+
+**Correction** (effort 2) : Dans la GPO des contrôleurs de domaine (Default Domain Controllers Policy ou une GPO dédiée liée à l'UO Domain Controllers), configurer la stratégie d'audit avancée (Configuration de l'ordinateur > Paramètres Windows > Paramètres de sécurité > Configuration avancée de la stratégie d'audit) pour les sous-catégories listées, et activer « Forcer les paramètres de sous-catégorie de la stratégie d'audit à remplacer ceux de la catégorie » (SCENoApplyLegacyAuditPolicy = 1). Dimensionner le journal Sécurité et l'exporter vers un collecteur central.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-PROTO-034 - Audit avancé d'un contrôleur de domaine.
+.DESCRIPTION
+    À exécuter sur le serveur concerné, en administrateur local. Affiche,
+    pour chaque sous-catégorie exigée (par GUID, indépendant de la langue),
+    l'état local de l'audit avancé. Avec -Apply, active localement ce qui
+    manque. Un réglage local n'est durable que s'il est reporté dans la
+    GPO du rôle (Configuration avancée de la stratégie d'audit) : sinon la
+    GPO le réécrit. Masque : 1 réussite, 2 échec.
+.EXAMPLE
+    .\RMP-PROTO-034.ps1
+    .\RMP-PROTO-034.ps1 -Apply
+#>
+[CmdletBinding(SupportsShouldProcess)]
+param([switch] $Apply)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$exigences = @(
+    @{ Guid = '{0CCE923F-69AE-11D9-BED3-505054503030}'; Nom = 'Validation des informations d'identification'; Min = 3 }
+    @{ Guid = '{0CCE9242-69AE-11D9-BED3-505054503030}'; Nom = 'Service d'authentification Kerberos'; Min = 3 }
+    @{ Guid = '{0CCE9240-69AE-11D9-BED3-505054503030}'; Nom = 'Opérations de ticket de service Kerberos'; Min = 3 }
+    @{ Guid = '{0CCE9235-69AE-11D9-BED3-505054503030}'; Nom = 'Gestion des comptes d'utilisateurs'; Min = 3 }
+    @{ Guid = '{0CCE9236-69AE-11D9-BED3-505054503030}'; Nom = 'Gestion des comptes d'ordinateurs'; Min = 1 }
+    @{ Guid = '{0CCE9237-69AE-11D9-BED3-505054503030}'; Nom = 'Gestion des groupes de sécurité'; Min = 1 }
+    @{ Guid = '{0CCE923A-69AE-11D9-BED3-505054503030}'; Nom = 'Autres événements de gestion des comptes'; Min = 1 }
+    @{ Guid = '{0CCE923B-69AE-11D9-BED3-505054503030}'; Nom = 'Accès au service d'annuaire'; Min = 2 }
+    @{ Guid = '{0CCE923C-69AE-11D9-BED3-505054503030}'; Nom = 'Modification du service d'annuaire'; Min = 1 }
+    @{ Guid = '{0CCE9215-69AE-11D9-BED3-505054503030}'; Nom = 'Ouverture de session'; Min = 3 }
+    @{ Guid = '{0CCE921B-69AE-11D9-BED3-505054503030}'; Nom = 'Ouverture de session spéciale'; Min = 1 }
+    @{ Guid = '{0CCE922F-69AE-11D9-BED3-505054503030}'; Nom = 'Modification de la stratégie d'audit'; Min = 1 }
+    @{ Guid = '{0CCE9228-69AE-11D9-BED3-505054503030}'; Nom = 'Utilisation de privilèges sensibles'; Min = 3 }
+)
+foreach ($e in $exigences) {
+    $csv = & auditpol.exe /get /subcategory:$($e.Guid) /r | ConvertFrom-Csv
+    $actuel = [string]$csv.'Inclusion Setting'
+    $reussite = ($actuel -match 'Success|Réussite|Succès') ; $echec = ($actuel -match 'Failure|Échec|Echec')
+    $masque = [int]$reussite + 2 * [int]$echec
+    $ok = ($masque -band $e.Min) -eq $e.Min
+    [pscustomobject]@{ SousCategorie = $e.Nom; Exige = $e.Min; Effectif = $masque; Conforme = $ok }
+    if (-not $ok -and $Apply -and $PSCmdlet.ShouldProcess($e.Nom, 'auditpol /set')) {
+        $nouveau = $masque -bor $e.Min
+        $s = if ($nouveau -band 1) { 'enable' } else { 'disable' }; $f = if ($nouveau -band 2) { 'enable' } else { 'disable' }
+        & auditpol.exe /set /subcategory:$($e.Guid) /success:$s /failure:$f | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "auditpol /set a échoué pour $($e.Nom)" }
+    }
+}
+```
+
+</details>
+
 ### RMP-PROTO-005
 
 **Niveau fonctionnel du domaine inférieur à Windows Server 2016**
@@ -8692,6 +8911,67 @@ foreach ($v in $values) {
     Write-Host "$($v.Name) = $($v.Want) écrit dans la GPO « $GpoName »."
 }
 Write-Host 'Appliqué au prochain rafraîchissement (gpupdate /force sur les DC).'
+```
+
+</details>
+
+### RMP-PROTO-035
+
+**Corbeille Active Directory non activée**
+
+*Active Directory Recycle Bin not enabled*
+
+| | |
+|---|---|
+| Sévérité | faible |
+| Niveau ANSSI | 3 |
+| Poids | 2 |
+| Statut | stable (révision 1) |
+| Collection | `domains` |
+| Sources requises | `ldap`, `ldap_forest` |
+| Références | <https://learn.microsoft.com/windows-server/identity/ad-ds/get-started/adac/introduction-to-active-directory-administrative-center-enhancements--level-100-#ad_recycle_bin_mgmt> |
+
+La corbeille Active Directory (fonctionnalité facultative « Recycle Bin Feature ») conserve les objets supprimés avec tous leurs attributs, ce qui permet de restaurer un utilisateur, un groupe ou une unité d'organisation effacés par erreur ou par un attaquant, sans restauration faisant autorité d'une sauvegarde. Sans elle, un objet supprimé perd ses appartenances et la plupart de ses attributs. Elle exige le niveau fonctionnel de forêt Windows Server 2008 R2 ; son activation est irréversible. Rempart lit l'attribut msDS-EnabledFeatureBL de la fonctionnalité dans la partition de configuration.
+
+Condition :
+
+```
+obj.recycleBinKnown && obj.recycleBinAvailable && !obj.recycleBinEnabled
+```
+
+**Correction** (effort 1) : Activer la corbeille Active Directory pour la forêt (Enable-ADOptionalFeature), avec un compte Enterprise Admins. L'opération est irréversible et ne perturbe pas les services ; elle augmente un peu la taille de la base NTDS (les objets supprimés sont conservés pendant la durée de vie des objets supprimés, 180 jours par défaut).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-035 - Active la corbeille Active Directory.
+.DESCRIPTION
+    Affiche l'état de la corbeille. Avec -Apply, l'active pour toute la
+    forêt. Irréversible. Compte Enterprise Admins, niveau fonctionnel de
+    forêt 2008 R2 ou plus. Simulation par défaut.
+.EXAMPLE
+    .\RMP-PROTO-035.ps1
+    .\RMP-PROTO-035.ps1 -Apply
+#>
+[CmdletBinding(SupportsShouldProcess)]
+param([switch] $Apply)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$feature = Get-ADOptionalFeature -Filter "Name -eq 'Recycle Bin Feature'"
+Write-Host ("Corbeille AD : " + $(if ($feature.EnabledScopes.Count -gt 0) { 'activée' } else { 'désactivée' }))
+if ($feature.EnabledScopes.Count -eq 0) {
+    $forest = (Get-ADForest).Name
+    if ($Apply -and $PSCmdlet.ShouldProcess($forest, 'Activer la corbeille AD (irréversible)')) {
+        Enable-ADOptionalFeature -Identity $feature -Scope ForestOrConfigurationSet -Target $forest -Confirm:$false
+        Write-Host 'Corbeille activée.'
+    } else {
+        Write-Host 'Simulation : relancer avec -Apply pour activer (irréversible).'
+    }
+}
 ```
 
 </details>

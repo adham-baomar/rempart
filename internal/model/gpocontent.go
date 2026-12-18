@@ -43,6 +43,11 @@ type GPOContent struct {
 	// (v1.8). Elle ne s'applique que depuis une GPO liée à la racine du
 	// domaine. Nil si la section est absente.
 	KerberosPolicy *KerberosPolicy `json:"kerberos_policy,omitempty"`
+	// AuditPolicy : stratégie d'audit avancée de la partie ordinateur
+	// (Machine/Microsoft/Windows NT/Audit/audit.csv, v1.8) ; AuditFile : le
+	// fichier existe (même vide).
+	AuditPolicy []AuditSetting `json:"audit_policy,omitempty"`
+	AuditFile   bool           `json:"audit_file,omitempty"`
 	// Truncated : une limite (nombre ou taille de fichiers) a été atteinte.
 	Truncated bool `json:"truncated,omitempty"`
 	// Error : lecture impossible ou partielle de la GPO.
@@ -170,4 +175,20 @@ type KerberosPolicy struct {
 	MaxServiceAge *int `json:"max_service_age_minutes,omitempty"`
 	// MaxClockSkew : tolérance de synchronisation des horloges, en minutes.
 	MaxClockSkew *int `json:"max_clock_skew_minutes,omitempty"`
+}
+
+// Bits d'un paramètre d'audit avancé (colonne « Setting Value » d'audit.csv).
+const (
+	AuditSuccess = 1
+	AuditFailure = 2
+)
+
+// AuditSetting est une sous-catégorie d'audit avancé définie par une GPO.
+type AuditSetting struct {
+	// GUID : identifiant de la sous-catégorie, en minuscules sans accolades
+	// (indépendant de la langue du système).
+	GUID string `json:"guid"`
+	Name string `json:"name,omitempty"`
+	// Value : combinaison de AuditSuccess et AuditFailure (0 : pas d'audit).
+	Value int `json:"value"`
 }
