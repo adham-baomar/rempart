@@ -115,6 +115,9 @@ func dch(name string, opts ...func(*enrich.DCHardening)) enrich.DCHardening {
 		StrongMappingReason: "build 20348.4300 à jour de septembre 2025 ou après : application complète imposée",
 		SchannelMapping:     0x18, SchannelMappingLabel: "0x18 (S4U2Self, S4U2Self explicite)", SchannelMappingOrigin: "registre du DC (non configuré : défaut de Windows)",
 		CoercionProbed: true, CoercionExposed: []string{}, CoercionUntested: []string{},
+		SMBEncryptData: 1, SMBRejectUnencrypted: 1, SMBEncryptionRequired: true, SMBEncryptionOrigin: "registre du DC",
+		SMBEncryptionLabel:           "chiffrement exigé pour tous les partages, clients sans chiffrement refusés",
+		SMBClientEncryptionSupported: true, SMBClientEncryptionRequired: true, SMBClientEncryptionOrigin: "stratégie lue dans le registre du DC",
 	}
 	for _, o := range opts {
 		o(&h)
@@ -1069,6 +1072,29 @@ func batchCases() []batchCase {
 			dch("DC03$", func(h *enrich.DCHardening) { h.CoercionProbed = false }),
 		), []string{"DC01$"}, `sur MS-EFSR (\pipe\lsarpc), MS-DFSNM (\pipe\netdfs).`},
 
+		{"RMP-PROTO-036", dcs(
+			dch("DC01$", func(h *enrich.DCHardening) {
+				h.SMBEncryptionRequired, h.SMBEncryptionOrigin = false, "registre du DC (non configuré : défaut de Windows)"
+				h.SMBEncryptionLabel = "chiffrement non exigé (EncryptData = 0)"
+			}),
+			dch("DC02$", func(h *enrich.DCHardening) {
+				h.SMBEncryptionRequired, h.SMBEncryptionOrigin = false, "registre du DC"
+				h.SMBEncryptionLabel = "chiffrement exigé mais clients sans chiffrement acceptés (RejectUnencryptedAccess = 0, source : registre du DC)"
+			}),
+			dch("DC03$", func(h *enrich.DCHardening) { h.RegistryRead, h.SMBEncryptionRequired = false, false }),
+			dch("DC04$"),
+		), []string{"DC01$", "DC02$"}, "Le contrôleur de domaine DC01$ : chiffrement non exigé (EncryptData = 0) (source : registre du DC (non configuré : défaut de Windows))."},
+		{"RMP-PROTO-037", dcs(
+			dch("DC01$", func(h *enrich.DCHardening) {
+				h.WindowsVersion, h.SMBClientEncryptionSupported, h.SMBClientEncryptionRequired = "26100.4000", true, false
+				h.SMBClientEncryptionOrigin = "registre du DC (non configuré : défaut de Windows)"
+			}),
+			dch("DC02$", func(h *enrich.DCHardening) {
+				h.SMBClientEncryptionSupported, h.SMBClientEncryptionRequired = false, false
+			}),
+			dch("DC03$"),
+		), []string{"DC01$"}, "Le client SMB du contrôleur de domaine DC01$ (build 26100.4000) n'exige pas le chiffrement (source : registre du DC (non configuré : défaut de Windows))."},
+
 		{"RMP-PKI-015", enrich.Result{CRLs: []enrich.CRL{
 			crl("HIT-EXPIRED", func(c *enrich.CRL) { c.Expired, c.HoursRemaining = true, -5 }),
 			crl("HIT-OVERDUE", func(c *enrich.CRL) { c.PublishOverdue = true }),
@@ -1253,8 +1279,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 109 {
-		t.Errorf("%d règles intégrées, 109 attendues", len(rs))
+	if len(rs) != 111 {
+		t.Errorf("%d règles intégrées, 111 attendues", len(rs))
 	}
 }
 

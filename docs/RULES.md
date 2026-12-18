@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-109 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+111 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -145,6 +145,8 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-011](#rmp-proto-011) | faible | Mot de passe LAPS expiré depuis plus de 30 jours sur un ordinateur actif |
 | [RMP-PROTO-029](#rmp-proto-029) | faible | Contrôleurs de domaine sans audit de NTLM |
 | [RMP-PROTO-035](#rmp-proto-035) | faible | Corbeille Active Directory non activée |
+| [RMP-PROTO-036](#rmp-proto-036) | faible | Chiffrement SMB non exigé par un contrôleur de domaine |
+| [RMP-PROTO-037](#rmp-proto-037) | faible | Client SMB d'un contrôleur de domaine sans chiffrement exigé |
 
 ## Comptes privilégiés
 
@@ -8979,6 +8981,193 @@ if ($feature.EnabledScopes.Count -eq 0) {
         Write-Host 'Simulation : relancer avec -Apply pour activer (irréversible).'
     }
 }
+```
+
+</details>
+
+### RMP-PROTO-036
+
+**Chiffrement SMB non exigé par un contrôleur de domaine**
+
+*SMB encryption not required by a domain controller*
+
+| | |
+|---|---|
+| Sévérité | faible |
+| Niveau ANSSI | 4 |
+| Poids | 2 |
+| Statut | stable (révision 1) |
+| Collection | `dc_hardening` |
+| Sources requises | `ldap`, `rpc_dc_registry` |
+| Références | MITRE ATT&CK T1040, T1557 ; <https://learn.microsoft.com/windows-server/storage/file-server/smb-security-hardening> ; <https://learn.microsoft.com/powershell/module/smbshare/set-smbserverconfiguration> |
+
+Le serveur SMB du contrôleur de domaine n'exige pas le chiffrement (Set-SmbServerConfiguration -EncryptData, valeur EncryptData de LanmanServer\Parameters à 0 ou absente), ou l'exige tout en acceptant les clients qui ne chiffrent pas (RejectUnencryptedAccess à 0). Les échanges avec SYSVOL et NETLOGON (scripts, fichiers de GPO, Groups.xml) et les canaux nommés RPC transportés par SMB circulent alors en clair sur le réseau : la signature les protège contre l'altération, pas contre la lecture. Mesure de défense en profondeur recommandée par Microsoft pour les serveurs sensibles ; elle exige SMB 3.0 ou plus chez les clients (Windows 8 et Windows Server 2012 au minimum). La valeur est lue dans le registre de chaque DC (collecte sous Windows avec --auth sspi) : Windows n'écrit pas une valeur restée au défaut, une valeur absente vaut donc « non exigé ». Le chiffrement activé partage par partage (Set-SmbShare -EncryptData) n'est pas évalué.
+
+Condition :
+
+```
+obj.registryRead && !obj.smbEncryptionRequired
+```
+
+**Correction** (effort 2) : Vérifier d'abord qu'aucun client SMB antérieur à 3.0 ne se connecte aux contrôleurs de domaine (sessions SMB ouvertes, dialecte inférieur à 3.0), puis exiger le chiffrement sur chaque DC : Set-SmbServerConfiguration -EncryptData $true -RejectUnencryptedAccess $true. Pour un réglage centralisé, pousser EncryptData = 1 par une préférence de registre (GPP) dans la GPO des contrôleurs de domaine. Garder la signature SMB exigée (RMP-PROTO-025).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-036 - Chiffrement SMB exigé par les contrôleurs de domaine.
+.DESCRIPTION
+    Interroge chaque contrôleur de domaine à distance (WinRM) : réglage du
+    serveur SMB (EncryptData, RejectUnencryptedAccess) et sessions SMB
+    ouvertes dont le dialecte est inférieur à 3.0 (clients qui seraient
+    refusés une fois le chiffrement exigé).
+    Par défaut, simulation seulement. Avec -Apply, exige le chiffrement
+    (Set-SmbServerConfiguration -EncryptData $true
+    -RejectUnencryptedAccess $true) sur les DC non conformes sans client
+    SMB 2 ou 1 connecté ; -Force passe outre ces clients. Retour arrière :
+    Set-SmbServerConfiguration -EncryptData $false -Force.
+.EXAMPLE
+    .\RMP-PROTO-036.ps1
+.EXAMPLE
+    .\RMP-PROTO-036.ps1 -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [switch] $Apply,
+    [switch] $Force
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$probe = {
+    $c = Get-SmbServerConfiguration
+    $legacy = @(Get-SmbSession | Where-Object { [version]$_.Dialect -lt [version]'3.0' } |
+        ForEach-Object { "$($_.ClientComputerName) ($($_.ClientUserName), SMB $($_.Dialect))" })
+    [pscustomobject]@{ EncryptData = $c.EncryptData; Reject = $c.RejectUnencryptedAccess; Legacy = $legacy }
+}
+$todo = @()
+foreach ($dc in Get-ADDomainController -Filter * -Server $Domain) {
+    try { $r = Invoke-Command -ComputerName $dc.HostName -ScriptBlock $probe }
+    catch { Write-Warning "$($dc.HostName) : injoignable ($($_.Exception.Message))"; continue }
+    $ok = $r.EncryptData -and $r.Reject
+    [pscustomobject]@{
+        DC = $dc.HostName; EncryptData = $r.EncryptData; RejectUnencryptedAccess = $r.Reject
+        ClientsAvantSMB3 = ($r.Legacy -join ' ; '); Conforme = $ok
+    }
+    if (-not $ok) { $todo += [pscustomobject]@{ Host = $dc.HostName; Legacy = $r.Legacy.Count } }
+}
+if ($todo.Count -eq 0) { Write-Host 'Tous les contrôleurs de domaine exigent le chiffrement SMB.'; return }
+if (-not $Apply) {
+    Write-Host "Simulation : $($todo.Count) DC non conforme(s). Relancer avec -Apply pour exiger le chiffrement SMB."
+    return
+}
+foreach ($t in $todo) {
+    if ($t.Legacy -gt 0 -and -not $Force) {
+        Write-Warning "$($t.Host) : $($t.Legacy) session(s) SMB antérieure(s) à 3.0 ; ignoré (relancer avec -Force après vérification)."
+        continue
+    }
+    Invoke-Command -ComputerName $t.Host -ScriptBlock {
+        Set-SmbServerConfiguration -EncryptData $true -RejectUnencryptedAccess $true -Force
+    }
+    Write-Host "$($t.Host) : chiffrement SMB exigé."
+}
+```
+
+</details>
+
+### RMP-PROTO-037
+
+**Client SMB d'un contrôleur de domaine sans chiffrement exigé**
+
+*SMB client of a domain controller does not require encryption*
+
+| | |
+|---|---|
+| Sévérité | faible |
+| Niveau ANSSI | 4 |
+| Poids | 1 |
+| Statut | stable (révision 1) |
+| Collection | `dc_hardening` |
+| Sources requises | `ldap`, `rpc_dc_registry` |
+| Références | MITRE ATT&CK T1040, T1557 ; <https://learn.microsoft.com/windows-server/storage/file-server/configure-smb-client-require-encryption> ; <https://learn.microsoft.com/windows/client-management/mdm/policy-csp-lanmanworkstation> |
+
+Le client SMB du contrôleur de domaine n'exige pas le chiffrement (stratégie « Réseau > Station de travail LanMan > Exiger le chiffrement », RequireEncryption). Les connexions SMB sortantes du DC (vers un autre DC, un serveur de fichiers, une autorité de certification) peuvent alors circuler en clair, et un serveur malveillant ou usurpé peut négocier une session non chiffrée. Le réglage n'existe qu'à partir de Windows Server 2025 (build 26100) : un DC plus ancien n'est pas relevé. La stratégie, lue dans le registre du DC, l'emporte sur le réglage local (Set-SmbClientConfiguration -RequireEncryption) ; une stratégie désactivée retire l'exigence. Une fois exigé, le DC refuse tout serveur qui ne chiffre pas (SMB antérieur à 3.0, certains NAS).
+
+Condition :
+
+```
+obj.registryRead && obj.smbClientEncryptionSupported && !obj.smbClientEncryptionRequired
+```
+
+**Correction** (effort 2) : Dans la GPO des contrôleurs de domaine, activer « Configuration ordinateur > Modèles d'administration > Réseau > Station de travail LanMan > Exiger le chiffrement » (modèles d'administration Windows 11 24H2 ou ultérieurs ; valeur RequireEncryption = 1 sous HKLM\SOFTWARE\Policies\Microsoft\Windows\LanmanWorkstation). Vérifier au préalable que chaque serveur SMB joint par les DC prend en charge le chiffrement SMB 3.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory, GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PROTO-037 - Chiffrement exigé par le client SMB des contrôleurs de domaine (Windows Server 2025).
+.DESCRIPTION
+    Lit sur chaque contrôleur de domaine (registre à distance) le build de
+    Windows et RequireEncryption (stratégie, puis réglage local), et
+    indique les DC Windows Server 2025 ou ultérieurs qui ne l'exigent pas.
+    Par défaut, simulation seulement. Avec -Apply, sauvegarde la GPO
+    indiquée (Backup-GPO) puis y écrit la stratégie (Set-GPRegistryValue) ;
+    lier cette GPO à l'UO Domain Controllers si ce n'est pas déjà le cas.
+    Les DC plus anciens ignorent la valeur.
+.EXAMPLE
+    .\RMP-PROTO-037.ps1
+.EXAMPLE
+    .\RMP-PROTO-037.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [string] $GpoName = 'Default Domain Controllers Policy',
+    [switch] $Apply,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-037')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$polKey = 'SOFTWARE\Policies\Microsoft\Windows\LanmanWorkstation'
+$locKey = 'SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters'
+$name = 'RequireEncryption'
+$bad = 0
+foreach ($dc in Get-ADDomainController -Filter * -Server $Domain) {
+    try {
+        $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+        $cv = $hklm.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion')
+        $build = [int]$cv.GetValue('CurrentBuildNumber')
+        $p = $hklm.OpenSubKey($polKey); $pv = if ($p) { $p.GetValue($name) } else { $null }
+        $l = $hklm.OpenSubKey($locKey); $lv = if ($l) { $l.GetValue($name) } else { $null }
+        $hklm.Close()
+    } catch { Write-Warning "$($dc.HostName) : registre illisible ($($_.Exception.Message))"; continue }
+    if ($build -lt 26100) {
+        [pscustomobject]@{ DC = $dc.HostName; Build = $build; Valeur = 'non pris en charge'; Conforme = $true }
+        continue
+    }
+    $v = if ($null -ne $pv) { $pv } else { $lv }
+    $ok = $null -ne $v -and [int]$v -eq 1
+    if (-not $ok) { $bad++ }
+    $state = if ($null -ne $pv) { "stratégie = $pv" } elseif ($null -ne $lv) { "local = $lv" } else { 'non configuré' }
+    [pscustomobject]@{ DC = $dc.HostName; Build = $build; Valeur = $state; Conforme = $ok }
+}
+if ($bad -eq 0) { Write-Host 'Aucun contrôleur de domaine Windows Server 2025 sans chiffrement client exigé.'; return }
+if (-not $Apply) {
+    Write-Host "Simulation : $bad DC non conforme(s). Relancer avec -Apply pour écrire $name = 1 dans la GPO « $GpoName »."
+    return
+}
+$gpo = Get-GPO -Name $GpoName -Domain $Domain
+New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-037' | Out-Null
+Write-Host "GPO sauvegardée dans $BackupDirectory"
+Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$polKey" -ValueName $name -Type DWord -Value 1 | Out-Null
+Write-Host "$name = 1 écrit dans la GPO « $GpoName » ; appliqué au prochain rafraîchissement (gpupdate /force sur les DC)."
 ```
 
 </details>
