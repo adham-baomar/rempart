@@ -1,0 +1,74 @@
+# rules/ad/acl/RMP-ACL-022.yaml
+id: RMP-ACL-022
+schema_version: 1
+revision: 1
+status: stable
+title: Chemin vers le Tier 0 passant par une délégation Kerberos
+description: >
+  Un principal non privilégié atteint le Tier 0 en enchaînant, entre autres, une
+  délégation Kerberos : RBCD (msDS-AllowedToActOnBehalfOfOtherIdentity),
+  délégation contrainte vers l'hôte d'un service, ou délégation non contrainte
+  combinée à la coercition d'un contrôleur de domaine. Chaque maillon paraît
+  anodin isolément ; la chaîne donne le contrôle du domaine. Le chemin rapporté
+  est le plus court ; les chemins qui ne tiennent que par une condition non
+  vérifiée sont affichés dans le rapport sans compter dans le score.
+i18n:
+  en:
+    title: Path to Tier 0 through Kerberos delegation
+category: acl_delegation
+severity: high
+anssi_level: 2
+weight: 8
+saturation: 4
+tiering: any
+tags: [acl, tier0, attack-path, delegation, rbcd]
+references:
+  mitre:
+    - T1558
+    - T1134.001
+target:
+  collection: attack_paths
+  requires: [ldap, ldap_sd]
+condition:
+  engine: expr
+  # Chemins certains uniquement : les chemins conditionnels sont affichés dans
+  # le rapport (section « Chemins d'attaque ») mais ne comptent pas.
+  where: |
+    obj.viaKerberos && !obj.conditional && !obj.sourceForeignAdmin
+evidence:
+  fields:
+    - name
+    - sourceKind
+    - target
+    - length
+    - steps
+  message: >-
+    {{ .name }} ({{ .sourceKind }}) atteint {{ .target }} en {{ .length }} pas : {{ join .steps " ; " }}.
+remediation:
+  summary: >
+    Couper le chemin au maillon le plus simple : retirer le principal de
+    msDS-AllowedToActOnBehalfOfOtherIdentity de la cible, retirer le SPN de
+    msDS-AllowedToDelegateTo, supprimer la délégation non contrainte (utiliser la
+    contrainte basée sur les ressources) ou protéger les comptes sensibles
+    (Protected Users, « compte sensible, ne peut pas être délégué »).
+  effort: 3
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-022 - Liste les comptes avec délégation Kerberos.
+    .DESCRIPTION
+        Lecture seule : aucun changement n'est effectué. Le correctif dépend du
+        maillon choisi pour couper le chemin (voir les pas du constat).
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0]
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    Get-ADObject -Server $Server -LDAPFilter '(|(msDS-AllowedToDelegateTo=*)(msDS-AllowedToActOnBehalfOfOtherIdentity=*)(userAccountControl:1.2.840.113556.1.4.803:=524288))' `
+        -Properties sAMAccountName, userAccountControl, 'msDS-AllowedToDelegateTo' |
+        Select-Object sAMAccountName, userAccountControl, @{n='AllowedToDelegateTo';e={$_.'msDS-AllowedToDelegateTo' -join ', '}} |
+        Format-Table -AutoSize

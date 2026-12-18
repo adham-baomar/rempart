@@ -43,6 +43,9 @@ type Report struct {
 	// Tiering : arborescence de tiering retenue (absente des rapports
 	// antérieurs à la v1.2).
 	Tiering *Tiering `json:"tiering,omitempty"`
+	// AttackPaths : chemins vers le Tier 0 et mesure « pas jusqu'au Tier 0 »
+	// (v2.0-beta) ; absent sans aucun chemin.
+	AttackPaths *AttackPaths `json:"attack_paths,omitempty"`
 	// Compliance : matrice de conformité par exigence (absente des rapports
 	// antérieurs à la v2.0).
 	Compliance *compliance.Matrix `json:"compliance,omitempty"`

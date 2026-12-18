@@ -353,6 +353,9 @@ func batchCases() []batchCase {
 	paths := func(ps ...enrich.ControlPath) enrich.Result {
 		return enrich.Result{ControlPaths: ps}
 	}
+	attackPaths := func(ps ...enrich.ControlPath) enrich.Result {
+		return enrich.Result{AttackPaths: ps}
+	}
 	path := func(name string, f func(*enrich.ControlPath)) enrich.ControlPath {
 		p := enrich.ControlPath{
 			Name: name, SourceKind: "group", Enabled: true,
@@ -982,6 +985,23 @@ func batchCases() []batchCase {
 			path("ok_emea_user", func(p *enrich.ControlPath) { p.SourceDomain = "emea.corp.local" }),
 		), []string{"hit_emea"}, "hit_emea (domaine emea.corp.local) atteint Domain Admins"},
 
+		{"RMP-ACL-022", attackPaths(
+			path("hit_rbcd", func(p *enrich.ControlPath) { p.Techniques, p.ViaKerberos = []string{"rbcd"}, true }),
+			path("ok_conditional", func(p *enrich.ControlPath) {
+				p.Techniques, p.ViaKerberos, p.Conditional = []string{"constrained"}, true, true
+			}),
+			path("ok_adcs", func(p *enrich.ControlPath) { p.Techniques, p.ViaADCS = []string{"adcs"}, true }),
+			path("ok_foreign", func(p *enrich.ControlPath) {
+				p.Techniques, p.ViaKerberos, p.SourceDomain, p.SourceForeignAdmin = []string{"rbcd"}, true, "emea.corp.local", true
+			}),
+		), []string{"hit_rbcd"}, "hit_rbcd (group) atteint Domain Admins en 1 pas"},
+		{"RMP-ACL-023", attackPaths(
+			path("hit_esc", func(p *enrich.ControlPath) { p.Techniques, p.ViaADCS = []string{"adcs"}, true }),
+			path("ok_mixed", func(p *enrich.ControlPath) {
+				p.Techniques, p.ViaADCS, p.ViaKerberos = []string{"adcs", "rbcd"}, true, true
+			}),
+			path("ok_conditional", func(p *enrich.ControlPath) { p.Techniques, p.ViaADCS, p.Conditional = []string{"adcs"}, true, true }),
+		), []string{"hit_esc"}, "hit_esc (group) atteint Domain Admins en 1 pas"},
 		{"RMP-ACL-003", paths(
 			path("hit_helpdesk", func(p *enrich.ControlPath) {}),
 			path("ok_dcsync", func(p *enrich.ControlPath) { p.DCSync = true }),
@@ -1239,6 +1259,7 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.Authorities = slices.DeleteFunc(slices.Clone(er.Authorities), func(a enrich.Authority) bool { return in(a.Name) })
 	er.Domains = slices.DeleteFunc(slices.Clone(er.Domains), func(d enrich.Domain) bool { return in(d.Name) })
 	er.ControlPaths = slices.DeleteFunc(slices.Clone(er.ControlPaths), func(p enrich.ControlPath) bool { return in(p.Name) })
+	er.AttackPaths = slices.DeleteFunc(slices.Clone(er.AttackPaths), func(p enrich.ControlPath) bool { return in(p.Name) })
 	er.Trusts = slices.DeleteFunc(slices.Clone(er.Trusts), func(t enrich.Trust) bool { return in(t.Partner) })
 	er.Tier1Paths = slices.DeleteFunc(slices.Clone(er.Tier1Paths), func(p enrich.ControlPath) bool { return in(p.Name) })
 	er.MemberServers = slices.DeleteFunc(slices.Clone(er.MemberServers), func(m enrich.MemberServer) bool { return in(m.SAMAccountName) })
@@ -1279,8 +1300,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 111 {
-		t.Errorf("%d règles intégrées, 111 attendues", len(rs))
+	if len(rs) != 113 {
+		t.Errorf("%d règles intégrées, 113 attendues", len(rs))
 	}
 }
 

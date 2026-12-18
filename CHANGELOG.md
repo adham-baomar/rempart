@@ -3,6 +3,40 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.0.0-beta.1] - 2026-12-19
+
+Étape 1 de la v2.0-beta : graphe multi-sauts vers le Tier 0. 113 règles (111 + 2) ; formats de
+snapshot inchangés (aucune nouvelle collecte), rapport JSON enrichi d'un champ additif.
+
+### Ajouté (v2.0-beta, étape 1 : chemins d'attaque multi-sauts)
+
+- Le graphe de chemins vers le Tier 0 (ACL, groupes, GPO) reçoit des arêtes qui ne viennent pas
+  d'une ACL (`internal/enrich/hops.go`) : RBCD (principaux de
+  `msDS-AllowedToActOnBehalfOfOtherIdentity`), délégation contrainte vers l'hôte d'un SPN
+  (conditionnelle sans transition de protocole), délégation non contrainte combinée à la
+  coercition d'un DC (certaine si `--rpc-coercion-probe` a trouvé une interface exposée,
+  conditionnelle sinon), AD CS (ESC1 et ESC6 sur modèle publié, ESC4 écriture sur le modèle, ESC5
+  écriture sur l'autorité, ESC7 gestion de l'autorité, ESC2/ESC3 en conditionnel ; conditionnel
+  aussi si aucune autorité n'est dans NTAuthCertificates). Les arêtes se combinent aux
+  appartenances et aux ACL : un chemin peut enchaîner par exemple AddMember sur un groupe, puis
+  l'inscription de ce groupe sur un modèle ESC1.
+- Nouvelle collection `attack_paths` : chemins dont le plus court chemin utilise au moins une de
+  ces arêtes, calculés deux fois (arêtes certaines, puis toutes) pour qu'un chemin conditionnel ne
+  masque pas un chemin certain plus long. `control_paths` et donc RMP-ACL-003 à 006 ne changent
+  pas.
+- **RMP-ACL-022** (élevée) : chemin vers le Tier 0 passant par une délégation Kerberos.
+  **RMP-ACL-023** (élevée) : chemin passant par AD CS (sans délégation). Seuls les chemins certains
+  comptent ; les conditionnels sont affichés dans le rapport sans pénalité.
+- Rapport : section HTML « Chemins d'attaque vers le Tier 0 » (chemin de bout en bout, une ligne par
+  pas, badge « conditionnel » et condition) et champ JSON `attack_paths` : mesure « pas jusqu'au
+  Tier 0 » (minimum, répartition par nombre de pas et par technique, chemins ouverts à tous),
+  les 100 chemins les plus courts avec leur `chain`. Pour chaque principal, le plus court chemin
+  certain, ACL ou non ; absent s'il n'y a aucun chemin.
+- Charge : 60 000 utilisateurs, 20 000 ordinateurs et 3 000 groupes imbriqués sont enrichis en
+  1,4 s environ (test `TestAttackPathsScale`) ; le calcul reste linéaire (deux parcours en largeur).
+- Limites : un compromis d'hôte ne donne pas les comptes qui s'y connectent (sessions) ; Protected
+  Users et « compte sensible » ne sont pas pris en compte pour les arêtes de délégation.
+
 ## [2.0.0-alpha] - 2026-12-19
 
 Version alpha : matrice de conformité ANSSI/CIS, exceptions, diff par exigence et tendance

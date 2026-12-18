@@ -1,0 +1,74 @@
+# rules/ad/acl/RMP-ACL-023.yaml
+id: RMP-ACL-023
+schema_version: 1
+revision: 1
+status: stable
+title: Chemin vers le Tier 0 passant par AD CS
+description: >
+  Un principal non privilégié atteint le Tier 0 grâce à AD CS : inscription à un
+  modèle qui permet d'obtenir un certificat d'authentification au nom d'un autre
+  compte (ESC1, ESC6), écriture sur un modèle (ESC4) ou sur l'autorité (ESC5),
+  ou gestion de l'autorité (ESC7), éventuellement après d'autres pas (groupes,
+  droits). Le certificat obtenu permet de s'authentifier comme un administrateur
+  du domaine. Le chemin rapporté est le plus court ; les chemins qui ne tiennent
+  que par une condition non vérifiée sont affichés sans compter dans le score.
+i18n:
+  en:
+    title: Path to Tier 0 through AD CS
+category: acl_delegation
+severity: high
+anssi_level: 2
+weight: 8
+saturation: 3
+tiering: any
+tags: [acl, tier0, attack-path, adcs]
+references:
+  mitre:
+    - T1558
+    - T1134.001
+target:
+  collection: attack_paths
+  requires: [ldap, ldap_sd]
+condition:
+  engine: expr
+  # Chemins certains uniquement : les chemins conditionnels sont affichés dans
+  # le rapport (section « Chemins d'attaque ») mais ne comptent pas.
+  where: |
+    obj.viaAdcs && !obj.viaKerberos && !obj.conditional && !obj.sourceForeignAdmin
+evidence:
+  fields:
+    - name
+    - sourceKind
+    - target
+    - length
+    - steps
+  message: >-
+    {{ .name }} ({{ .sourceKind }}) atteint {{ .target }} en {{ .length }} pas : {{ join .steps " ; " }}.
+remediation:
+  summary: >
+    Couper le chemin au maillon le plus simple : retirer l'inscription du
+    principal sur le modèle vulnérable (ou exiger l'approbation d'un gestionnaire,
+    retirer l'indicateur « le demandeur fournit le sujet »), retirer les droits
+    d'écriture sur le modèle ou l'autorité, retirer les droits de gestion de
+    l'autorité. Voir RMP-PKI-001, 004, 007 et 010.
+  effort: 3
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-023 - Liste les modèles de certificat et leurs indicateurs.
+    .DESCRIPTION
+        Lecture seule : aucun changement n'est effectué. Le correctif dépend du
+        maillon choisi pour couper le chemin (voir les pas du constat).
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0]
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $cfg = (Get-ADRootDSE -Server $Server).configurationNamingContext
+    Get-ADObject -Server $Server -SearchBase "CN=Certificate Templates,CN=Public Key Services,CN=Services,$cfg" `
+        -LDAPFilter '(objectClass=pKICertificateTemplate)' -Properties 'msPKI-Certificate-Name-Flag', 'msPKI-Enrollment-Flag' |
+        Select-Object Name, 'msPKI-Certificate-Name-Flag', 'msPKI-Enrollment-Flag' | Format-Table -AutoSize

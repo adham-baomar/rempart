@@ -73,6 +73,7 @@ func collections(r *enrich.Result) map[string]any {
 		"cert_templates":           r.Templates,
 		"cert_authorities":         r.Authorities,
 		"control_paths":            r.ControlPaths,
+		"attack_paths":             r.AttackPaths,
 		"trusts":                   r.Trusts,
 		"password_policies":        r.PasswordPolicies,
 		"tier1_paths":              r.Tier1Paths,

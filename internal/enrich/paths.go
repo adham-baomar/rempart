@@ -61,12 +61,38 @@ type ControlPath struct {
 	// (administrateurs d'un autre domaine qui contrôlent celui-ci, RMP-ACL-021).
 	SourceDomain       string `json:"sourceDomain" expr:"sourceDomain"`
 	SourceForeignAdmin bool   `json:"sourceForeignAdmin" expr:"sourceForeignAdmin"`
+
+	// v2.0-beta : chemins multi-sauts (collection attack_paths, hops.go).
+	// Techniques : techniques hors ACL utilisées (rbcd, constrained,
+	// unconstrained, adcs) ; ViaKerberos / ViaADCS en sont les regroupements.
+	// Conditional : un pas au moins dépend d'une condition non vérifiée
+	// (ConditionalNotes). Chain décrit le chemin pas à pas pour le rapport.
+	Techniques       []string  `json:"techniques" expr:"techniques"`
+	ViaKerberos      bool      `json:"viaKerberos" expr:"viaKerberos"`
+	ViaADCS          bool      `json:"viaAdcs" expr:"viaAdcs"`
+	Conditional      bool      `json:"conditional" expr:"conditional"`
+	ConditionalNotes []string  `json:"conditionalNotes" expr:"conditionalNotes"`
+	Chain            []PathHop `json:"chain" expr:"chain"`
+}
+
+// PathHop est un pas d'un chemin : From -> To par Via (droit, technique ou
+// appartenance). Kind : rights, member, inherit, gpo, gplink.
+type PathHop struct {
+	From        string `json:"from"`
+	To          string `json:"to"`
+	Kind        string `json:"kind"`
+	Via         string `json:"via,omitempty"`
+	Tech        string `json:"tech,omitempty"`
+	Conditional bool   `json:"conditional,omitempty"`
 }
 
 type pathEdge struct {
 	to     string
 	rights []string
 	kind   string // EdgeRights, EdgeMember ou arête structurelle
+	tech   string // technique hors ACL (hops.go), vide pour une ACL
+	cond   bool   // arête conditionnelle
+	note   string
 }
 
 // pathGraph est le graphe orienté des arêtes de contrôle et d'appartenance,
@@ -94,7 +120,9 @@ func (d *Directory) newPathGraph(edges []ControlEdge) *pathGraph {
 				g.nodes[p.SID] = p
 			}
 		}
-		add(e.Trustee.SID, e.Target.SID, e.Rights, e.Kind)
+		g.out[e.Trustee.SID] = append(g.out[e.Trustee.SID], pathEdge{to: e.Target.SID, rights: e.Rights,
+			kind: e.Kind, tech: e.Tech, cond: e.Conditional, note: e.Note})
+		g.rev[e.Target.SID] = append(g.rev[e.Target.SID], e.Trustee.SID)
 		if e.Kind == EdgeRights {
 			g.sources[e.Trustee.SID] = true
 		}
@@ -195,6 +223,7 @@ func (g *pathGraph) path(src *Principal, dist map[string]int, next map[string]pa
 	cp := ControlPath{
 		Name: src.Name, SourceSID: src.SID, SourceKind: src.Kind, SourceDN: src.DN, Enabled: src.Enabled,
 		OpenToAll: src.LowPrivileged, Steps: []string{}, Rights: []string{},
+		Techniques: []string{}, ConditionalNotes: []string{}, Chain: []PathHop{},
 		SourceDomain: src.Domain, SourceForeignAdmin: src.Domain != "" && src.HomePrivileged,
 	}
 	cur := src.SID
@@ -206,12 +235,16 @@ func (g *pathGraph) path(src *Principal, dist map[string]int, next map[string]pa
 		case EdgeMember:
 			memberSteps++
 			cp.Steps = append(cp.Steps, from+" est membre de "+to)
+			cp.Chain = append(cp.Chain, PathHop{From: from, To: to, Kind: "member"})
 		case EdgeInherit:
 			cp.Steps = append(cp.Steps, to+" hérite des ACL de "+from)
+			cp.Chain = append(cp.Chain, PathHop{From: from, To: to, Kind: "inherit"})
 		case EdgeGPO:
 			cp.Steps = append(cp.Steps, "la GPO « "+from+" » s'applique à "+to)
+			cp.Chain = append(cp.Chain, PathHop{From: from, To: to, Kind: "gpo"})
 		case EdgeGPLink:
 			cp.Steps = append(cp.Steps, "une GPO liée à "+from+" s'appliquerait à "+to)
+			cp.Chain = append(cp.Chain, PathHop{From: from, To: to, Kind: "gplink"})
 		case EdgeImplies:
 			// Contrôle total d'une UO => liaison de GPO : pas un pas distinct.
 		default:
@@ -222,7 +255,22 @@ func (g *pathGraph) path(src *Principal, dist map[string]int, next map[string]pa
 					cp.FirstTargetDN = tp.DN
 				}
 			}
-			cp.Steps = append(cp.Steps, from+" : "+strings.Join(e.rights, ", ")+" sur "+to)
+			step := from + " : " + strings.Join(e.rights, ", ") + " sur " + to
+			if e.cond {
+				step += " [conditionnel]"
+			}
+			cp.Steps = append(cp.Steps, step)
+			cp.Chain = append(cp.Chain, PathHop{From: from, To: to, Kind: "rights", Via: strings.Join(e.rights, ", "),
+				Tech: e.tech, Conditional: e.cond})
+			if e.tech != "" && !contains(cp.Techniques, e.tech) {
+				cp.Techniques = append(cp.Techniques, e.tech)
+			}
+			if e.cond {
+				cp.Conditional = true
+				if e.note != "" && !contains(cp.ConditionalNotes, e.note) {
+					cp.ConditionalNotes = append(cp.ConditionalNotes, e.note)
+				}
+			}
 			for _, r := range e.rights {
 				if !contains(cp.Rights, r) {
 					cp.Rights = append(cp.Rights, r)
@@ -240,6 +288,14 @@ func (g *pathGraph) path(src *Principal, dist map[string]int, next map[string]pa
 		cp.TargetKind, cp.TargetDN = tp.Kind, tp.DN
 	}
 	cp.Length = len(cp.Steps)
+	sort.Strings(cp.Techniques)
+	for _, t := range cp.Techniques {
+		if t == TechADCS {
+			cp.ViaADCS = true
+		} else {
+			cp.ViaKerberos = true
+		}
+	}
 	// Direct : un seul droit abusé, sans passer par un groupe (les pas
 	// d'héritage ou de GPO qui suivent ne font que le propager). Une
 	// appartenance seule (membre direct d'un groupe cible) n'est pas directe.

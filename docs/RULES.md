@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-111 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+113 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -102,6 +102,8 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-ACL-016](#rmp-acl-016) | élevée | Mot de passe LAPS lisible par tous |
 | [RMP-ACL-019](#rmp-acl-019) | élevée | Réinitialisation des mots de passe déléguée sur tout le domaine |
 | [RMP-ACL-021](#rmp-acl-021) | élevée | Administrateurs d'un autre domaine de la forêt contrôlant un objet Tier 0 |
+| [RMP-ACL-022](#rmp-acl-022) | élevée | Chemin vers le Tier 0 passant par une délégation Kerberos |
+| [RMP-ACL-023](#rmp-acl-023) | élevée | Chemin vers le Tier 0 passant par AD CS |
 | [RMP-ACL-002](#rmp-acl-002) | moyenne | Identifiants de clé (msDS-KeyCredentialLink) sur des comptes privilégiés |
 | [RMP-ACL-010](#rmp-acl-010) | moyenne | Chemins de contrôle indirects vers le Tier 1 |
 | [RMP-ACL-017](#rmp-acl-017) | moyenne | Mot de passe LAPS d'un poste du Tier 2 lisible hors tiering |
@@ -5480,6 +5482,110 @@ $aces | Format-Table IdentityReference, ActiveDirectoryRights, ObjectType, Acces
 if ($aces.Count -eq 0) { Write-Host 'Aucune ACE explicite pour ce principal.'; return }
 foreach ($ace in $aces) { [void]$acl.RemoveAccessRuleSpecific($ace) }
 if ($PSCmdlet.ShouldProcess($ObjectDN, "Retirer $($aces.Count) ACE de $Trustee")) { Set-Acl -Path $path -AclObject $acl }
+```
+
+</details>
+
+### RMP-ACL-022
+
+**Chemin vers le Tier 0 passant par une délégation Kerberos**
+
+*Path to Tier 0 through Kerberos delegation*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 8 |
+| Statut | stable (révision 1) |
+| Collection | `attack_paths` |
+| Sources requises | `ldap`, `ldap_sd` |
+| Références | MITRE ATT&CK T1558, T1134.001 |
+
+Un principal non privilégié atteint le Tier 0 en enchaînant, entre autres, une délégation Kerberos : RBCD (msDS-AllowedToActOnBehalfOfOtherIdentity), délégation contrainte vers l'hôte d'un service, ou délégation non contrainte combinée à la coercition d'un contrôleur de domaine. Chaque maillon paraît anodin isolément ; la chaîne donne le contrôle du domaine. Le chemin rapporté est le plus court ; les chemins qui ne tiennent que par une condition non vérifiée sont affichés dans le rapport sans compter dans le score.
+
+Condition :
+
+```
+obj.viaKerberos && !obj.conditional && !obj.sourceForeignAdmin
+```
+
+**Correction** (effort 3) : Couper le chemin au maillon le plus simple : retirer le principal de msDS-AllowedToActOnBehalfOfOtherIdentity de la cible, retirer le SPN de msDS-AllowedToDelegateTo, supprimer la délégation non contrainte (utiliser la contrainte basée sur les ressources) ou protéger les comptes sensibles (Protected Users, « compte sensible, ne peut pas être délégué »).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-ACL-022 - Liste les comptes avec délégation Kerberos.
+.DESCRIPTION
+    Lecture seule : aucun changement n'est effectué. Le correctif dépend du
+    maillon choisi pour couper le chemin (voir les pas du constat).
+#>
+[CmdletBinding()]
+param(
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0]
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+Get-ADObject -Server $Server -LDAPFilter '(|(msDS-AllowedToDelegateTo=*)(msDS-AllowedToActOnBehalfOfOtherIdentity=*)(userAccountControl:1.2.840.113556.1.4.803:=524288))' `
+    -Properties sAMAccountName, userAccountControl, 'msDS-AllowedToDelegateTo' |
+    Select-Object sAMAccountName, userAccountControl, @{n='AllowedToDelegateTo';e={$_.'msDS-AllowedToDelegateTo' -join ', '}} |
+    Format-Table -AutoSize
+```
+
+</details>
+
+### RMP-ACL-023
+
+**Chemin vers le Tier 0 passant par AD CS**
+
+*Path to Tier 0 through AD CS*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 8 |
+| Statut | stable (révision 1) |
+| Collection | `attack_paths` |
+| Sources requises | `ldap`, `ldap_sd` |
+| Références | MITRE ATT&CK T1558, T1134.001 |
+
+Un principal non privilégié atteint le Tier 0 grâce à AD CS : inscription à un modèle qui permet d'obtenir un certificat d'authentification au nom d'un autre compte (ESC1, ESC6), écriture sur un modèle (ESC4) ou sur l'autorité (ESC5), ou gestion de l'autorité (ESC7), éventuellement après d'autres pas (groupes, droits). Le certificat obtenu permet de s'authentifier comme un administrateur du domaine. Le chemin rapporté est le plus court ; les chemins qui ne tiennent que par une condition non vérifiée sont affichés sans compter dans le score.
+
+Condition :
+
+```
+obj.viaAdcs && !obj.viaKerberos && !obj.conditional && !obj.sourceForeignAdmin
+```
+
+**Correction** (effort 3) : Couper le chemin au maillon le plus simple : retirer l'inscription du principal sur le modèle vulnérable (ou exiger l'approbation d'un gestionnaire, retirer l'indicateur « le demandeur fournit le sujet »), retirer les droits d'écriture sur le modèle ou l'autorité, retirer les droits de gestion de l'autorité. Voir RMP-PKI-001, 004, 007 et 010.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-ACL-023 - Liste les modèles de certificat et leurs indicateurs.
+.DESCRIPTION
+    Lecture seule : aucun changement n'est effectué. Le correctif dépend du
+    maillon choisi pour couper le chemin (voir les pas du constat).
+#>
+[CmdletBinding()]
+param(
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0]
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$cfg = (Get-ADRootDSE -Server $Server).configurationNamingContext
+Get-ADObject -Server $Server -SearchBase "CN=Certificate Templates,CN=Public Key Services,CN=Services,$cfg" `
+    -LDAPFilter '(objectClass=pKICertificateTemplate)' -Properties 'msPKI-Certificate-Name-Flag', 'msPKI-Enrollment-Flag' |
+    Select-Object Name, 'msPKI-Certificate-Name-Flag', 'msPKI-Enrollment-Flag' | Format-Table -AutoSize
 ```
 
 </details>
