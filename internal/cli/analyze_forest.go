@@ -13,20 +13,30 @@ import (
 	"time"
 
 	"github.com/adham75/rempart/internal/enrich"
+	"github.com/adham75/rempart/internal/exceptions"
 	"github.com/adham75/rempart/internal/model"
 	"github.com/adham75/rempart/internal/report"
 	"github.com/adham75/rempart/internal/rules"
 )
 
-func analyzeForest(out io.Writer, b *model.ForestBundle, engine *rules.Engine, eopts enrich.Options, files analyzeOutputs, format string) error {
+func analyzeForest(out io.Writer, b *model.ForestBundle, engine *rules.Engine, eopts enrich.Options, files analyzeOutputs, format string, exc *excContext) error {
 	results := make([]analysis, 0, len(b.Domains))
 	reports := make([]*report.Report, 0, len(b.Domains))
 	for _, snap := range b.Domains {
-		a := analyzeOne(snap, engine, eopts)
+		a := analyzeOne(snap, engine, eopts, exc, true)
 		results = append(results, a)
 		reports = append(reports, a.rep)
 	}
 	fr := report.BuildForest(b, reports, CurrentBuildInfo().Version, time.Now())
+	if exc != nil {
+		var names []string
+		var per []*exceptions.Applied
+		for _, a := range results {
+			names = append(names, a.snap.Domain.DNSName)
+			per = append(per, a.acc)
+		}
+		fr.Forest.Warnings = append(fr.Forest.Warnings, exc.set.ForestWarnings(names, per)...)
+	}
 	if err := files.write(nil, fr); err != nil {
 		return err
 	}
@@ -44,9 +54,9 @@ func analyzeForest(out io.Writer, b *model.ForestBundle, engine *rules.Engine, e
 	printForestScore(out, fr)
 	for _, a := range results {
 		fmt.Fprintf(out, "\n══════ %s ══════\n\n", a.snap.Domain.DNSName)
-		printScore(out, a.rep.Score, a.findings)
+		printScore(out, a.rep.Score, a.rep.ScoreWithExceptions, a.findings)
 		printTiering(out, a.er.Tiering)
-		printFailingFindings(out, a.snap, a.findings, a.er.Warnings)
+		printFailingFindings(out, a.snap, a.findings, a.er.Warnings, a.acc)
 	}
 	lines := 0
 	for _, r := range reports {
@@ -100,7 +110,7 @@ func printForestScore(w io.Writer, fr *report.ForestReport) {
 // printFailingFindings affiche le bilan d'un domaine et ses seules règles en
 // défaut, non évaluées ou en erreur ; les défauts AD CS renvoient aux
 // constats communs.
-func printFailingFindings(w io.Writer, snap *model.Snapshot, fs []rules.Finding, warnings []string) {
+func printFailingFindings(w io.Writer, snap *model.Snapshot, fs []rules.Finding, warnings []string, acc *exceptions.Applied) {
 	counts := map[string]int{}
 	for _, f := range fs {
 		counts[f.Status]++
@@ -119,9 +129,7 @@ func printFailingFindings(w io.Writer, snap *model.Snapshot, fs []rules.Finding,
 			fmt.Fprintf(w, "  %d objet(s) en défaut sur %d examinés : voir les constats communs à la forêt\n", len(f.Matches), f.Checked)
 		case f.Status == rules.StatusFail:
 			fmt.Fprintf(w, "  %d objet(s) en défaut sur %d examinés\n", len(f.Matches), f.Checked)
-			for _, m := range f.Matches {
-				fmt.Fprintf(w, "  - %s\n", strings.Join(strings.Fields(m.Message), " "))
-			}
+			printMatches(w, f, acc)
 			fmt.Fprintf(w, "  Correction : %s\n", strings.Join(strings.Fields(f.Rule.Remediation.Summary), " "))
 		default:
 			fmt.Fprintf(w, "  %s\n", f.Reason)
@@ -130,6 +138,7 @@ func printFailingFindings(w io.Writer, snap *model.Snapshot, fs []rules.Finding,
 	if counts[rules.StatusPass] > 0 {
 		fmt.Fprintf(w, "\n%d règle(s) conforme(s) non détaillée(s) (voir --domain %s, -o ou --html)\n", counts[rules.StatusPass], snap.Domain.DNSName)
 	}
+	printExceptions(w, acc)
 	for _, msg := range warnings {
 		fmt.Fprintf(w, "avertissement : %s\n", msg)
 	}

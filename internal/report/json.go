@@ -20,6 +20,7 @@ import (
 
 	"github.com/adham75/rempart/internal/compliance"
 	"github.com/adham75/rempart/internal/enrich"
+	"github.com/adham75/rempart/internal/exceptions"
 	"github.com/adham75/rempart/internal/fsutil"
 	"github.com/adham75/rempart/internal/model"
 	"github.com/adham75/rempart/internal/rules"
@@ -45,6 +46,31 @@ type Report struct {
 	// Compliance : matrice de conformité par exigence (absente des rapports
 	// antérieurs à la v2.0).
 	Compliance *compliance.Matrix `json:"compliance,omitempty"`
+	// Exceptions : acceptations de risque appliquées (--exceptions, v2.0) ;
+	// absent sans fichier d'exceptions. Score reste le score MESURÉ, sans
+	// exceptions (c'est lui que compare « diff ») ; ScoreWithExceptions est le
+	// score où les défauts acceptés ne comptent pas.
+	Exceptions          *ExceptionsSection `json:"exceptions,omitempty"`
+	ScoreWithExceptions *scoring.Result    `json:"score_with_exceptions,omitempty"`
+}
+
+// ExceptionsSection résume les exceptions d'un domaine.
+type ExceptionsSection struct {
+	FormatVersion int                     `json:"format_version"`
+	Source        string                  `json:"source,omitempty"`
+	Total         int                     `json:"total"`
+	Active        int                     `json:"active"`
+	Expired       int                     `json:"expired"`
+	Stale         int                     `json:"stale"`
+	AcceptedCount int                     `json:"accepted_objects"`
+	Items         []exceptions.ItemStatus `json:"items"`
+	Warnings      []string                `json:"warnings"`
+}
+
+// Acceptance est un défaut accepté par une exception.
+type Acceptance struct {
+	Object string `json:"object"`
+	exceptions.Ref
 }
 
 // Tiering résume les UO de tiering retenues pour l'analyse.
@@ -141,6 +167,31 @@ type Finding struct {
 	References  References    `json:"references"`
 	Remediation Remediation   `json:"remediation"`
 	Matches     []rules.Match `json:"matches"`
+	// Accepted : défauts couverts par une exception ; ils restent dans Matches.
+	Accepted []Acceptance `json:"accepted,omitempty"`
+	// FullyAccepted : tous les objets en défaut sont acceptés.
+	FullyAccepted bool `json:"fully_accepted,omitempty"`
+}
+
+// AcceptanceOf donne l'exception qui accepte l'objet, le cas échéant.
+func (f Finding) AcceptanceOf(object string) *Acceptance {
+	for i := range f.Accepted {
+		if exceptions.Normalize(f.Accepted[i].Object) == exceptions.Normalize(object) {
+			return &f.Accepted[i]
+		}
+	}
+	return nil
+}
+
+// OpenMatches compte les objets en défaut non acceptés.
+func (f Finding) OpenMatches() int {
+	n := 0
+	for _, m := range f.Matches {
+		if f.AcceptanceOf(m.Object) == nil {
+			n++
+		}
+	}
+	return n
 }
 
 // References regroupe les correspondances avec les référentiels.
@@ -161,6 +212,13 @@ type Remediation struct {
 
 // ScoreInputs convertit les constats en entrées du calcul de score.
 func ScoreInputs(findings []rules.Finding) []scoring.Input {
+	return ScoreInputsWith(findings, nil)
+}
+
+// ScoreInputsWith est ScoreInputs sans les défauts acceptés par une exception
+// (nil : aucun) : une règle dont tous les objets sont acceptés compte comme
+// conforme, et le Tier 0 ne se déduit que des objets restants.
+func ScoreInputsWith(findings []rules.Finding, acc *exceptions.Applied) []scoring.Input {
 	in := make([]scoring.Input, 0, len(findings))
 	for _, f := range findings {
 		r := f.Rule
@@ -171,12 +229,14 @@ func ScoreInputs(findings []rules.Finding) []scoring.Input {
 			RuleID: r.ID, Category: r.Category, Severity: r.Severity, ANSSILevel: r.ANSSILevel,
 			Weight: r.Weight, Saturation: r.Saturation, Effort: r.Remediation.Effort,
 			Evaluated: f.Status == rules.StatusPass || f.Status == rules.StatusFail,
-			Failing:   len(f.Matches),
 		}
 		for _, m := range f.Matches {
+			if _, ok := acc.Lookup(r.ID, m.Object); ok {
+				continue
+			}
+			x.Failing++
 			if m.Tier0 {
 				x.Tier0 = true
-				break
 			}
 		}
 		in = append(in, x)
@@ -186,6 +246,12 @@ func ScoreInputs(findings []rules.Finding) []scoring.Input {
 
 // Build assemble le rapport.
 func Build(snap *model.Snapshot, findings []rules.Finding, toolVersion string, now time.Time) *Report {
+	return BuildWith(snap, findings, toolVersion, now, nil, "")
+}
+
+// BuildWith assemble le rapport avec les exceptions d'un domaine (nil : aucune ;
+// source : chemin du fichier d'exceptions, pour mémoire).
+func BuildWith(snap *model.Snapshot, findings []rules.Finding, toolVersion string, now time.Time, acc *exceptions.Applied, source string) *Report {
 	score := scoring.Compute(ScoreInputs(findings))
 	penalties := map[string]float64{}
 	for _, r := range score.Rules {
@@ -239,7 +305,23 @@ func Build(snap *model.Snapshot, findings []rules.Finding, toolVersion string, n
 		for _, c := range r.References.CIS {
 			ff.References.CIS = append(ff.References.CIS, c.Benchmark+" "+c.Control)
 		}
+		for _, mt := range f.Matches {
+			if ref, ok := acc.Lookup(r.ID, mt.Object); ok {
+				ff.Accepted = append(ff.Accepted, Acceptance{Object: mt.Object, Ref: ref})
+			}
+		}
+		ff.FullyAccepted = f.Status == rules.StatusFail && len(ff.Accepted) == len(ff.Matches) && len(ff.Matches) > 0
 		rep.Findings = append(rep.Findings, ff)
+	}
+	if acc != nil {
+		active, expired, stale := acc.Counts()
+		withExc := scoring.Compute(ScoreInputsWith(findings, acc))
+		rep.ScoreWithExceptions = &withExc
+		rep.Exceptions = &ExceptionsSection{
+			FormatVersion: exceptions.FormatVersion, Source: source, Total: len(acc.Items),
+			Active: active, Expired: expired, Stale: stale, AcceptedCount: acc.Count(),
+			Items: acc.Items, Warnings: acc.Warnings,
+		}
 	}
 	if rep.Findings == nil {
 		rep.Findings = []Finding{}

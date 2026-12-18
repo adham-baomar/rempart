@@ -34,6 +34,7 @@ var CSVHeader = []string{
 	"domaine", "date_collecte", "regle", "revision", "titre", "categorie", "severite",
 	"niveau_anssi", "objet", "dn", "tier0", "message", "penalite_regle", "effort",
 	"correction", "anssi", "mitre", "empreinte",
+	"accepte", "exception", "approuve_par", "echeance",
 }
 
 // CSVOptions règle le format de l'export.
@@ -133,6 +134,11 @@ func (r *Report) writeCSVRows(cw *csv.Writer) error {
 				safeCell(anssi),
 				safeCell(mitre),
 				fingerprint(r.Domain.DNSName, f.RuleID, m.Object),
+			}
+			if a := f.AcceptanceOf(m.Object); a != nil {
+				row = append(row, "oui", safeCell(a.ID), safeCell(oneLine(a.ApprovedBy)), a.Expires)
+			} else {
+				row = append(row, "non", "", "", "")
 			}
 			if err := cw.Write(row); err != nil {
 				return err

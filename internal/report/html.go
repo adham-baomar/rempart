@@ -86,6 +86,10 @@ var htmlFuncs = template.FuncMap{
 		return t.Local().Format("2006-01-02")
 	},
 	"fieldValue": fieldValue,
+	"excStatusLabel": func(s string) string {
+		return labelOr(map[string]string{"active": "Active", "expired": "Expirée (ignorée)", "stale": "Périmée",
+			"not_checked": "Non vérifiable", "out_of_scope": "Autre domaine"}, s)
+	},
 	// ruleTitle est remplacée à chaque rendu (titres du rapport courant).
 	"ruleTitle": func(string) string { return "" },
 }

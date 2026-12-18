@@ -1,0 +1,23 @@
+# docs/exceptions.example.yaml : exemple de fichier pour « rempart analyze --exceptions ».
+#
+# Une exception est une décision de gestion du risque, pas un moyen de masquer un constat :
+#   - elle vise UNE règle et des objets NOMMÉS (jamais une règle entière, pas de joker) ;
+#   - justification, approbateur, date d'approbation et échéance sont obligatoires ;
+#   - l'échéance est au plus 12 mois après l'approbation ;
+#   - le défaut reste visible dans tous les rapports, marqué « Accepté » ; seul le score
+#     « avec exceptions » l'exclut, le score mesuré le compte toujours ;
+#   - une exception expirée est ignorée (avertissement), une exception dont l'objet n'est
+#     plus en défaut est signalée « périmée ».
+# Les noms d'objets sont ceux de la colonne « objet » des exports CSV (casse ignorée).
+version: 1
+exceptions:
+  - id: EXC-2026-001           # unique : lettres, chiffres, . _ -
+    rule: RMP-PRIV-004         # identifiant de règle (rempart rules)
+    # domain: corp.test        # facultatif : limite l'exception à ce domaine
+    objects:
+      - svc-backup
+      - SRV-LEGACY01
+    justification: Compte applicatif hérité ; migration vers un gMSA planifiée au T2 2027.
+    approved_by: RSSI (nom ou fonction)
+    approved_on: 2026-12-18
+    expires: 2027-06-30

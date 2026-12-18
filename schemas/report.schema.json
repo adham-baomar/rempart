@@ -101,6 +101,16 @@
             "required": ["summary", "effort", "powershell", "references"],
             "properties": { "effort": { "type": "integer", "minimum": 1, "maximum": 5 } }
           },
+          "accepted": {
+            "description": "Défauts couverts par une exception (v2.0) ; ils restent dans matches.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["object", "id", "justification", "approved_by", "approved_on", "expires"],
+              "properties": { "object": { "type": "string" } }
+            }
+          },
+          "fully_accepted": { "type": "boolean" },
           "matches": {
             "type": "array",
             "items": {
@@ -153,19 +163,52 @@
                   "properties": {
                     "id": { "type": "string" }, "relation": { "enum": ["exact", "related"] }, "title": { "type": "string" },
                     "status": { "enum": ["pass", "fail", "not_evaluated", "error"] }, "reason": { "type": "string" },
-                    "checked": { "type": "integer" }, "failing": { "type": "integer" },
+                    "checked": { "type": "integer" }, "failing": { "type": "integer" }, "accepted": { "type": "integer" },
                     "sources": { "type": "array", "items": { "type": "string" } },
                     "evidence": {
                       "type": "array",
                       "items": {
                         "type": "object",
                         "required": ["object", "value", "message"],
-                        "properties": { "object": { "type": "string" }, "value": { "type": "string" }, "message": { "type": "string" } }
+                        "properties": { "object": { "type": "string" }, "value": { "type": "string" }, "message": { "type": "string" },
+                                        "exception": { "$ref": "#/$defs/exceptionRef" } }
                       }
                     }
                   }
                 }
               }
+            }
+          }
+        }
+      }
+    },
+    "score_with_exceptions": {
+      "description": "Score où les défauts acceptés par une exception ne comptent pas (v2.0) ; « score » reste le score mesuré.",
+      "type": "object",
+      "required": ["score", "level"],
+      "properties": { "score": { "type": "number", "minimum": 0, "maximum": 100 }, "level": { "type": "integer", "minimum": 1, "maximum": 5 } }
+    },
+    "exceptions": {
+      "description": "Acceptations de risque appliquées (v2.0) ; absent sans --exceptions.",
+      "type": "object",
+      "required": ["format_version", "total", "active", "expired", "stale", "accepted_objects", "items", "warnings"],
+      "properties": {
+        "format_version": { "const": 1 }, "source": { "type": "string" },
+        "total": { "type": "integer" }, "active": { "type": "integer" }, "expired": { "type": "integer" },
+        "stale": { "type": "integer" }, "accepted_objects": { "type": "integer" },
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "rule", "objects", "justification", "approved_by", "approved_on", "expires", "status", "matched", "unmatched", "days_left"],
+            "properties": {
+              "id": { "type": "string" }, "rule": { "type": "string" }, "domain": { "type": "string" },
+              "objects": { "type": "array", "items": { "type": "string" } },
+              "status": { "enum": ["active", "expired", "stale", "not_checked", "out_of_scope"] },
+              "matched": { "type": "array", "items": { "type": "string" } },
+              "unmatched": { "type": "array", "items": { "type": "string" } },
+              "days_left": { "type": "integer" }
             }
           }
         }
@@ -185,6 +228,12 @@
     }
   },
   "$defs": {
+    "exceptionRef": {
+      "type": "object",
+      "required": ["id", "justification", "approved_by", "approved_on", "expires"],
+      "properties": { "id": { "type": "string" }, "justification": { "type": "string" }, "approved_by": { "type": "string" },
+                      "approved_on": { "type": "string" }, "expires": { "type": "string" } }
+    },
     "tierOU": {
       "type": "object",
       "required": ["dn", "source", "ous", "computers", "users", "groups", "gpos"],
