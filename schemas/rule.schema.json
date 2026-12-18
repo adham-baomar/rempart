@@ -247,7 +247,9 @@
               "ldap_forest",
               "ldap_authn",
               "ldap_cdp",
-              "http_pki"
+              "http_pki",
+              "rpc_dc_registry",
+              "rpc_coercion"
             ]
           }
         }

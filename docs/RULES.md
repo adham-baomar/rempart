@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-102 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+105 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -69,6 +69,8 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PKI-012](#rmp-pki-012) | élevée | ESC16 : extension de sécurité désactivée sur l'autorité |
 | [RMP-PKI-014](#rmp-pki-014) | élevée | ESC8 : inscription web AD CS en HTTPS sans protection étendue (EPA) |
 | [RMP-PKI-015](#rmp-pki-015) | élevée | Liste de révocation de base expirée, non republiée à temps ou expirant dans moins de 48 heures |
+| [RMP-PKI-023](#rmp-pki-023) | élevée | Mappage fort des certificats (KB5014754) non appliqué par un contrôleur de domaine |
+| [RMP-PKI-024](#rmp-pki-024) | élevée | ESC10 : mappage des certificats par UPN accepté par Schannel sur un contrôleur de domaine |
 | [RMP-PKI-011](#rmp-pki-011) | moyenne | ESC11 : chiffrement des requêtes RPC non exigé par l'autorité |
 | [RMP-PKI-016](#rmp-pki-016) | moyenne | Point de distribution HTTP des CRL injoignable, invalide ou en retard sur l'annuaire |
 | [RMP-PKI-018](#rmp-pki-018) | moyenne | Certificat expiré ou d'une autorité hors service d'inscription dans NTAuthCertificates |
@@ -128,6 +130,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-028](#rmp-proto-028) | moyenne | Sécurité de session NTLM minimale insuffisante |
 | [RMP-PROTO-031](#rmp-proto-031) | moyenne | Protection de LSA absente sur les serveurs et postes |
 | [RMP-PROTO-032](#rmp-proto-032) | moyenne | Credential Guard inactif sur les serveurs et postes |
+| [RMP-PROTO-033](#rmp-proto-033) | moyenne | Interface RPC de coercition (EFSRPC, MS-DFSNM) joignable sur un contrôleur de domaine |
 | [RMP-PROTO-005](#rmp-proto-005) | faible | Niveau fonctionnel du domaine inférieur à Windows Server 2016 |
 | [RMP-PROTO-011](#rmp-proto-011) | faible | Mot de passe LAPS expiré depuis plus de 30 jours sur un ordinateur actif |
 | [RMP-PROTO-029](#rmp-proto-029) | faible | Contrôleurs de domaine sans audit de NTLM |
@@ -3369,6 +3372,197 @@ if ($CrlFile) {
         Write-Host "CRL publiée dans l'annuaire. La copier aussi sur chaque CDP HTTP interne."
     }
 }
+```
+
+</details>
+
+### RMP-PKI-023
+
+**Mappage fort des certificats (KB5014754) non appliqué par un contrôleur de domaine**
+
+*Strong certificate mapping (KB5014754) not enforced by a domain controller*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `dc_hardening` |
+| Sources requises | `ldap`, `rpc_dc_registry` |
+| Références | MITRE ATT&CK T1649, T1558 ; <https://support.microsoft.com/kb/5014754> |
+
+En mode compatibilité (StrongCertificateBindingEnforcement à 1) ou désactivé (0), le KDC accepte encore pour l'authentification par certificat (PKINIT) un certificat sans l'extension de sécurité portant le SID du compte ni mappage explicite fort : il le rattache au compte par son UPN ou son nom DNS. Un attaquant qui peut modifier l'UPN ou le dNSHostName d'un compte, puis obtenir un certificat à ce nom, s'authentifie alors comme un autre compte, jusqu'au Tier 0 (Certifried CVE-2022-26923, ESC9, ESC10 cas 1, ESC16). Les mises à jour de février 2025 passent en application complète les DC sans la valeur ; celles de septembre 2025 suppriment la valeur et imposent l'application complète. Le mode effectif est calculé à partir de la valeur et du niveau de mise à jour (build et UBR) lus dans le registre de chaque DC ; un DC dont le registre n'a pas pu être lu et dont le mode ne peut pas être déduit n'est pas retenu.
+
+Condition :
+
+```
+obj.strongMapping == "compatibility" || obj.strongMapping == "disabled"
+```
+
+**Correction** (effort 3) : Installer sur chaque contrôleur de domaine la mise à jour cumulative de septembre 2025 ou une plus récente : l'application complète est alors imposée. À défaut, relever d'abord les événements Kdcsvc 39, 40 et 41 du journal Système (certificats sans mappage fort), faire réémettre les certificats concernés par des modèles qui portent l'extension de sécurité (ou ajouter un mappage explicite fort dans altSecurityIdentities), puis régler StrongCertificateBindingEnforcement à 2 dans la GPO des contrôleurs de domaine.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory, GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PKI-023 - Mappage fort des certificats sur les contrôleurs de domaine (KB5014754).
+.DESCRIPTION
+    Lit sur chaque contrôleur de domaine (registre à distance) la valeur
+    HKLM\SYSTEM\CurrentControlSet\Services\Kdc\StrongCertificateBindingEnforcement,
+    le build et l'UBR de Windows, puis compte les événements Kdcsvc 39, 40
+    et 41 des 30 derniers jours (journal Système) : chacun est une
+    authentification par certificat qui échouera en application complète.
+    Par défaut, diagnostic seulement. Avec -Apply, sauvegarde la GPO
+    indiquée (Backup-GPO) puis y écrit la valeur 2 (Set-GPRegistryValue).
+    Ne pas appliquer tant que des événements 39, 40 ou 41 subsistent.
+.EXAMPLE
+    .\RMP-PKI-023.ps1
+.EXAMPLE
+    .\RMP-PKI-023.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [string] $GpoName = 'Default Domain Controllers Policy',
+    [int] $Days = 30,
+    [switch] $Apply,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PKI-023')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$key = 'SYSTEM\CurrentControlSet\Services\Kdc'
+$name = 'StrongCertificateBindingEnforcement'
+$events = 0
+foreach ($dc in Get-ADDomainController -Filter * -Server $Domain) {
+    try {
+        $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+        $k = $hklm.OpenSubKey($key)
+        $v = if ($k) { $k.GetValue($name) } else { $null }
+        $cv = $hklm.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion')
+        $build = '{0}.{1}' -f $cv.GetValue('CurrentBuildNumber'), $cv.GetValue('UBR')
+        $hklm.Close()
+    } catch { Write-Warning "$($dc.HostName) : registre illisible ($($_.Exception.Message))"; continue }
+    $n = 0
+    try {
+        $n = @(Get-WinEvent -ComputerName $dc.HostName -FilterHashtable @{ LogName = 'System'; ProviderName = 'Kdcsvc'; Id = 39, 40, 41; StartTime = (Get-Date).AddDays(-$Days) } -ErrorAction Stop).Count
+    } catch [System.Exception] {
+        if ($_.Exception.Message -notmatch 'No events|Aucun événement') { Write-Warning "$($dc.HostName) : journal illisible ($($_.Exception.Message))" }
+    }
+    $events += $n
+    [pscustomobject]@{
+        DC = $dc.HostName
+        Version = $build
+        StrongCertificateBindingEnforcement = if ($null -eq $v) { 'absente' } else { $v }
+        'Événements 39/40/41' = $n
+    }
+}
+if (-not $Apply) {
+    Write-Host "Diagnostic seulement. $events événement(s) Kdcsvc 39/40/41 sur $Days jour(s). Relancer avec -Apply pour écrire $name = 2 dans la GPO « $GpoName »."
+    return
+}
+if ($events -gt 0) {
+    Write-Warning "$events événement(s) 39/40/41 : des certificats sans mappage fort sont encore utilisés. Corriger d'abord ces certificats."
+    return
+}
+$gpo = Get-GPO -Name $GpoName -Domain $Domain
+New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PKI-023' | Out-Null
+Write-Host "GPO sauvegardée dans $BackupDirectory"
+Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$key" -ValueName $name -Type DWord -Value 2 | Out-Null
+Write-Host "$name = 2 écrit dans la GPO « $GpoName » ; appliqué au prochain rafraîchissement (gpupdate /force sur les DC)."
+```
+
+</details>
+
+### RMP-PKI-024
+
+**ESC10 : mappage des certificats par UPN accepté par Schannel sur un contrôleur de domaine**
+
+*ESC10: UPN certificate mapping accepted by Schannel on a domain controller*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 3 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `dc_hardening` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1649 ; <https://support.microsoft.com/kb/5014754> |
+
+La valeur CertificateMappingMethods de Schannel contient le bit 0x4 (UPN) : le contrôleur de domaine rattache un certificat client TLS (LDAPS, StartTLS) au compte dont l'UPN figure dans le certificat, sans mappage fort. Un attaquant qui peut modifier l'UPN d'un compte qu'il contrôle, demander un certificat d'authentification puis rétablir l'UPN, s'authentifie en LDAPS comme le compte visé, par exemple un compte d'ordinateur de DC (ESC10 cas 2), puis s'octroie des droits dans l'annuaire. Valeur par défaut depuis les mises à jour de mai 2022 : 0x18 (S4U2Self seul). Valeur lue dans le registre de chaque DC sous Windows avec --auth sspi, sinon déduite des GPO qui s'appliquent au DC, à défaut la valeur par défaut.
+
+Condition :
+
+```
+obj.schannelUpnMapping
+```
+
+**Correction** (effort 2) : Retirer la valeur CertificateMappingMethods de la GPO ou du registre des contrôleurs de domaine (défaut 0x18), ou la régler sans le bit 0x4 ; vérifier au préalable qu'aucune application n'authentifie ses clients LDAPS par certificat mappé sur l'UPN (événement Schannel 36880 et journaux applicatifs), et lui fournir un mappage explicite fort sinon.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory, GroupPolicy
+<#
+.SYNOPSIS
+    RMP-PKI-024 - Mappage UPN de Schannel sur les contrôleurs de domaine (ESC10).
+.DESCRIPTION
+    Lit HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\Schannel\CertificateMappingMethods
+    sur chaque contrôleur de domaine (registre à distance) et signale ceux
+    dont la valeur contient le bit 0x4 (UPN). Par défaut, simulation
+    seulement. Avec -Apply, sauvegarde la GPO indiquée (Backup-GPO) puis y
+    écrit la valeur 0x18 (Set-GPRegistryValue) ; une valeur posée
+    directement dans le registre d'un DC doit être corrigée sur ce DC.
+.EXAMPLE
+    .\RMP-PKI-024.ps1
+.EXAMPLE
+    .\RMP-PKI-024.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [string] $GpoName = 'Default Domain Controllers Policy',
+    [switch] $Apply,
+    [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PKI-024')
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$key = 'SYSTEM\CurrentControlSet\Control\SecurityProviders\Schannel'
+$name = 'CertificateMappingMethods'
+$want = 0x18
+$bad = 0
+foreach ($dc in Get-ADDomainController -Filter * -Server $Domain) {
+    try {
+        $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+        $k = $hklm.OpenSubKey($key)
+        $v = if ($k) { $k.GetValue($name) } else { $null }
+        $hklm.Close()
+    } catch { Write-Warning "$($dc.HostName) : registre illisible ($($_.Exception.Message))"; continue }
+    $upn = $null -ne $v -and ([int]$v -band 0x4)
+    if ($upn) { $bad++ }
+    [pscustomobject]@{
+        DC = $dc.HostName
+        Valeur = if ($null -eq $v) { 'absente (0x18 par défaut)' } else { '0x{0:X}' -f [int]$v }
+        'Mappage UPN' = [bool]$upn
+    }
+}
+if ($bad -eq 0) { Write-Host 'Aucun contrôleur de domaine n''accepte le mappage UPN.'; return }
+if (-not $Apply) {
+    Write-Host "Simulation : $bad DC accepte(nt) le mappage UPN. Relancer avec -Apply pour écrire $name = 0x18 dans la GPO « $GpoName »."
+    return
+}
+$gpo = Get-GPO -Name $GpoName -Domain $Domain
+New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PKI-024' | Out-Null
+Write-Host "GPO sauvegardée dans $BackupDirectory"
+Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$key" -ValueName $name -Type DWord -Value $want | Out-Null
+Write-Host "$name = 0x18 écrit dans la GPO « $GpoName » ; appliqué au prochain rafraîchissement (gpupdate /force sur les DC)."
 ```
 
 </details>
@@ -8187,6 +8381,103 @@ foreach ($v in @(@{ N = 'EnableVirtualizationBasedSecurity'; V = 1 }, @{ N = 'Re
     Write-Host "$($v.N) = $($v.V) écrit dans la GPO « $GpoName »."
 }
 Write-Host 'Actif après gpupdate et redémarrage des ordinateurs compatibles.'
+```
+
+</details>
+
+### RMP-PROTO-033
+
+**Interface RPC de coercition (EFSRPC, MS-DFSNM) joignable sur un contrôleur de domaine**
+
+*RPC coercion interface (EFSRPC, MS-DFSNM) reachable on a domain controller*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `dc_hardening` |
+| Sources requises | `ldap`, `rpc_coercion` |
+| Références | MITRE ATT&CK T1187, T1557 ; <https://learn.microsoft.com/openspecs/windows_protocols/ms-efsr/1baaad2f-7a84-4238-b113-f32827a39cd2> ; <https://learn.microsoft.com/openspecs/windows_protocols/ms-dfsnm/95a506a8-cae6-4c42-b19d-9c1ed1223979> |
+
+Le contrôleur de domaine accepte une liaison RPC aux interfaces MS-EFSR (PetitPotam, par \pipe\efsrpc ou \pipe\lsarpc) ou MS-DFSNM (DFSCoerce, par \pipe\netdfs). Tout compte du domaine peut alors forcer le DC à s'authentifier auprès d'une machine qu'il contrôle, puis relayer cette authentification (vers l'inscription web AD CS, LDAP ou SMB) ou abuser d'une délégation non contrainte, jusqu'à la compromission du domaine. Le service Spouleur (MS-RPRN) est traité par RMP-PROTO-024. Test facultatif : la collecte doit être lancée avec --rpc-coercion-probe ; Rempart ouvre le canal nommé avec l'identité de la session et n'envoie qu'une requête de liaison, sans appel de méthode. Une liaison refusée (filtre RPC) ou un canal absent est conforme.
+
+Condition :
+
+```
+obj.coercionProbed && len(obj.coercionExposed) > 0
+```
+
+**Correction** (effort 3) : Sur chaque contrôleur de domaine, ajouter des filtres RPC (netsh rpc filter) qui bloquent les interfaces MS-EFSR (c681d488-d850-11d0-8c52-00c04fd90f7e et df1941c5-fe89-4e79-bf10-463657acf44d) et réservent MS-DFSNM (4fc742e0-4a10-11cf-8273-00aa004ae673) aux Admins du domaine. Vérifier au préalable qu'aucun usage distant légitime n'existe (EFS distant, administration des espaces de noms DFS par un autre groupe). En complément, imposer la signature LDAP, la liaison de canal, la protection étendue sur l'inscription web AD CS et la signature SMB, qui rendent le relais inopérant.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-033 - Filtres RPC contre la coercition (PetitPotam, DFSCoerce) sur les contrôleurs de domaine.
+.DESCRIPTION
+    Affiche les filtres RPC présents sur chaque contrôleur de domaine
+    (netsh rpc filter show filter, par PowerShell à distance). Par défaut,
+    simulation seulement : affiche le script netsh qui serait appliqué.
+    Avec -Apply, exécute ce script sur chaque DC : blocage des deux
+    interfaces MS-EFSR, et MS-DFSNM permise aux seuls Admins du domaine.
+    Retour arrière : netsh rpc filter delete filter filterkey=<clé> (clés
+    affichées par netsh rpc filter show filter). Exige WinRM sur les DC.
+.EXAMPLE
+    .\RMP-PROTO-033.ps1
+.EXAMPLE
+    .\RMP-PROTO-033.ps1 -Apply
+#>
+[CmdletBinding()]
+param(
+    [string] $Domain = $env:USERDNSDOMAIN,
+    [string[]] $ComputerName,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$script = @(
+    'rpc filter'
+    'add rule layer=um actiontype=block'
+    'add condition field=if_uuid matchtype=equal data=c681d488-d850-11d0-8c52-00c04fd90f7e'
+    'add filter'
+    'add rule layer=um actiontype=block'
+    'add condition field=if_uuid matchtype=equal data=df1941c5-fe89-4e79-bf10-463657acf44d'
+    'add filter'
+    'add rule layer=um actiontype=permit'
+    'add condition field=if_uuid matchtype=equal data=4fc742e0-4a10-11cf-8273-00aa004ae673'
+    'add condition field=remote_user_token matchtype=equal data=D:(A;;CC;;;DA)'
+    'add filter'
+    'add rule layer=um actiontype=block'
+    'add condition field=if_uuid matchtype=equal data=4fc742e0-4a10-11cf-8273-00aa004ae673'
+    'add filter'
+    'quit'
+) -join "`r`n"
+if (-not $ComputerName) { $ComputerName = (Get-ADDomainController -Filter * -Server $Domain).HostName }
+foreach ($dc in $ComputerName) {
+    try {
+        $current = Invoke-Command -ComputerName $dc -ScriptBlock { netsh rpc filter show filter } -ErrorAction Stop
+    } catch { Write-Warning "$dc : PowerShell à distance indisponible ($($_.Exception.Message))"; continue }
+    Write-Host "=== $dc : filtres RPC actuels ==="
+    $current | Write-Host
+    if (-not $Apply) { continue }
+    Invoke-Command -ComputerName $dc -ArgumentList $script -ScriptBlock {
+        param($s)
+        $f = Join-Path $env:TEMP 'rmp-proto-033.netsh'
+        Set-Content -Path $f -Value $s -Encoding ASCII
+        netsh -f $f
+        Remove-Item $f
+    }
+    Write-Host "$dc : filtres ajoutés."
+}
+if (-not $Apply) {
+    Write-Host 'Simulation : script netsh qui serait exécuté sur chaque DC avec -Apply :'
+    Write-Host $script
+}
 ```
 
 </details>

@@ -5,18 +5,33 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
-102 règles. Version 1.8, étape 1 : silos d'authentification et Kerberos du Tier 0 ;
-étape 2 : PKI en environnement isolé (annuaire, puis points HTTP) et comptes de secours. Une nouvelle collecte est
+105 règles. Version 1.8, étape 1 : silos d'authentification et Kerberos du Tier 0 ;
+étape 2 : PKI en environnement isolé (annuaire, puis points HTTP) et comptes de secours ;
+étape 3 : mappage des certificats et coercition sur les DC. Une nouvelle collecte est
 nécessaire pour les silos (source `ldap_authn`), le blindage Kerberos (registre des DC,
 Registry.pol), la stratégie Kerberos du domaine, les CRL de l'annuaire (source
 `ldap_cdp`) et les nouvelles valeurs du registre des autorités ; le format du snapshot
 reste en version 1 (champs facultatifs `authn`, `assigned_authn_policy_silo`,
 `assigned_authn_policy`, `kerberos_policy`, `crls`, `cdp_read`,
 `role_separation_enabled`, `audit_filter`, `crl_period*`, `crl_publication_urls`,
-`cacert_publication_urls`, `extended`, `pki_endpoints`).
+`cacert_publication_urls`, `extended`, `pki_endpoints`,
+`strong_certificate_binding_enforcement`, `certificate_mapping_methods`, `build_number`,
+`ubr`, `rpc_probes`).
 
 ### Ajouté
 
+- **Mappage des certificats sur les DC** (registre des DC) :
+  `StrongCertificateBindingEnforcement` (clé `Services\Kdc`), `CertificateMappingMethods`
+  (Schannel), `CurrentBuildNumber` et `UBR`. Le mode effectif du mappage fort
+  (KB5014754) tient compte des mises à jour de février 2025 (application complète sans
+  la valeur) et de septembre 2025 (valeur ignorée, application complète imposée).
+- **Test facultatif des interfaces RPC de coercition** (`--rpc-coercion-probe`, source
+  `rpc_coercion`, Windows avec `--auth sspi`) : requête de liaison DCE/RPC sans appel de
+  méthode vers MS-EFSR (`\pipe\efsrpc`, `\pipe\lsarpc`) et MS-DFSNM (`\pipe\netdfs`) sur
+  chaque DC. Résumé de collecte : ligne « RPC coercion ».
+- RMP-PKI-023 mappage fort des certificats non appliqué par un DC (high, niveau 2).
+- RMP-PKI-024 ESC10 : mappage UPN accepté par Schannel sur un DC (high, niveau 3).
+- RMP-PROTO-033 interface RPC de coercition joignable sur un DC (medium, niveau 3).
 - **Préfixe de règle `TIER`** dans le schéma des règles et des rapports. Les règles TIER
   restent rangées dans la catégorie « Comptes privilégiés » du score.
 - **Silos et stratégies d'authentification** (source `ldap_authn`) : objets

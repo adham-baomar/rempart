@@ -349,6 +349,34 @@ func TestRunDCRegistry(t *testing.T) {
 	}
 }
 
+// rpcTransport accepte toute liaison.
+type rpcTransport struct{}
+
+func (rpcTransport) Exchange(_, _ string, req []byte) ([]byte, error) {
+	// bind_ack minimal : en-tête, max_xmit/recv, groupe, adresse vide,
+	// alignement, un résultat accepté.
+	b := make([]byte, 16+8+2+2+4+24)
+	b[0], b[2], b[3], b[4] = 5, 12, 3, 0x10
+	b[8] = byte(len(b))
+	copy(b[12:16], req[12:16])
+	b[28] = 1
+	return b, nil
+}
+
+func TestRunRPCCoercion(t *testing.T) {
+	snap, err := runWith(t, collectortest.New(), func(o *Options) { o.RPCCoercion = RPCCoercionOptions{Enabled: true, Transport: rpcTransport{}} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !snap.Meta.HasSource(model.SourceRPCCoercion) || len(snap.RPCProbes) != 1 || snap.Meta.Stats["rpc_exposed"] != 3 {
+		t.Errorf("sources %v, stats %v, sondes %+v", snap.Meta.Sources, snap.Meta.Stats, snap.RPCProbes)
+	}
+	snap, err = runWith(t, collectortest.New(), nil)
+	if err != nil || snap.Meta.HasSource(model.SourceRPCCoercion) || snap.RPCProbes != nil {
+		t.Errorf("interfaces RPC testées sans être demandées : %v %v", snap.Meta.Sources, err)
+	}
+}
+
 // Stratégies d'authentification illisibles : source ldap_authn absente,
 // collecte poursuivie.
 func TestRunAuthNFailure(t *testing.T) {

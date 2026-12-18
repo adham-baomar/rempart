@@ -111,6 +111,10 @@ func dch(name string, opts ...func(*enrich.DCHardening)) enrich.DCHardening {
 		SMBSigningRequired: true, SMBSigningOrigin: "registre du DC",
 		SpoolerStart: 4, SpoolerStartLabel: "désactivé", SpoolerStartOrigin: "registre du DC", SpoolerState: "stopped",
 		KDCArmorLevel: 1, KDCArmorLabel: "pris en charge", KDCArmorOrigin: "registre du DC", KDCArmorSupported: true,
+		WindowsBuild: 20348, WindowsVersion: "20348.4300", StrongMapping: enrich.StrongMappingEnforced, StrongMappingEnforced: true,
+		StrongMappingReason: "build 20348.4300 à jour de septembre 2025 ou après : application complète imposée",
+		SchannelMapping:     0x18, SchannelMappingLabel: "0x18 (S4U2Self, S4U2Self explicite)", SchannelMappingOrigin: "registre du DC (non configuré : défaut de Windows)",
+		CoercionProbed: true, CoercionExposed: []string{}, CoercionUntested: []string{},
 	}
 	for _, o := range opts {
 		o(&h)
@@ -1008,6 +1012,34 @@ func batchCases() []batchCase {
 			dch("DC02$"),
 		), []string{"DC01$"}, "ne prend pas en charge le blindage Kerberos (niveau 0 : non pris en charge, source : registre du DC (non configuré : défaut de Windows))."},
 
+		{"RMP-PKI-023", dcs(
+			dch("DC01$", func(h *enrich.DCHardening) {
+				h.StrongMapping, h.StrongMappingEnforced, h.WindowsVersion = enrich.StrongMappingCompatibility, false, "20348.3300"
+				h.StrongMappingReason = "StrongCertificateBindingEnforcement = 1 (mode compatibilité), build 20348.3300 (source : registre du DC)"
+			}),
+			dch("DC02$", func(h *enrich.DCHardening) {
+				h.StrongMapping, h.StrongMappingEnforced = enrich.StrongMappingDisabled, false
+			}),
+			dch("DC03$", func(h *enrich.DCHardening) {
+				h.StrongMapping, h.StrongMappingEnforced = enrich.StrongMappingUnknown, false
+			}),
+			dch("DC04$"),
+		), []string{"DC01$", "DC02$"}, "Le contrôleur de domaine DC01$ n'applique pas le mappage fort des certificats (mode compatibilité : StrongCertificateBindingEnforcement = 1 (mode compatibilité), build 20348.3300 (source : registre du DC))."},
+		{"RMP-PKI-024", dcs(
+			dch("DC01$", func(h *enrich.DCHardening) {
+				h.SchannelMapping, h.SchannelUPNMapping, h.SchannelMappingOrigin = 0x1F, true, "GPO « Legacy »"
+				h.SchannelMappingLabel = "0x1F (sujet/émetteur, émetteur, UPN, S4U2Self, S4U2Self explicite)"
+			}),
+			dch("DC02$"),
+		), []string{"DC01$"}, "(CertificateMappingMethods = 0x1F (sujet/émetteur, émetteur, UPN, S4U2Self, S4U2Self explicite), source : GPO « Legacy »)."},
+		{"RMP-PROTO-033", dcs(
+			dch("DC01$", func(h *enrich.DCHardening) {
+				h.CoercionExposed = []string{`MS-EFSR (\pipe\lsarpc)`, `MS-DFSNM (\pipe\netdfs)`}
+			}),
+			dch("DC02$", func(h *enrich.DCHardening) { h.CoercionUntested = []string{`MS-EFSR (\pipe\efsrpc) : délai`} }),
+			dch("DC03$", func(h *enrich.DCHardening) { h.CoercionProbed = false }),
+		), []string{"DC01$"}, `sur MS-EFSR (\pipe\lsarpc), MS-DFSNM (\pipe\netdfs).`},
+
 		{"RMP-PKI-015", enrich.Result{CRLs: []enrich.CRL{
 			crl("HIT-EXPIRED", func(c *enrich.CRL) { c.Expired, c.HoursRemaining = true, -5 }),
 			crl("HIT-OVERDUE", func(c *enrich.CRL) { c.PublishOverdue = true }),
@@ -1106,7 +1138,7 @@ func TestBatchRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema, model.SourceLDAPForest, model.SourceLDAPAuthN, model.SourceLDAPCDP, model.SourceHTTPPKI}}}
+	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema, model.SourceLDAPForest, model.SourceLDAPAuthN, model.SourceLDAPCDP, model.SourceHTTPPKI, model.SourceRPCDCRegistry, model.SourceRPCCoercion}}}
 	for _, tc := range batchCases() {
 		t.Run(tc.id, func(t *testing.T) {
 			c, err := Compile(byID(t, rs, tc.id))
@@ -1191,8 +1223,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 102 {
-		t.Errorf("%d règles intégrées, 102 attendues", len(rs))
+	if len(rs) != 105 {
+		t.Errorf("%d règles intégrées, 105 attendues", len(rs))
 	}
 }
 

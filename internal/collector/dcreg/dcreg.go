@@ -18,6 +18,12 @@
 //	    RequireSecuritySignature (signature SMB)
 //	HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\KDC\Parameters
 //	    EnableCbacAndArmor, CbacAndArmorLevel (blindage Kerberos, v1.8)
+//	HKLM\SYSTEM\CurrentControlSet\Services\Kdc
+//	    StrongCertificateBindingEnforcement (mappage fort, KB5014754, v1.8)
+//	HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\Schannel
+//	    CertificateMappingMethods (ESC10, v1.8)
+//	HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion
+//	    CurrentBuildNumber, UBR (niveau de mise à jour, v1.8)
 //	HKLM\SYSTEM\CurrentControlSet\Services\Spooler
 //	    Start, et l'état du service par le gestionnaire de services
 //

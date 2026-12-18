@@ -62,6 +62,26 @@ func dword(hklm registry.Key, path, name string) (*uint32, error) {
 	return &u, nil
 }
 
+// str lit une valeur REG_SZ ; "" si la clé ou la valeur est absente.
+func str(hklm registry.Key, path, name string) (string, error) {
+	k, err := registry.OpenKey(hklm, path, registry.QUERY_VALUE)
+	if errors.Is(err, registry.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf(`%s : %w`, path, err)
+	}
+	defer k.Close()
+	v, _, err := k.GetStringValue(name)
+	if errors.Is(err, registry.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf(`%s\%s : %w`, path, name, err)
+	}
+	return strings.TrimSpace(v), nil
+}
+
 func (winReader) Read(host string) (*model.DCRegistry, error) {
 	hklm, err := connect(host)
 	if err != nil {
@@ -89,12 +109,18 @@ func (winReader) Read(host string) (*model.DCRegistry, error) {
 		{model.RegPolicySystem, model.ValRunAsPPL, &out.RunAsPPLPolicy},
 		{model.RegKDCPolicy, model.ValEnableCbacAndArmor, &out.KDCEnableCbacAndArmor},
 		{model.RegKDCPolicy, model.ValCbacAndArmorLevel, &out.KDCCbacAndArmorLevel},
+		{model.RegKdc, model.ValStrongCertBinding, &out.StrongCertBinding},
+		{model.RegSchannel, model.ValCertificateMappingMethods, &out.CertificateMappingMethods},
+		{model.RegWindowsNTCurrentVersion, model.ValUBR, &out.UBR},
 	} {
 		p, err := dword(hklm, v.path, v.name)
 		if err != nil {
 			return nil, err
 		}
 		*v.dst = p
+	}
+	if out.BuildNumber, err = str(hklm, model.RegWindowsNTCurrentVersion, model.ValCurrentBuildNumber); err != nil {
+		return nil, err
 	}
 	if out.SpoolerStart != nil {
 		out.SpoolerState, err = spoolerState(host)

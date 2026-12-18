@@ -60,6 +60,19 @@ func TestEnrichDCHardening(t *testing.T) {
 		{Host: "dc02.corp.test", Account: "DC02$", LDAPServerIntegrity: &two, LmCompatibilityLevel: &five, SMBRequireSignature: &one,
 			SpoolerStart: &two, SpoolerState: model.SpoolerStateStopped, KDCEnableCbacAndArmor: &one},
 	}
+	ubr := uint32(4300)
+	snap.DCRegistry[0].BuildNumber, snap.DCRegistry[0].UBR = "20348", &ubr
+	snap.RPCProbes = []model.RPCProbe{{Host: "dc02.corp.test", Account: "DC02$", Interfaces: []model.RPCInterfaceProbe{
+		{Protocol: "MS-EFSR", Pipe: "efsrpc", Status: model.RPCProbeAbsent},
+		{Protocol: "MS-EFSR", Pipe: "lsarpc", Status: model.RPCProbeExposed},
+		{Protocol: "MS-DFSNM", Pipe: "netdfs", Status: model.RPCProbeError, Detail: "délai"},
+	}}}
+	for i := range snap.Containers.GPOs {
+		if g := &snap.Containers.GPOs[i]; g.DisplayName == "Default Domain Controllers Policy" {
+			g.Content.RegistryValues = append(g.Content.RegistryValues,
+				reg(`System\CurrentControlSet\Control\SecurityProviders\Schannel\CertificateMappingMethods`, "31"))
+		}
+	}
 	snap.Meta.Sources = append(snap.Meta.Sources, model.SourceSMBGPOContent, model.SourceRPCDCRegistry)
 
 	r := Build(snap, collectNow)
@@ -93,6 +106,19 @@ func TestEnrichDCHardening(t *testing.T) {
 	if !d2.RegistryRead || !d2.LDAPSigningRequired || d2.ChannelBinding != 0 || !strings.Contains(d2.ChannelBindingOrigin, "non configuré") ||
 		d2.NTLMv1Accepted || !d2.SMBSigningRequired || d2.SpoolerState != "stopped" || !d2.SpoolerActive || d2.SpoolerStartOrigin != "registre du DC" {
 		t.Errorf("DC02 (registre) : %+v", d2)
+	}
+
+	if d1.CoercionProbed || len(d1.CoercionExposed) != 0 || !d1.SchannelUPNMapping || d1.SchannelMappingOrigin != "GPO « Default Domain Controllers Policy »" {
+		t.Errorf("DC01 coercition et Schannel (GPO) : %+v", d1)
+	}
+	if d1.StrongMapping != StrongMappingUnknown {
+		t.Errorf("DC01 mappage fort sans registre : %+v", d1)
+	}
+	if !d2.CoercionProbed || len(d2.CoercionExposed) != 1 || d2.CoercionExposed[0] != `MS-EFSR (\pipe\lsarpc)` || len(d2.CoercionUntested) != 1 {
+		t.Errorf("DC02 coercition : %+v", d2)
+	}
+	if !d2.StrongMappingEnforced || d2.WindowsVersion != "20348.4300" || d2.SchannelUPNMapping {
+		t.Errorf("DC02 mappage : %+v", d2)
 	}
 
 	// Sans GPO ni registre : défauts, collection indisponible.

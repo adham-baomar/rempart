@@ -24,6 +24,7 @@ import (
 	"github.com/adham75/rempart/internal/collector/dcreg"
 	ldapc "github.com/adham75/rempart/internal/collector/ldap"
 	"github.com/adham75/rempart/internal/collector/pkihttp"
+	"github.com/adham75/rempart/internal/collector/rpcprobe"
 	"github.com/adham75/rempart/internal/collector/sysvol"
 	"github.com/adham75/rempart/internal/model"
 )
@@ -77,6 +78,9 @@ type Options struct {
 	// DCRegistry : lecture du registre et de l'état du Spouleur sur chaque
 	// contrôleur de domaine. Reader nil : lecteur natif (Windows uniquement).
 	DCRegistry DCRegistryOptions
+	// RPCCoercion : test facultatif des interfaces RPC de coercition (EFSRPC,
+	// MS-DFSNM) sur chaque DC. Transport nil : transport natif (Windows).
+	RPCCoercion RPCCoercionOptions
 	// WebEnrollment : sonde des points d'inscription web AD CS (ESC8).
 	WebEnrollment WebEnrollmentOptions
 	// PKIHTTP : sonde des points HTTP de CDP, AIA et OCSP.
@@ -103,6 +107,12 @@ type CARegistryOptions struct {
 type DCRegistryOptions struct {
 	Enabled bool
 	Reader  dcreg.Reader
+}
+
+// RPCCoercionOptions règle le test des interfaces RPC de coercition.
+type RPCCoercionOptions struct {
+	Enabled   bool
+	Transport rpcprobe.Transport
 }
 
 // WebEnrollmentOptions règle la sonde des points d'inscription web. EPA :
@@ -554,6 +564,40 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		}
 	}
 
+	// Interfaces RPC de coercition des DC (facultatif). Non bloquant.
+	rpcOK := false
+	if opts.RPCCoercion.Enabled && !computersFailed(snap) {
+		tr := opts.RPCCoercion.Transport
+		if tr == nil {
+			tr = rpcprobe.NativeTransport()
+		}
+		probes, ok, w, err := rpcprobe.Collect(ctx, tr, snap.Computers)
+		switch {
+		case errors.Is(err, rpcprobe.ErrUnsupported):
+			log.Info("interfaces RPC de coercition non testées", "raison", err.Error())
+			snap.Meta.Warnings = append(snap.Meta.Warnings, w...)
+		default:
+			failed, err := optionalFailed("rpc_coercion", w, err)
+			if err != nil {
+				return nil, err
+			}
+			rpcOK = ok && !failed
+		}
+		if rpcOK {
+			snap.RPCProbes = probes
+			n := 0
+			for _, p := range probes {
+				for _, i := range p.Interfaces {
+					if i.Status == model.RPCProbeExposed {
+						n++
+					}
+				}
+			}
+			snap.Meta.Stats["rpc_exposed"] = n
+			log.Info("collection terminée", "collection", "interfaces RPC de coercition", "dc", len(probes), "exposées", n, "avertissements", len(w))
+		}
+	}
+
 	// Sources : LDAP est acquis ; les ACL ne le sont que si elles ont été
 	// demandées et que toutes les collections ont abouti.
 	snap.Meta.Sources = []string{model.SourceLDAP}
@@ -598,6 +642,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	}
 	if dcregOK {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceRPCDCRegistry)
+	}
+	if rpcOK {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceRPCCoercion)
 	}
 	if pkiHTTPOK {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceHTTPPKI)

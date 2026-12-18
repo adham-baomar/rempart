@@ -47,9 +47,21 @@ const (
 	RegKDCPolicy          = `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\KDC\Parameters`
 	ValEnableCbacAndArmor = "EnableCbacAndArmor"
 	ValCbacAndArmorLevel  = "CbacAndArmorLevel"
-	SpoolerService        = "Spooler"
-	SpoolerStateRunning   = "running"
-	SpoolerStateStopped   = "stopped"
+	// Mappage fort des certificats (KB5014754, v1.8) : KDC et Schannel.
+	// StrongCertificateBindingEnforcement : 0 désactivé, 1 compatibilité,
+	// 2 application complète. CertificateMappingMethods : masque de méthodes
+	// Schannel (0x4 = UPN, mappage faible exploité par ESC10).
+	RegKdc                       = `SYSTEM\CurrentControlSet\Services\Kdc`
+	ValStrongCertBinding         = "StrongCertificateBindingEnforcement"
+	RegSchannel                  = `SYSTEM\CurrentControlSet\Control\SecurityProviders\Schannel`
+	ValCertificateMappingMethods = "CertificateMappingMethods"
+	// Version de Windows du DC : numéro de build (REG_SZ) et révision (UBR).
+	RegWindowsNTCurrentVersion = `SOFTWARE\Microsoft\Windows NT\CurrentVersion`
+	ValCurrentBuildNumber      = "CurrentBuildNumber"
+	ValUBR                     = "UBR"
+	SpoolerService             = "Spooler"
+	SpoolerStateRunning        = "running"
+	SpoolerStateStopped        = "stopped"
 )
 
 // DCRegistry : valeurs lues sur un contrôleur de domaine. Une valeur absente
@@ -92,6 +104,14 @@ type DCRegistry struct {
 	// Kerberos du KDC (RegKDCPolicy) ; facultatifs (v1.8).
 	KDCEnableCbacAndArmor *uint32 `json:"kdc_enable_cbac_and_armor,omitempty"`
 	KDCCbacAndArmorLevel  *uint32 `json:"kdc_cbac_and_armor_level,omitempty"`
+	// StrongCertificateBindingEnforcement (clé Kdc) et
+	// CertificateMappingMethods (Schannel) ; facultatifs (v1.8).
+	StrongCertBinding         *uint32 `json:"strong_certificate_binding_enforcement,omitempty"`
+	CertificateMappingMethods *uint32 `json:"certificate_mapping_methods,omitempty"`
+	// Build et UBR de Windows (« 20348 » et 4171 pour 20348.4171) ; vides si
+	// illisibles (v1.8).
+	BuildNumber string  `json:"build_number,omitempty"`
+	UBR         *uint32 `json:"ubr,omitempty"`
 	// Error : registre illisible (les champs sont alors vides).
 	Error string `json:"error,omitempty"`
 }

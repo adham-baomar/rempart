@@ -1,0 +1,115 @@
+# rules/ad/dc/RMP-PKI-024.yaml
+id: RMP-PKI-024
+schema_version: 1
+revision: 1
+status: stable
+title: "ESC10 : mappage des certificats par UPN accepté par Schannel sur un contrôleur de domaine"
+description: >
+  La valeur CertificateMappingMethods de Schannel contient le bit 0x4 (UPN) :
+  le contrôleur de domaine rattache un certificat client TLS (LDAPS,
+  StartTLS) au compte dont l'UPN figure dans le certificat, sans mappage fort.
+  Un attaquant qui peut modifier l'UPN d'un compte qu'il contrôle, demander un
+  certificat d'authentification puis rétablir l'UPN, s'authentifie en LDAPS
+  comme le compte visé, par exemple un compte d'ordinateur de DC (ESC10
+  cas 2), puis s'octroie des droits dans l'annuaire. Valeur par défaut depuis
+  les mises à jour de mai 2022 : 0x18 (S4U2Self seul). Valeur lue dans le
+  registre de chaque DC sous Windows avec --auth sspi, sinon déduite des GPO
+  qui s'appliquent au DC, à défaut la valeur par défaut.
+i18n:
+  en:
+    title: "ESC10: UPN certificate mapping accepted by Schannel on a domain controller"
+    remediation_summary: >
+      Remove the CertificateMappingMethods value (default 0x18) or set it
+      without the 0x4 (UPN) bit on every domain controller.
+category: pki_adcs
+severity: high
+anssi_level: 3
+weight: 4
+saturation: 2
+tiering: any
+tags: [domain-controllers, adcs, schannel, certificate-mapping, esc10]
+references:
+  mitre:
+    - T1649
+  links:
+    - https://support.microsoft.com/kb/5014754
+target:
+  collection: dc_hardening
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.schannelUpnMapping
+evidence:
+  fields:
+    - name
+    - schannelMappingLabel
+    - schannelMappingOrigin
+  message: >-
+    Le contrôleur de domaine {{ .name }} accepte le mappage des certificats par UPN dans Schannel
+    (CertificateMappingMethods = {{ .schannelMappingLabel }}, source : {{ .schannelMappingOrigin }}).
+remediation:
+  summary: >
+    Retirer la valeur CertificateMappingMethods de la GPO ou du registre des
+    contrôleurs de domaine (défaut 0x18), ou la régler sans le bit 0x4 ;
+    vérifier au préalable qu'aucune application n'authentifie ses clients
+    LDAPS par certificat mappé sur l'UPN (événement Schannel 36880 et
+    journaux applicatifs), et lui fournir un mappage explicite fort sinon.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory, GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-PKI-024 - Mappage UPN de Schannel sur les contrôleurs de domaine (ESC10).
+    .DESCRIPTION
+        Lit HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\Schannel\CertificateMappingMethods
+        sur chaque contrôleur de domaine (registre à distance) et signale ceux
+        dont la valeur contient le bit 0x4 (UPN). Par défaut, simulation
+        seulement. Avec -Apply, sauvegarde la GPO indiquée (Backup-GPO) puis y
+        écrit la valeur 0x18 (Set-GPRegistryValue) ; une valeur posée
+        directement dans le registre d'un DC doit être corrigée sur ce DC.
+    .EXAMPLE
+        .\RMP-PKI-024.ps1
+    .EXAMPLE
+        .\RMP-PKI-024.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Domain = $env:USERDNSDOMAIN,
+        [string] $GpoName = 'Default Domain Controllers Policy',
+        [switch] $Apply,
+        [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PKI-024')
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $key = 'SYSTEM\CurrentControlSet\Control\SecurityProviders\Schannel'
+    $name = 'CertificateMappingMethods'
+    $want = 0x18
+    $bad = 0
+    foreach ($dc in Get-ADDomainController -Filter * -Server $Domain) {
+        try {
+            $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+            $k = $hklm.OpenSubKey($key)
+            $v = if ($k) { $k.GetValue($name) } else { $null }
+            $hklm.Close()
+        } catch { Write-Warning "$($dc.HostName) : registre illisible ($($_.Exception.Message))"; continue }
+        $upn = $null -ne $v -and ([int]$v -band 0x4)
+        if ($upn) { $bad++ }
+        [pscustomobject]@{
+            DC = $dc.HostName
+            Valeur = if ($null -eq $v) { 'absente (0x18 par défaut)' } else { '0x{0:X}' -f [int]$v }
+            'Mappage UPN' = [bool]$upn
+        }
+    }
+    if ($bad -eq 0) { Write-Host 'Aucun contrôleur de domaine n''accepte le mappage UPN.'; return }
+    if (-not $Apply) {
+        Write-Host "Simulation : $bad DC accepte(nt) le mappage UPN. Relancer avec -Apply pour écrire $name = 0x18 dans la GPO « $GpoName »."
+        return
+    }
+    $gpo = Get-GPO -Name $GpoName -Domain $Domain
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PKI-024' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+    Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$key" -ValueName $name -Type DWord -Value $want | Out-Null
+    Write-Host "$name = 0x18 écrit dans la GPO « $GpoName » ; appliqué au prochain rafraîchissement (gpupdate /force sur les DC)."

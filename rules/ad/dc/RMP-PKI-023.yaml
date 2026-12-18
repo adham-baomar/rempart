@@ -1,0 +1,137 @@
+# rules/ad/dc/RMP-PKI-023.yaml
+id: RMP-PKI-023
+schema_version: 1
+revision: 1
+status: stable
+title: Mappage fort des certificats (KB5014754) non appliqué par un contrôleur de domaine
+description: >
+  En mode compatibilité (StrongCertificateBindingEnforcement à 1) ou
+  désactivé (0), le KDC accepte encore pour l'authentification par certificat
+  (PKINIT) un certificat sans l'extension de sécurité portant le SID du
+  compte ni mappage explicite fort : il le rattache au compte par son UPN ou
+  son nom DNS. Un attaquant qui peut modifier l'UPN ou le dNSHostName d'un
+  compte, puis obtenir un certificat à ce nom, s'authentifie alors comme un
+  autre compte, jusqu'au Tier 0 (Certifried CVE-2022-26923, ESC9, ESC10
+  cas 1, ESC16). Les mises à jour de février 2025 passent en application
+  complète les DC sans la valeur ; celles de septembre 2025 suppriment la
+  valeur et imposent l'application complète. Le mode effectif est calculé à
+  partir de la valeur et du niveau de mise à jour (build et UBR) lus dans le
+  registre de chaque DC ; un DC dont le registre n'a pas pu être lu et dont
+  le mode ne peut pas être déduit n'est pas retenu.
+i18n:
+  en:
+    title: Strong certificate mapping (KB5014754) not enforced by a domain controller
+    remediation_summary: >
+      Install the September 2025 (or later) cumulative update on every domain
+      controller, or set StrongCertificateBindingEnforcement to 2 after
+      reviewing Kdcsvc events 39, 40 and 41.
+category: pki_adcs
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 2
+tiering: any
+tags: [domain-controllers, adcs, pkinit, certificate-mapping, kb5014754]
+references:
+  mitre:
+    - T1649
+    - T1558
+  links:
+    - https://support.microsoft.com/kb/5014754
+target:
+  collection: dc_hardening
+  requires: [ldap, rpc_dc_registry]
+condition:
+  engine: expr
+  where: |
+    obj.strongMapping == "compatibility" || obj.strongMapping == "disabled"
+evidence:
+  fields:
+    - name
+    - windowsVersion
+    - strongMapping
+    - strongMappingReason
+  message: >-
+    Le contrôleur de domaine {{ .name }} n'applique pas le mappage fort des certificats
+    (mode {{ if eq .strongMapping "disabled" }}désactivé{{ else }}compatibilité{{ end }} : {{ .strongMappingReason }}).
+remediation:
+  summary: >
+    Installer sur chaque contrôleur de domaine la mise à jour cumulative de
+    septembre 2025 ou une plus récente : l'application complète est alors
+    imposée. À défaut, relever d'abord les événements Kdcsvc 39, 40 et 41 du
+    journal Système (certificats sans mappage fort), faire réémettre les
+    certificats concernés par des modèles qui portent l'extension de sécurité
+    (ou ajouter un mappage explicite fort dans altSecurityIdentities), puis
+    régler StrongCertificateBindingEnforcement à 2 dans la GPO des
+    contrôleurs de domaine.
+  effort: 3
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory, GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-PKI-023 - Mappage fort des certificats sur les contrôleurs de domaine (KB5014754).
+    .DESCRIPTION
+        Lit sur chaque contrôleur de domaine (registre à distance) la valeur
+        HKLM\SYSTEM\CurrentControlSet\Services\Kdc\StrongCertificateBindingEnforcement,
+        le build et l'UBR de Windows, puis compte les événements Kdcsvc 39, 40
+        et 41 des 30 derniers jours (journal Système) : chacun est une
+        authentification par certificat qui échouera en application complète.
+        Par défaut, diagnostic seulement. Avec -Apply, sauvegarde la GPO
+        indiquée (Backup-GPO) puis y écrit la valeur 2 (Set-GPRegistryValue).
+        Ne pas appliquer tant que des événements 39, 40 ou 41 subsistent.
+    .EXAMPLE
+        .\RMP-PKI-023.ps1
+    .EXAMPLE
+        .\RMP-PKI-023.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Domain = $env:USERDNSDOMAIN,
+        [string] $GpoName = 'Default Domain Controllers Policy',
+        [int] $Days = 30,
+        [switch] $Apply,
+        [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PKI-023')
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $key = 'SYSTEM\CurrentControlSet\Services\Kdc'
+    $name = 'StrongCertificateBindingEnforcement'
+    $events = 0
+    foreach ($dc in Get-ADDomainController -Filter * -Server $Domain) {
+        try {
+            $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+            $k = $hklm.OpenSubKey($key)
+            $v = if ($k) { $k.GetValue($name) } else { $null }
+            $cv = $hklm.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion')
+            $build = '{0}.{1}' -f $cv.GetValue('CurrentBuildNumber'), $cv.GetValue('UBR')
+            $hklm.Close()
+        } catch { Write-Warning "$($dc.HostName) : registre illisible ($($_.Exception.Message))"; continue }
+        $n = 0
+        try {
+            $n = @(Get-WinEvent -ComputerName $dc.HostName -FilterHashtable @{ LogName = 'System'; ProviderName = 'Kdcsvc'; Id = 39, 40, 41; StartTime = (Get-Date).AddDays(-$Days) } -ErrorAction Stop).Count
+        } catch [System.Exception] {
+            if ($_.Exception.Message -notmatch 'No events|Aucun événement') { Write-Warning "$($dc.HostName) : journal illisible ($($_.Exception.Message))" }
+        }
+        $events += $n
+        [pscustomobject]@{
+            DC = $dc.HostName
+            Version = $build
+            StrongCertificateBindingEnforcement = if ($null -eq $v) { 'absente' } else { $v }
+            'Événements 39/40/41' = $n
+        }
+    }
+    if (-not $Apply) {
+        Write-Host "Diagnostic seulement. $events événement(s) Kdcsvc 39/40/41 sur $Days jour(s). Relancer avec -Apply pour écrire $name = 2 dans la GPO « $GpoName »."
+        return
+    }
+    if ($events -gt 0) {
+        Write-Warning "$events événement(s) 39/40/41 : des certificats sans mappage fort sont encore utilisés. Corriger d'abord ces certificats."
+        return
+    }
+    $gpo = Get-GPO -Name $GpoName -Domain $Domain
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PKI-023' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+    Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$key" -ValueName $name -Type DWord -Value 2 | Out-Null
+    Write-Host "$name = 2 écrit dans la GPO « $GpoName » ; appliqué au prochain rafraîchissement (gpupdate /force sur les DC)."

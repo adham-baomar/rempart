@@ -63,6 +63,9 @@ type Snapshot struct {
 	// DCRegistry : durcissement lu dans le registre de chaque contrôleur de
 	// domaine (source rpc_dc_registry). Nil s'il n'a pas été lu.
 	DCRegistry []DCRegistry `json:"dc_registry,omitempty"`
+	// RPCProbes : interfaces RPC de coercition testées sur chaque DC
+	// (source rpc_coercion, v1.8).
+	RPCProbes []RPCProbe `json:"rpc_probes,omitempty"`
 	// Forest : domaines de la forêt et contrôleurs de domaine déclarés dans la
 	// partition de configuration (source ldap_forest). Nil s'ils n'ont pas été
 	// lus (snapshots antérieurs à la v1.7 compris).

@@ -82,6 +82,25 @@ type DCHardening struct {
 	KDCArmorLabel     string `json:"kdcArmorLabel" expr:"kdcArmorLabel"`
 	KDCArmorOrigin    string `json:"kdcArmorOrigin" expr:"kdcArmorOrigin"`
 	KDCArmorSupported bool   `json:"kdcArmorSupported" expr:"kdcArmorSupported"`
+	// Version de Windows : build (et révision si le registre est lu).
+	WindowsBuild   int    `json:"windowsBuild" expr:"windowsBuild"`
+	WindowsVersion string `json:"windowsVersion" expr:"windowsVersion"`
+	// Mappage fort des certificats (KB5014754) : enforced, compatibility,
+	// disabled ou unknown, et l'explication.
+	StrongMapping         string `json:"strongMapping" expr:"strongMapping"`
+	StrongMappingReason   string `json:"strongMappingReason" expr:"strongMappingReason"`
+	StrongMappingEnforced bool   `json:"strongMappingEnforced" expr:"strongMappingEnforced"`
+	// Schannel CertificateMappingMethods ; SchannelUPNMapping : bit 0x4 (ESC10).
+	SchannelMapping       int    `json:"schannelMapping" expr:"schannelMapping"`
+	SchannelMappingLabel  string `json:"schannelMappingLabel" expr:"schannelMappingLabel"`
+	SchannelMappingOrigin string `json:"schannelMappingOrigin" expr:"schannelMappingOrigin"`
+	SchannelUPNMapping    bool   `json:"schannelUpnMapping" expr:"schannelUpnMapping"`
+	// Interfaces RPC de coercition (source rpc_coercion) : CoercionProbed
+	// si le DC a été testé ; CoercionExposed liste « MS-EFSR (\pipe\lsarpc) »
+	// pour chaque liaison acceptée ; CoercionUntested : liaisons en erreur.
+	CoercionProbed   bool     `json:"coercionProbed" expr:"coercionProbed"`
+	CoercionExposed  []string `json:"coercionExposed" expr:"coercionExposed"`
+	CoercionUntested []string `json:"coercionUntested" expr:"coercionUntested"`
 }
 
 // kdcArmorLabel nomme un niveau CbacAndArmorLevel.
@@ -266,6 +285,14 @@ func enrichDCHardening(snap *model.Snapshot, computers []Computer) []DCHardening
 		r := &snap.DCRegistry[i]
 		regs[strings.ToLower(r.Account)] = r
 	}
+	probes := map[string]*model.RPCProbe{}
+	for i := range snap.RPCProbes {
+		probes[strings.ToLower(snap.RPCProbes[i].Account)] = &snap.RPCProbes[i]
+	}
+	osVersions := map[string]string{}
+	for _, c := range snap.Computers {
+		osVersions[strings.ToLower(c.SAMAccountName)] = c.OperatingSystemVersion
+	}
 	for _, c := range computers {
 		if !c.DomainController || !c.Enabled {
 			continue
@@ -323,6 +350,20 @@ func enrichDCHardening(snap *model.Snapshot, computers []Computer) []DCHardening
 			h.KDCArmorLevel, h.KDCArmorOrigin = 0, armorOn.origin
 		}
 		h.KDCArmorLabel, h.KDCArmorSupported = kdcArmorLabel(h.KDCArmorLevel), h.KDCArmorLevel >= 1
+		applyCertMapping(&h, reg, gpos, osVersions[strings.ToLower(c.SAMAccountName)])
+		h.CoercionExposed, h.CoercionUntested = []string{}, []string{}
+		if p := probes[strings.ToLower(c.SAMAccountName)]; p != nil {
+			h.CoercionProbed = true
+			for _, i := range p.Interfaces {
+				label := i.Protocol + ` (\pipe\` + i.Pipe + ")"
+				switch i.Status {
+				case model.RPCProbeExposed:
+					h.CoercionExposed = append(h.CoercionExposed, label)
+				case model.RPCProbeError:
+					h.CoercionUntested = append(h.CoercionUntested, label+" : "+i.Detail)
+				}
+			}
+		}
 		out = append(out, h)
 	}
 	return out

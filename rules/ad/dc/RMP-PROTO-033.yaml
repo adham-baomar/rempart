@@ -1,0 +1,131 @@
+# rules/ad/dc/RMP-PROTO-033.yaml
+id: RMP-PROTO-033
+schema_version: 1
+revision: 1
+status: stable
+title: Interface RPC de coercition (EFSRPC, MS-DFSNM) joignable sur un contrôleur de domaine
+description: >
+  Le contrôleur de domaine accepte une liaison RPC aux interfaces MS-EFSR
+  (PetitPotam, par \pipe\efsrpc ou \pipe\lsarpc) ou MS-DFSNM (DFSCoerce, par
+  \pipe\netdfs). Tout compte du domaine peut alors forcer le DC à
+  s'authentifier auprès d'une machine qu'il contrôle, puis relayer cette
+  authentification (vers l'inscription web AD CS, LDAP ou SMB) ou abuser d'une
+  délégation non contrainte, jusqu'à la compromission du domaine. Le service
+  Spouleur (MS-RPRN) est traité par RMP-PROTO-024. Test facultatif : la
+  collecte doit être lancée avec --rpc-coercion-probe ; Rempart ouvre le canal
+  nommé avec l'identité de la session et n'envoie qu'une requête de liaison,
+  sans appel de méthode. Une liaison refusée (filtre RPC) ou un canal absent
+  est conforme.
+i18n:
+  en:
+    title: RPC coercion interface (EFSRPC, MS-DFSNM) reachable on a domain controller
+    remediation_summary: >
+      Block the MS-EFSR interfaces with RPC filters on domain controllers and
+      restrict MS-DFSNM to Domain Admins, after checking that no legitimate
+      remote use exists.
+category: protocols_gpo
+severity: medium
+anssi_level: 3
+weight: 4
+saturation: 2
+tiering: any
+tags: [domain-controllers, coercion, petitpotam, dfscoerce, rpc, ntlm-relay]
+references:
+  mitre:
+    - T1187
+    - T1557
+  links:
+    - https://learn.microsoft.com/openspecs/windows_protocols/ms-efsr/1baaad2f-7a84-4238-b113-f32827a39cd2
+    - https://learn.microsoft.com/openspecs/windows_protocols/ms-dfsnm/95a506a8-cae6-4c42-b19d-9c1ed1223979
+target:
+  collection: dc_hardening
+  requires: [ldap, rpc_coercion]
+condition:
+  engine: expr
+  where: |
+    obj.coercionProbed && len(obj.coercionExposed) > 0
+evidence:
+  fields:
+    - name
+    - coercionExposed
+  message: >-
+    Le contrôleur de domaine {{ .name }} accepte une liaison RPC sur
+    {{ range $i, $e := .coercionExposed }}{{ if $i }}, {{ end }}{{ $e }}{{ end }}.
+remediation:
+  summary: >
+    Sur chaque contrôleur de domaine, ajouter des filtres RPC (netsh rpc
+    filter) qui bloquent les interfaces MS-EFSR
+    (c681d488-d850-11d0-8c52-00c04fd90f7e et
+    df1941c5-fe89-4e79-bf10-463657acf44d) et réservent MS-DFSNM
+    (4fc742e0-4a10-11cf-8273-00aa004ae673) aux Admins du domaine. Vérifier
+    au préalable qu'aucun usage distant légitime n'existe (EFS distant,
+    administration des espaces de noms DFS par un autre groupe). En
+    complément, imposer la signature LDAP, la liaison de canal, la protection
+    étendue sur l'inscription web AD CS et la signature SMB, qui rendent le
+    relais inopérant.
+  effort: 3
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PROTO-033 - Filtres RPC contre la coercition (PetitPotam, DFSCoerce) sur les contrôleurs de domaine.
+    .DESCRIPTION
+        Affiche les filtres RPC présents sur chaque contrôleur de domaine
+        (netsh rpc filter show filter, par PowerShell à distance). Par défaut,
+        simulation seulement : affiche le script netsh qui serait appliqué.
+        Avec -Apply, exécute ce script sur chaque DC : blocage des deux
+        interfaces MS-EFSR, et MS-DFSNM permise aux seuls Admins du domaine.
+        Retour arrière : netsh rpc filter delete filter filterkey=<clé> (clés
+        affichées par netsh rpc filter show filter). Exige WinRM sur les DC.
+    .EXAMPLE
+        .\RMP-PROTO-033.ps1
+    .EXAMPLE
+        .\RMP-PROTO-033.ps1 -Apply
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Domain = $env:USERDNSDOMAIN,
+        [string[]] $ComputerName,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $script = @(
+        'rpc filter'
+        'add rule layer=um actiontype=block'
+        'add condition field=if_uuid matchtype=equal data=c681d488-d850-11d0-8c52-00c04fd90f7e'
+        'add filter'
+        'add rule layer=um actiontype=block'
+        'add condition field=if_uuid matchtype=equal data=df1941c5-fe89-4e79-bf10-463657acf44d'
+        'add filter'
+        'add rule layer=um actiontype=permit'
+        'add condition field=if_uuid matchtype=equal data=4fc742e0-4a10-11cf-8273-00aa004ae673'
+        'add condition field=remote_user_token matchtype=equal data=D:(A;;CC;;;DA)'
+        'add filter'
+        'add rule layer=um actiontype=block'
+        'add condition field=if_uuid matchtype=equal data=4fc742e0-4a10-11cf-8273-00aa004ae673'
+        'add filter'
+        'quit'
+    ) -join "`r`n"
+    if (-not $ComputerName) { $ComputerName = (Get-ADDomainController -Filter * -Server $Domain).HostName }
+    foreach ($dc in $ComputerName) {
+        try {
+            $current = Invoke-Command -ComputerName $dc -ScriptBlock { netsh rpc filter show filter } -ErrorAction Stop
+        } catch { Write-Warning "$dc : PowerShell à distance indisponible ($($_.Exception.Message))"; continue }
+        Write-Host "=== $dc : filtres RPC actuels ==="
+        $current | Write-Host
+        if (-not $Apply) { continue }
+        Invoke-Command -ComputerName $dc -ArgumentList $script -ScriptBlock {
+            param($s)
+            $f = Join-Path $env:TEMP 'rmp-proto-033.netsh'
+            Set-Content -Path $f -Value $s -Encoding ASCII
+            netsh -f $f
+            Remove-Item $f
+        }
+        Write-Host "$dc : filtres ajoutés."
+    }
+    if (-not $Apply) {
+        Write-Host 'Simulation : script netsh qui serait exécuté sur chaque DC avec -Apply :'
+        Write-Host $script
+    }
