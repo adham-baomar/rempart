@@ -60,7 +60,7 @@
       <div class="level lvl{{ .R.Score.Level }}">Niveau de maturité {{ .R.Score.Level }}/5</div>
       <div class="muted">couverture {{ pct .R.Score.Coverage }}</div>
       {{ if .R.Score.Indicative }}<div class="warn">Score indicatif : {{ .R.Score.IndicativeReason }}</div>{{ end }}
-      {{ with .R.ScoreWithExceptions }}<div class="exc-score">Avec exceptions : <strong>{{ printf "%.0f" .Score }}/100</strong>, niveau {{ .Level }}/5<div class="muted">score mesuré ci-dessus, sans exceptions</div></div>{{ end }}
+      {{ with .R.ScoreWithExceptions }}<div class="exc-score">Avec exceptions : <strong>{{ printf "%.1f" .Score }}/100</strong> ({{ printf "%+.1f" (sub .Score $.R.Score.Score) }}), niveau {{ .Level }}/5<div class="muted">score mesuré ci-dessus, sans exceptions</div></div>{{ end }}
     </section>
     <section class="panel" aria-label="Score par catégorie">
       <table>

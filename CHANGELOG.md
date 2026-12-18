@@ -20,7 +20,7 @@ selon [SemVer](https://semver.org/lang/fr/).
   SARIF : `suppressions` de statut accepté). Une exigence dont tous les défauts sont acceptés
   passe à « Accepté » dans la matrice ; s'il reste un défaut non accepté, elle reste « En
   défaut ».
-- Score affiché avec et sans exceptions : `score` reste le score MESURÉ (celui que compare
+- Score affiché avec et sans exceptions (une décimale et l'écart) : `score` reste le score MESURÉ (celui que compare
   `diff`), `score_with_exceptions` exclut les défauts acceptés. Un nouvel objet en défaut
   n'est jamais couvert (les exceptions nomment les objets).
 - Exception expirée : ignorée (les défauts comptent de nouveau) et signalée en avertissement,

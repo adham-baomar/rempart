@@ -70,6 +70,7 @@ var htmlFuncs = template.FuncMap{
 	"compClass":   func(s string) string { return "st-" + s },
 	"statusClass": func(s string) string { return "st-" + s },
 	"add":         func(a, b int) int { return a + b },
+	"sub":         func(a, b float64) float64 { return a - b },
 	"join":        strings.Join,
 	"mitreURL":    mitreURL,
 	// Les dates sont affichées dans le fuseau du poste qui produit le rapport.

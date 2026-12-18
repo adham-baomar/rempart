@@ -332,7 +332,7 @@ func printScore(w io.Writer, sc scoring.Result, withExc *scoring.Result, fs []ru
 	}
 	fmt.Fprintf(w, "Score %.0f/100, niveau de maturité %d/5%s\n", sc.Score, sc.Level, note)
 	if withExc != nil {
-		fmt.Fprintf(w, "Score avec exceptions %.0f/100, niveau de maturité %d/5 (le score ci-dessus est le score mesuré, sans exceptions)\n", withExc.Score, withExc.Level)
+		fmt.Fprintf(w, "Score avec exceptions %.1f/100 (%+.1f point(s)), niveau de maturité %d/5 (le score ci-dessus est le score mesuré, sans exceptions)\n", withExc.Score, withExc.Score-sc.Score, withExc.Level)
 	}
 	for _, c := range sc.Categories {
 		if !c.Evaluated {
