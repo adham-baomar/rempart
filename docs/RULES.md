@@ -8396,12 +8396,12 @@ Write-Host 'Actif après gpupdate et redémarrage des ordinateurs compatibles.'
 | Sévérité | moyenne |
 | Niveau ANSSI | 3 |
 | Poids | 4 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `dc_hardening` |
 | Sources requises | `ldap`, `rpc_coercion` |
 | Références | MITRE ATT&CK T1187, T1557 ; <https://learn.microsoft.com/openspecs/windows_protocols/ms-efsr/1baaad2f-7a84-4238-b113-f32827a39cd2> ; <https://learn.microsoft.com/openspecs/windows_protocols/ms-dfsnm/95a506a8-cae6-4c42-b19d-9c1ed1223979> |
 
-Le contrôleur de domaine accepte une liaison RPC aux interfaces MS-EFSR (PetitPotam, par \pipe\efsrpc ou \pipe\lsarpc) ou MS-DFSNM (DFSCoerce, par \pipe\netdfs). Tout compte du domaine peut alors forcer le DC à s'authentifier auprès d'une machine qu'il contrôle, puis relayer cette authentification (vers l'inscription web AD CS, LDAP ou SMB) ou abuser d'une délégation non contrainte, jusqu'à la compromission du domaine. Le service Spouleur (MS-RPRN) est traité par RMP-PROTO-024. Test facultatif : la collecte doit être lancée avec --rpc-coercion-probe ; Rempart ouvre le canal nommé avec l'identité de la session et n'envoie qu'une requête de liaison, sans appel de méthode. Une liaison refusée (filtre RPC) ou un canal absent est conforme.
+Le contrôleur de domaine accepte une liaison RPC aux interfaces MS-EFSR (PetitPotam, par \pipe\efsrpc ou \pipe\lsarpc) ou MS-DFSNM (DFSCoerce, par \pipe\netdfs). Tout compte du domaine peut alors forcer le DC à s'authentifier auprès d'une machine qu'il contrôle, puis relayer cette authentification (vers l'inscription web AD CS, LDAP ou SMB) ou abuser d'une délégation non contrainte, jusqu'à la compromission du domaine. Le service Spouleur (MS-RPRN) est traité par RMP-PROTO-024. Test facultatif : la collecte doit être lancée avec --rpc-coercion-probe ; Rempart ouvre le canal nommé avec l'identité de la session et n'envoie qu'une requête de liaison, sans appel de méthode. Un filtre RPC bloque l'appel de méthode mais pas la liaison : Rempart lit donc aussi les filtres RPC persistants du DC (registre, BFE\\Parameters\\Policy\\Persistent\\Filter) et ne retient une interface que si la liaison est acceptée et qu'aucun filtre ne la bloque. Une interface bloquée ou réservée à certains comptes (MS-DFSNM aux Admins du domaine) par un filtre, une liaison refusée ou un canal absent sont conformes. Si le registre du DC n'a pas pu être lu, les filtres sont inconnus et une liaison acceptée est retenue.
 
 Condition :
 

@@ -368,7 +368,7 @@ func TestRunRPCCoercion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !snap.Meta.HasSource(model.SourceRPCCoercion) || len(snap.RPCProbes) != 1 || snap.Meta.Stats["rpc_exposed"] != 3 {
+	if !snap.Meta.HasSource(model.SourceRPCCoercion) || len(snap.RPCProbes) != 1 || snap.Meta.Stats["rpc_exposed"] != 3 || snap.Meta.Stats["rpc_reachable"] != 1 {
 		t.Errorf("sources %v, stats %v, sondes %+v", snap.Meta.Sources, snap.Meta.Stats, snap.RPCProbes)
 	}
 	snap, err = runWith(t, collectortest.New(), nil)

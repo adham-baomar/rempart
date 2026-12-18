@@ -122,6 +122,7 @@ func (winReader) Read(host string) (*model.DCRegistry, error) {
 	if out.BuildNumber, err = str(hklm, model.RegWindowsNTCurrentVersion, model.ValCurrentBuildNumber); err != nil {
 		return nil, err
 	}
+	out.RPCFilters, out.RPCFiltersRead, out.RPCFiltersError = rpcFilters(hklm)
 	if out.SpoolerStart != nil {
 		out.SpoolerState, err = spoolerState(host)
 		if err != nil {
@@ -129,6 +130,34 @@ func (winReader) Read(host string) (*model.DCRegistry, error) {
 		}
 	}
 	return out, nil
+}
+
+// rpcFilters décode les filtres RPC persistants qui visent une interface de
+// coercition. Une clé absente (aucun filtre) est une lecture réussie ; un
+// refus d'accès ou une autre erreur laisse l'état des filtres inconnu.
+func rpcFilters(hklm registry.Key) (filters []model.RPCFilter, read bool, errText string) {
+	k, err := registry.OpenKey(hklm, model.RegBFEFilters, registry.QUERY_VALUE)
+	if errors.Is(err, registry.ErrNotExist) {
+		return nil, true, ""
+	}
+	if err != nil {
+		return nil, false, err.Error()
+	}
+	defer k.Close()
+	names, err := k.ReadValueNames(-1)
+	if err != nil {
+		return nil, false, err.Error()
+	}
+	for _, n := range names {
+		blob, typ, err := k.GetBinaryValue(n)
+		if err != nil || typ != registry.BINARY {
+			continue
+		}
+		if f, ok := ParseRPCFilter(n, blob, CoercionInterfaces()); ok && len(f.Interfaces) > 0 {
+			filters = append(filters, f)
+		}
+	}
+	return filters, true, ""
 }
 
 // spoolerState interroge le gestionnaire de services du DC.

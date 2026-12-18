@@ -437,7 +437,7 @@ func printDomainSummary(w io.Writer, s *model.Snapshot, single bool) {
 		fmt.Fprintf(w, "  registre DC   lu pour %d contrôleur(s) de domaine sur %d\n", s.Meta.Stats["dc_registry"], len(s.DCRegistry))
 	}
 	if s.RPCProbes != nil {
-		fmt.Fprintf(w, "  RPC coercion  %d contrôleur(s) de domaine testé(s), %d interface(s) exposée(s) (EFSRPC, MS-DFSNM)\n", len(s.RPCProbes), s.Meta.Stats["rpc_exposed"])
+		fmt.Fprintf(w, "  RPC coercion  %d contrôleur(s) de domaine testé(s), %d joignable(s), %d liaison(s) acceptée(s) (EFSRPC, MS-DFSNM ; filtres RPC pris en compte à l'analyse)\n", len(s.RPCProbes), s.Meta.Stats["rpc_reachable"], s.Meta.Stats["rpc_exposed"])
 	}
 	if s.ADCS != nil && s.ADCS.PKIEndpoints != nil {
 		fmt.Fprintf(w, "  PKI HTTP      %d point(s) CDP/AIA/OCSP sondé(s), %d joignable(s)\n", len(s.ADCS.PKIEndpoints), s.Meta.Stats["pki_http"])
