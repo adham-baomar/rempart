@@ -22,7 +22,7 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 > evaluates 111 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16 including ESC8 web enrollment relay and ESC10, control
 > paths to Tier 0 and Tier 1 (OU-based tiering model), trusts, SID history, password policies including PSOs, LAPS, gMSA and LAPS password readers, cross-domain and cross-forest Tier 0 membership in multi-domain forests,
 > authentication policy silos and Kerberos armoring for Tier 0, emergency accounts, offline PKI health (CRL, NTAuth, CDP/AIA/OCSP over HTTP),
-> strong certificate mapping (KB5014754), RPC coercion interfaces on DCs, advanced audit policy of DCs and CAs, AD Recycle Bin and krbtgt rotation). It outputs a 0–100 maturity score, JSON, standalone
+> strong certificate mapping (KB5014754), RPC coercion interfaces on DCs, advanced audit policy of DCs and CAs, SMB encryption on DCs, AD Recycle Bin and krbtgt rotation). It outputs a 0–100 maturity score, JSON, standalone
 > HTML and SARIF reports, and PowerShell remediation scripts that only simulate unless run
 > with `-Apply`. Apache-2.0 licensed. The user interface is in French.
 
@@ -48,7 +48,7 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 | Kerberos | 13 | Kerberoasting et AS-REP roasting, délégation non contrainte, DES et RC4, délégation de TGT et mot de passe des approbations, blindage Kerberos (FAST) des DC, durées de vie des tickets, double rotation de krbtgt |
 | PKI / AD CS | 24 | ESC1, ESC2, ESC3, ESC4, ESC6, ESC7, ESC8 (inscription web en HTTP ou sans EPA), ESC9, ESC10, ESC11, ESC13, ESC16, autorités faibles, mappage fort des certificats non appliqué (KB5014754), PKI isolée (CRL expirée, CDP, AIA et OCSP en HTTP, NTAuthCertificates, séparation des rôles et audit des autorités) |
 | ACL et délégations | 21 | RBCD sur le Tier 0, DCSync, chemins de contrôle vers le Tier 0 (UO, GPO, SYSVOL, AdminSDHolder, lecture des mots de passe de gMSA et LAPS) et vers le Tier 1, serveurs hors tiering, filtrage des SID des approbations, lecteurs des mots de passe de gMSA, dMSA et LAPS par tier, chemins vers le Tier 2, délégations helpdesk |
-| Protocoles et GPO | 35 | MachineAccountQuota, politique de mots de passe et PSO, verrouillage, niveau fonctionnel, LAPS, mots de passe des préférences de GPO (cpassword), identifiants en clair dans les scripts de GPO et de NETLOGON, droits d'utilisateur accordés par GPO (SeDebug, SeBackup…, ouverture de session des comptes Tier 0), groupes restreints et groupes locaux des préférences (administrateurs et Bureau à distance des DC, du Tier 0 et du Tier 1), durcissement des DC (signature LDAP et SMB, liaison de canal, NTLMv1, Spouleur), NTLM sur les serveurs membres et les postes (NTLMv1/LM envoyés, hachage LM stocké, sécurité de session NTLMv2, audit NTLM des DC), protection de LSA (RunAsPPL) et Credential Guard, interfaces RPC de coercition (PetitPotam, DFSCoerce) et filtres RPC, audit avancé des DC, corbeille Active Directory |
+| Protocoles et GPO | 37 | MachineAccountQuota, politique de mots de passe et PSO, verrouillage, niveau fonctionnel, LAPS, mots de passe des préférences de GPO (cpassword), identifiants en clair dans les scripts de GPO et de NETLOGON, droits d'utilisateur accordés par GPO (SeDebug, SeBackup…, ouverture de session des comptes Tier 0), groupes restreints et groupes locaux des préférences (administrateurs et Bureau à distance des DC, du Tier 0 et du Tier 1), durcissement des DC (signature LDAP et SMB, liaison de canal, NTLMv1, Spouleur), NTLM sur les serveurs membres et les postes (NTLMv1/LM envoyés, hachage LM stocké, sécurité de session NTLMv2, audit NTLM des DC), protection de LSA (RunAsPPL) et Credential Guard, interfaces RPC de coercition (PetitPotam, DFSCoerce) et filtres RPC, audit avancé des DC (avec les défauts de Windows), chiffrement SMB des DC, corbeille Active Directory |
 
 La liste complète, avec la condition exacte, les références et le script de correction de
 chaque règle, est dans [docs/RULES.md](docs/RULES.md). Elle est générée par
@@ -296,7 +296,7 @@ Go 1.26 ou plus récent est nécessaire.
 go mod download
 go vet ./...
 go test -race ./...
-go build -trimpath -ldflags "-s -w -X github.com/adham75/rempart/internal/cli.version=v1.8.0" -o rempart ./cmd/rempart
+go build -trimpath -ldflags "-s -w -X github.com/adham75/rempart/internal/cli.version=v1.9.0" -o rempart ./cmd/rempart
 ```
 
 Compilation pour Windows depuis Linux ou macOS :
