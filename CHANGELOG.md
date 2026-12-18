@@ -3,7 +3,12 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [2.0.0-alpha] - 2026-12-19
+
+Version alpha : matrice de conformité ANSSI/CIS, exceptions, diff par exigence et tendance
+(étapes 1 à 3 ci-dessous). Les règles (111) et les formats de snapshot sont inchangés ; le JSON de
+`diff` passe en version 2 (champs additifs). La suite (v2.0-beta : graphe multi-sauts,
+SACL/journaux, multi-forêts) n'est pas incluse.
 
 ### Ajouté (v2.0-alpha, étape 3 : diff par exigence et tendance)
 
