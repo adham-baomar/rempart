@@ -524,6 +524,20 @@ func ocspContent(ep *model.PKIEndpoint, body []byte, issuer *x509.Certificate) {
 		return
 	case err != nil:
 		ep.ContentError = "réponse OCSP invalide : " + err.Error()
+		// Signature refusée : identifier le signataire, sans vérification,
+		// pour dire qui a signé à la place de l'autorité.
+		if loose, lerr := ocsp.ParseResponse(body, nil); lerr == nil {
+			ep.OCSPStatus = "successful"
+			if c := loose.Certificate; c != nil {
+				sum := sha1.Sum(c.Raw) //nolint:gosec
+				ep.SignerSubject, ep.SignerSHA1 = c.Subject.String(), strings.ToUpper(hex.EncodeToString(sum[:]))
+				ep.SignerNotAfter = c.NotAfter.UTC()
+				ep.ContentError = fmt.Sprintf("réponse signée par %s, certificat émis par %s et non par l'autorité %s (RFC 6960 §4.2.2.2 : signataire = autorité ou répondeur qu'elle a désigné)",
+					c.Subject.String(), c.Issuer.String(), issuer.Subject.String())
+			} else {
+				ep.ContentError = fmt.Sprintf("réponse sans certificat de signature joint et non signée par la clé de l'autorité %s", issuer.Subject.String())
+			}
+		}
 		return
 	}
 	ep.OCSPStatus, ep.ResponseVerified = "successful", true

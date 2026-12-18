@@ -80,10 +80,11 @@ func TestCollect(t *testing.T) {
 	subTpl := caTemplate()
 	subTpl.CRLDistributionPoints = []string{srv.URL + "/pki/CORP-ROOT.crl", "ldap:///CN=CORP-ROOT,CN=CDP"}
 	subTpl.IssuingCertificateURL = []string{srv.URL + "/pki/CORP-ROOT.crt"}
-	subTpl.OCSPServer = []string{srv.URL + "/ocsp"}
+	subTpl.OCSPServer = []string{srv.URL + "/ocsp", srv.URL + "/ocsp-wrong"}
 	sub = newCert(t, "CORP SUB", &root, subTpl)
 	signerTpl := &x509.Certificate{ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageOCSPSigning}, KeyUsage: x509.KeyUsageDigitalSignature}
 	signer = newCert(t, "OCSP-SIGNER", &root, signerTpl)
+	wrong := newCert(t, "OCSP-SUB", &sub, &x509.Certificate{ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageOCSPSigning}, KeyUsage: x509.KeyUsageDigitalSignature})
 
 	mux.HandleFunc("/pki/CORP-ROOT.crl", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(crlOf(t, root, 7)) })
 	mux.HandleFunc("/pki/CORP-ROOT.crt", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(root.x.Raw) })
@@ -114,6 +115,22 @@ func TestCollect(t *testing.T) {
 			Status: ocsp.Unknown, SerialNumber: req.SerialNumber, ThisUpdate: time.Now(),
 			NextUpdate: time.Now().Add(time.Hour), Certificate: signer.x,
 		}, signer.key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write(resp)
+	})
+	mux.HandleFunc("/ocsp-wrong/", func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(r.URL.Path, "/ocsp-wrong/"))
+		req, err := ocsp.ParseRequest(raw)
+		if err != nil {
+			t.Errorf("requête OCSP : %v", err)
+			return
+		}
+		// Signataire émis par l'autorité subordonnée, pas par la racine interrogée.
+		resp, err := ocsp.CreateResponse(root.x, wrong.x, ocsp.Response{
+			Status: ocsp.Unknown, SerialNumber: req.SerialNumber, ThisUpdate: time.Now(), Certificate: wrong.x,
+		}, wrong.key)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -151,7 +168,7 @@ func TestCollect(t *testing.T) {
 	for _, e := range eps {
 		byURL[e.Kind+" "+strings.TrimPrefix(e.URL, srv.URL)] = e
 	}
-	if len(eps) != 7 {
+	if len(eps) != 8 {
 		t.Fatalf("%d points : %v", len(eps), byURL)
 	}
 	check := func(key string, f func(model.PKIEndpoint) bool) {
@@ -174,6 +191,10 @@ func TestCollect(t *testing.T) {
 	check("cdp /CertEnroll/CORP%20SUB(1)+.crl", func(e model.PKIEndpoint) bool { return e.Delta && e.Status == 404 && e.Reachable })
 	check("aia /CertEnroll/"+host+"_CORP%20SUB(1).crt", func(e model.PKIEndpoint) bool {
 		return strings.HasPrefix(e.ContentError, "certificat illisible")
+	})
+	check("ocsp /ocsp-wrong", func(e model.PKIEndpoint) bool {
+		return !e.ResponseVerified && e.SignerSubject == "CN=OCSP-SUB" &&
+			strings.HasPrefix(e.ContentError, "réponse signée par CN=OCSP-SUB, certificat émis par CN=CORP SUB et non par l'autorité CN=CORP-ROOT")
 	})
 	check("ocsp /ocsp-sub", func(e model.PKIEndpoint) bool { return e.OCSPStatus == "unauthorized" && !e.ResponseVerified })
 

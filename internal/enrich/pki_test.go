@@ -3,6 +3,7 @@ package enrich
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,6 +75,11 @@ func TestEnrichNTAuth(t *testing.T) {
 	}
 	if got[2].Origin != "autorité racine ou AIA de l'annuaire, sans service d'inscription" || got[3].Origin != "même nom que l'autorité d'entreprise SubCA01, mais autre certificat (ni actuel ni publié sous CN=AIA : ancienne installation ?)" {
 		t.Errorf("origines %q / %q", got[2].Origin, got[3].Origin)
+	}
+	// Même nom commun, DN complet différent (réinstallation avec un autre sujet).
+	pki.NTAuth.Certificates = []model.Certificate{cert("Y", "CN=SubCA01,OU=IT,O=Corp,C=FR", valid)}
+	if o := enrichNTAuth(pki, now)[0].Origin; !strings.HasPrefix(o, "même nom que l'autorité d'entreprise SubCA01") {
+		t.Errorf("origine %q", o)
 	}
 	pki.NTAuth.Certificates = []model.Certificate{cert("X", "CN=Other", valid)}
 	if o := enrichNTAuth(pki, now)[0].Origin; o != "autorité inconnue de l'annuaire" {

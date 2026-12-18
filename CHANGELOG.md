@@ -73,8 +73,10 @@ reste en version 1 (champs facultatifs `authn`, `assigned_authn_policy_silo`,
 - RMP-PKI-017 AIA HTTP injoignable ou qui sert un autre certificat (low, niveau 3).
 - RMP-PKI-022 répondeur OCSP injoignable, en erreur ou dont le certificat de signature
   expire sous 14 jours (medium, niveau 3).
-- RMP-PKI-018 distingue un certificat qui porte le nom d'une autorité d'entreprise sans
-  être le sien (ancienne installation probable).
+- RMP-PKI-018 distingue un certificat qui porte le nom (CN) d'une autorité d'entreprise
+  sans être le sien (ancienne installation probable).
+- RMP-PKI-022 nomme le signataire d'une réponse OCSP refusée et l'autorité qui a émis
+  son certificat.
 - RMP-PRIV-015 compte de secours sans protections compensatoires : utilisé depuis le
   dernier changement de mot de passe, mot de passe de plus d'un an, SPN, délégation
   possible, RC4/DES, pré-authentification désactivée (medium, niveau 3).

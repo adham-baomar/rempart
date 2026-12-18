@@ -265,6 +265,7 @@ func enrichNTAuth(pki *model.ADCS, now time.Time) []NTAuthCertificate {
 	}
 	enterprise := map[string]string{}          // SHA1 -> autorité
 	enterpriseBySubject := map[string]string{} // sujet -> autorité
+	enterpriseByCN := map[string]string{}      // nom commun -> autorité
 	for _, es := range pki.EnrollmentServices {
 		name := es.CAName
 		if name == "" {
@@ -274,6 +275,9 @@ func enrichNTAuth(pki *model.ADCS, now time.Time) []NTAuthCertificate {
 			enterprise[c.SHA1] = name
 			if c.Subject != "" {
 				enterpriseBySubject[strings.ToLower(c.Subject)] = name
+			}
+			if cn := commonNameOf(c.Subject); cn != "" {
+				enterpriseByCN[strings.ToLower(cn)] = name
 			}
 		}
 	}
@@ -305,8 +309,8 @@ func enrichNTAuth(pki *model.ADCS, now time.Time) []NTAuthCertificate {
 		switch {
 		case n.EnterpriseCA != "":
 			n.Origin = "autorité d'entreprise " + n.EnterpriseCA
-		case enterpriseBySubject[strings.ToLower(c.Subject)] != "" && c.Subject != "":
-			n.Origin = "même nom que l'autorité d'entreprise " + enterpriseBySubject[strings.ToLower(c.Subject)] +
+		case enterpriseByCN[strings.ToLower(commonNameOf(c.Subject))] != "":
+			n.Origin = "même nom que l'autorité d'entreprise " + enterpriseByCN[strings.ToLower(commonNameOf(c.Subject))] +
 				", mais autre certificat (ni actuel ni publié sous CN=AIA : ancienne installation ?)"
 		case directory[c.SHA1]:
 			n.Origin = "autorité racine ou AIA de l'annuaire, sans service d'inscription"
@@ -316,6 +320,17 @@ func enrichNTAuth(pki *model.ADCS, now time.Time) []NTAuthCertificate {
 		out = append(out, n)
 	}
 	return out
+}
+
+// commonNameOf extrait le CN d'un sujet au format « CN=x,OU=y,… » ("" sinon).
+func commonNameOf(subject string) string {
+	for _, part := range strings.Split(subject, ",") {
+		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if ok && strings.EqualFold(k, "CN") {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
 
 // crlsUnavailable explique pourquoi la collection crls ne peut être évaluée.
