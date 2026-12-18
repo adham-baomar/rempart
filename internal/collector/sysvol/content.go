@@ -224,6 +224,7 @@ func readContent(ctx context.Context, fsys fs.FS) (*model.GPOContent, error) {
 			out.RegistryValues = append(out.RegistryValues, parseRegistryValues(text)...)
 			out.Services = parseServices(text)
 			out.KerberosPolicy = parseKerberosPolicy(text)
+			out.LegacyAudit = parseEventAudit(text)
 		case "audit":
 			out.AuditFile = true
 			out.AuditPolicy = parseAuditCSV(decodeText(data))

@@ -1,7 +1,7 @@
 # rules/ad/dc/RMP-PROTO-034.yaml
 id: RMP-PROTO-034
 schema_version: 1
-revision: 1
+revision: 2
 status: stable
 title: Audit avancé insuffisant sur un contrôleur de domaine
 description: >
@@ -14,10 +14,13 @@ description: >
   au DC (Default Domain Controllers Policy comprise) et compare, par
   sous-catégorie (identifiée par son GUID, donc indépendante de la langue), le
   réglage effectif à l'audit recommandé par Microsoft et l'ANSSI. Une
-  sous-catégorie qu'aucune GPO ne définit est comptée sans audit : les
-  défauts de Windows ne sont pas évalués. L'audit posé localement (auditpol)
-  n'est pas lisible à distance, et l'audit hérité (GptTmpl.inf) n'est pas
-  évalué.
+  sous-catégorie qu'aucune stratégie avancée ne définit prend la valeur de la
+  stratégie d'audit de base ([Event Audit] de GptTmpl.inf) quand Windows
+  l'applique (aucune stratégie avancée sur le DC, ou forçage des
+  sous-catégories désactivé), sinon la valeur par défaut de Windows Server
+  (relevée avec auditpol sur Windows Server 2022). L'audit posé localement
+  (auditpol /set) n'est pas lisible à distance : l'origine « défaut de
+  Windows » de la preuve le signale.
 i18n:
   en:
     title: Insufficient advanced audit policy on a domain controller

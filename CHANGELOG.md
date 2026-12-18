@@ -19,6 +19,18 @@ selon [SemVer](https://semver.org/lang/fr/).
 - `RMP-PROTO-037` (low) : client SMB d'un DC Windows Server 2025 (build 26100 et plus)
   sans chiffrement exigé ; les DC plus anciens ne sont pas relevés.
 
+### Modifié
+
+- Audit avancé des DC et des autorités (`RMP-PROTO-034` et `RMP-PKI-025`, révision 2,
+  v1.9 étape 2) : une sous-catégorie qu'aucune stratégie avancée ne définit n'est plus
+  comptée « sans audit ». Elle prend la valeur de la stratégie d'audit de base
+  (`[Event Audit]` de GptTmpl.inf, champ facultatif `legacy_audit` du snapshot) quand
+  Windows l'applique (aucune stratégie avancée sur le serveur, ou
+  `SCENoApplyLegacyAuditPolicy` réglé à 0 par GPO), sinon la valeur par défaut de
+  Windows Server relevée avec auditpol sur Windows Server 2022. Moins de faux positifs
+  sur les serveurs sans GPO d'audit ; l'origine « défaut de Windows » signale qu'un
+  réglage local (auditpol) n'est pas lisible à distance.
+
 ## [1.8.0] - 2026-12-18
 
 109 règles (19 nouvelles). Environnements isolés et alignement ANSSI/CIS : modèle de

@@ -33,3 +33,15 @@ func TestTrackedKDCPolicyKeys(t *testing.T) {
 		t.Error("clé parente suivie à tort")
 	}
 }
+
+func TestParseEventAudit(t *testing.T) {
+	text := "[Unicode]\r\nUnicode=yes\r\n[Event Audit]\r\nAuditSystemEvents = 0\r\nAuditLogonEvents = 3\r\n" +
+		"AuditAccountManage=1\r\nAuditBogus = 3\r\nAuditDSAccess = 7\r\nAuditPolicyChange = x\r\n[Version]\r\n"
+	got := parseEventAudit(text)
+	if len(got) != 3 || got["auditsystemevents"] != 0 || got["auditlogonevents"] != 3 || got["auditaccountmanage"] != 1 {
+		t.Fatalf("%v", got)
+	}
+	if parseEventAudit("[System Access]\r\nMinimumPasswordLength = 14\r\n") != nil {
+		t.Error("section absente : nil attendu")
+	}
+}

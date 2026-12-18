@@ -62,11 +62,23 @@ func TestEnrichAudit(t *testing.T) {
 	if strings.Contains(joined, "Service d'authentification Kerberos") {
 		t.Errorf("Kerberos défini en réussite et échec, ne doit pas manquer : %s", joined)
 	}
-	if !strings.Contains(joined, "Gestion des groupes de sécurité : exigé réussite, effectif aucun audit (aucune GPO ne la définit)") {
+	// Sous-catégories non définies : défaut de Windows (v1.9).
+	if !strings.Contains(joined, "Autres événements de gestion des comptes : exigé réussite, effectif aucun audit (défaut de Windows") ||
+		strings.Contains(joined, "Gestion des groupes de sécurité") || strings.Contains(joined, "Ouverture de session spéciale") {
 		t.Errorf("sous-catégorie non définie : %s", joined)
 	}
+	if d.LegacyApplied || d.Defaulted != len(dcAuditRequirements)-2 {
+		t.Errorf("DC01 : stratégie de base %v, défauts %d", d.LegacyApplied, d.Defaulted)
+	}
+	// Autorité sans GPO d'audit : seuls les vrais manques par rapport aux
+	// défauts de Windows (services de certification, échecs de gestion des
+	// comptes, création de processus).
 	c := by["AUDCA$/ca"]
-	if c.Evaluated || len(c.Missing) != len(caAuditRequirements) {
+	cj := strings.Join(c.Missing, "|")
+	if c.Evaluated || len(c.Missing) != 3 || c.Defaulted != len(caAuditRequirements) ||
+		!strings.Contains(cj, "Services de certification : exigé réussite et échec, effectif aucun audit (défaut de Windows") ||
+		!strings.Contains(cj, "Gestion des comptes d'utilisateurs : exigé réussite et échec, effectif réussite") ||
+		!strings.Contains(cj, "Création du processus") {
 		t.Errorf("AUDCA sans GPO d'audit : %+v", c)
 	}
 
@@ -95,5 +107,43 @@ func TestEnrichDomainRecycleBin(t *testing.T) {
 	snap.Forest.RecycleBin.Enabled = false
 	if d := enrichDomain(snap)[0]; d.RecycleBinAvailable {
 		t.Errorf("niveau 2003 : %+v", d)
+	}
+}
+
+// Stratégie d'audit de base ([Event Audit]) : prise en compte sans stratégie
+// avancée, ignorée avec, sauf si une GPO désactive le forçage des
+// sous-catégories (SCENoApplyLegacyAuditPolicy = 0).
+func TestLegacyAudit(t *testing.T) {
+	legacy := &model.GPO{DisplayName: "Legacy", Content: &model.GPOContent{SecurityTemplate: true,
+		LegacyAudit: map[string]int{"auditobjectaccess": 3, "auditaccountmanage": 3, "auditprocesstracking": 1}}}
+	advanced := &model.GPO{DisplayName: "Advanced", Content: &model.GPOContent{AuditFile: true,
+		AuditPolicy: []model.AuditSetting{{GUID: "0cce9215-69ae-11d9-bed3-505054503030", Value: 3}}}}
+	noForce := &model.GPO{DisplayName: "NoForce", Content: &model.GPOContent{RegistryValues: []model.RegistryValue{
+		{Key: `System\CurrentControlSet\Control\Lsa\SCENoApplyLegacyAuditPolicy`, Type: 4, Value: "0"}}}}
+	force := &model.GPO{DisplayName: "Force", Content: &model.GPOContent{RegistryValues: []model.RegistryValue{
+		{Key: `System\CurrentControlSet\Control\Lsa\SCENoApplyLegacyAuditPolicy`, Type: 4, Value: "1"}}}}
+	if !legacyAuditApplies([]appliedGPO{{gpo: legacy}}) {
+		t.Error("sans stratégie avancée : la stratégie de base s'applique")
+	}
+	if !legacyAuditApplies([]appliedGPO{{gpo: legacy}, {gpo: force}}) {
+		t.Error("forçage sans stratégie avancée : la stratégie de base s'applique")
+	}
+	if legacyAuditApplies([]appliedGPO{{gpo: legacy}, {gpo: advanced}}) {
+		t.Error("avec stratégie avancée : la stratégie de base est ignorée")
+	}
+	if !legacyAuditApplies([]appliedGPO{{gpo: legacy}, {gpo: advanced}, {gpo: noForce}}) {
+		t.Error("forçage désactivé : la stratégie de base s'applique")
+	}
+	s, ok := legacyAuditSetting([]appliedGPO{{gpo: legacy}}, auditCategoryOf["0cce9221-69ae-11d9-bed3-505054503030"])
+	if !ok || s.value != 3 || !strings.Contains(s.origin, "GPO « Legacy » (stratégie d'audit de base)") {
+		t.Errorf("services de certification : %+v %v", s, ok)
+	}
+	for _, r := range append(append([]auditRequirement{}, dcAuditRequirements...), caAuditRequirements...) {
+		if auditCategoryOf[r.GUID] == "" {
+			t.Errorf("%s : catégorie de base inconnue", r.Name)
+		}
+		if _, ok := auditWindowsDefaults[r.GUID]; !ok {
+			t.Errorf("%s : défaut de Windows inconnu", r.Name)
+		}
 	}
 }
