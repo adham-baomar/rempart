@@ -17,6 +17,13 @@ func TestParseAuditCSV(t *testing.T) {
 	if got[0].GUID != "0cce9215-69ae-11d9-bed3-505054503030" || got[0].Value != 3 || got[1].Value != 1 || got[2].Value != 0 {
 		t.Errorf("%+v", got)
 	}
+	// Système en français : cible, en-têtes et noms localisés (relevé réel).
+	fr := "Nom d’ordinateur,Cible de stratégie,Sous-catégorie,GUID de sous-catégorie,Paramètre d’inclusion,Paramètre d’exclusion,Valeur de paramètre\r\n" +
+		",Système,Auditer l’ouverture de session,{0cce9215-69ae-11d9-bed3-505054503030},Succès et échec,,3\r\n" +
+		",Système,Auditer la fermeture de session,{0cce9216-69ae-11d9-bed3-505054503030},Succès,,1\r\n"
+	if g := parseAuditCSV(fr); len(g) != 2 || g[0].Value != 3 || g[1].GUID != "0cce9216-69ae-11d9-bed3-505054503030" {
+		t.Errorf("fichier français : %+v", g)
+	}
 	if len(parseAuditCSV("")) != 0 {
 		t.Error("fichier vide")
 	}

@@ -6,10 +6,11 @@
 //	Machine Name,Policy Target,Subcategory,Subcategory GUID,Inclusion Setting,Exclusion Setting,Setting Value
 //	,System,Audit Logon,{0CCE9215-69AE-11D9-BED3-505054503030},Success and Failure,,3
 //
-// La sous-catégorie est identifiée par son GUID (le nom dépend de la langue) ;
-// « Setting Value » est un masque : 1 réussite, 2 échec, 0 aucun audit. Les
-// lignes « Policy Target » autres que System (audit par utilisateur) sont
-// ignorées.
+// Les en-têtes, « Policy Target » (« System » ou « Système » selon la langue)
+// et les noms de sous-catégories sont localisés : seuls la position des
+// colonnes et le GUID de la sous-catégorie sont utilisés. « Setting Value »
+// est un masque : 1 réussite, 2 échec, 0 aucun audit. Les lignes d'audit par
+// utilisateur (cible « User:<SID> ») sont ignorées.
 package sysvol
 
 import (
@@ -27,7 +28,7 @@ func parseAuditCSV(text string) []model.AuditSetting {
 	rows, _ := r.ReadAll() // les lignes lues avant une erreur de syntaxe sont conservées
 	var out []model.AuditSetting
 	for _, row := range rows {
-		if len(row) < 7 || !strings.EqualFold(strings.TrimSpace(row[1]), "System") {
+		if len(row) < 7 || strings.HasPrefix(strings.ToLower(strings.TrimSpace(row[1])), "user:") {
 			continue
 		}
 		guid := strings.ToLower(strings.Trim(strings.TrimSpace(row[3]), "{}"))
