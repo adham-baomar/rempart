@@ -18,6 +18,8 @@ selon [SemVer](https://semver.org/lang/fr/).
   benchmarks ; une règle plus souple que le CIS (seuil plus bas, périmètre réduit) est liée
   en « related », donc l'exigence est marquée partielle. Le 2025 n'a plus le contrôle sur le
   hachage LM et renumérote le niveau d'authentification LAN Manager (2.3.11.6).
+- Une exigence sans défaut mais seulement partielle (règles liées plus souples que le CIS)
+  s'affiche « Aucun défaut mesuré » et non « Conforme », dans le CSV et le HTML.
 - `analyze --matrix-csv <fichier>` : export CSV (une ligne par exigence, règle et objet en
   défaut ; mêmes options `--csv-delimiter` et `--csv-no-bom`). Sur une collecte de forêt,
   toutes les lignes portent le domaine.

@@ -55,6 +55,16 @@ var Labels = map[string]string{
 	StatusNotApplicable: "Non applicable", StatusAccepted: "Accepté",
 }
 
+// Label donne le libellé d'affichage : une exigence conforme mais partielle
+// n'affirme pas la conformité complète (les règles liées sont plus souples que
+// l'exigence), elle devient « Aucun défaut mesuré ».
+func (r RequirementResult) Label() string {
+	if r.Status == StatusCompliant && r.Partial {
+		return "Aucun défaut mesuré"
+	}
+	return Labels[r.Status]
+}
+
 // Identifiants des référentiels déduits des règles.
 const (
 	ANSSIFramework = "anssi-ad"

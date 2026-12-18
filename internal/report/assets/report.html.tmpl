@@ -141,7 +141,7 @@
         {{ range $.R.Compliance.Requirements }}{{ if eq .Framework $fw.ID }}
           <tr>
             <td><strong>{{ .Control }}</strong>{{ if not .Confirmed }}{{ if ne .Framework "anssi-ad" }} <span class="muted">(à confirmer)</span>{{ end }}{{ end }}{{ with .Profile }} <span class="muted">[{{ . }}]</span>{{ end }}<br>{{ .Title }}{{ if .Partial }} <span class="muted">(partielle)</span>{{ end }}</td>
-            <td class="{{ compClass .Status }}">{{ compLabel .Status }}</td>
+            <td class="{{ compClass .Status }}">{{ .Label }}</td>
             <td>{{ .Coverage }}<br>{{ range .Rules }}<a href="#{{ $prefix }}{{ .ID }}">{{ .ID }}</a> <span class="muted">{{ .Relation }}</span> <span class="{{ statusClass .Status }}">{{ statusLabel .Status }}</span><br>{{ end }}</td>
             <td>{{ range .Rules }}{{ range .Evidence }}<div><strong>{{ .Object }}</strong> <span class="muted">{{ .Value }}</span></div>{{ end }}{{ if and (ne .Status "pass") (ne .Status "fail") }}<div class="muted">{{ .ID }} : {{ .Reason }}</div>{{ end }}{{ end }}</td>
           </tr>

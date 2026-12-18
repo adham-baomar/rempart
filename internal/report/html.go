@@ -26,7 +26,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adham75/rempart/internal/compliance"
 	"github.com/adham75/rempart/internal/scoring"
 )
 
@@ -68,7 +67,6 @@ var htmlFuncs = template.FuncMap{
 	},
 	"pct":         func(f float64) string { return fmt.Sprintf("%.0f %%", f*100) },
 	"ratePct":     func(f *float64) string { return fmt.Sprintf("%.0f %%", *f*100) },
-	"compLabel":   func(s string) string { return labelOr(compliance.Labels, s) },
 	"compClass":   func(s string) string { return "st-" + s },
 	"statusClass": func(s string) string { return "st-" + s },
 	"add":         func(a, b int) int { return a + b },

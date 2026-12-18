@@ -58,8 +58,11 @@ func TestStatuses(t *testing.T) {
 	all := findingsAll(rs)
 	const req = "cis-ws2022-dc:lm-auth-level" // PROTO-023 et PROTO-026, toutes deux related
 
-	if got := run(t, all)[req]; got.Status != StatusCompliant || got.Coverage != "2/2" || !got.Partial {
+	if got := run(t, all)[req]; got.Status != StatusCompliant || got.Coverage != "2/2" || !got.Partial || got.Label() != "Aucun défaut mesuré" {
 		t.Errorf("tout conforme : %+v", got)
+	}
+	if got := run(t, all)["cis-ws2022-dc:ldap-signing"]; got.Partial || got.Label() != "Conforme" {
+		t.Errorf("exigence couverte par une règle exacte : %+v", got)
 	}
 
 	all["RMP-PROTO-023"].Status = rules.StatusFail

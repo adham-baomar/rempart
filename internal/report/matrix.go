@@ -12,8 +12,6 @@ import (
 	"fmt"
 	"io"
 	"strconv"
-
-	"github.com/adham75/rempart/internal/compliance"
 )
 
 // MatrixCSVHeader est l'en-tête de l'export de la matrice. Comme CSVHeader,
@@ -64,7 +62,7 @@ func (r *Report) writeMatrixRows(cw *csv.Writer) error {
 		}
 		base := []string{
 			safeCell(r.Domain.DNSName), collected, q.Framework, safeCell(q.ID), safeCell(q.Control), yesNo(q.Confirmed),
-			safeCell(q.Title), level, compliance.Labels[q.Status], q.Coverage, yesNo(q.Partial),
+			safeCell(q.Title), level, q.Label(), q.Coverage, yesNo(q.Partial),
 		}
 		row := func(rule, rel, rstatus, obj, val, src, msg string) error {
 			out := append(append([]string{}, base...), rule, rel, rstatus, obj, val, src, msg, safeCell(q.Profile))
