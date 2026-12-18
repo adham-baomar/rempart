@@ -1019,6 +1019,32 @@ func batchCases() []batchCase {
 			crl("OK-UNPARSED", func(c *enrich.CRL) { c.Parsed, c.IssuerActive, c.Expired = false, false, true }),
 		}}, []string{"HIT-EXPIRED", "HIT-OVERDUE", "HIT-ROOT48"},
 			"CRL de « CN=HIT-EXPIRED » (ldap : ldap:///CN=HIT-EXPIRED,CN=CA01,CN=CDP,CN=Public Key Services,CN=Services,CN=Configuration,DC=corp,DC=local) : prochaine mise à jour 2026-12-18 07:00 UTC, expirée (-5 h)."},
+		{"RMP-PKI-016", enrich.Result{PKIEndpoints: []enrich.PKIEndpoint{
+			endpoint("http://pki/down.crl", "cdp", func(e *enrich.PKIEndpoint) { e.ContentOK, e.Problem = false, "injoignable : délai dépassé" }),
+			endpoint("http://pki/old.crl", "cdp", func(e *enrich.PKIEndpoint) {
+				e.OlderThanLDAP, e.Problem = true, "CRL n° 1A, plus ancienne que celle de l'annuaire (n° 1F)"
+			}),
+			endpoint("http://pki/ok.crl", "cdp", nil),
+			endpoint("http://pki/bad.crt", "aia", func(e *enrich.PKIEndpoint) { e.ContentOK = false }),
+		}}, []string{"http://pki/down.crl", "http://pki/old.crl"},
+			"http://pki/down.crl (CRL de base de « CORP-CA », registre de CORP-CA) : injoignable : délai dépassé."},
+		{"RMP-PKI-017", enrich.Result{PKIEndpoints: []enrich.PKIEndpoint{
+			endpoint("http://pki/bad.crt", "aia", func(e *enrich.PKIEndpoint) {
+				e.ContentOK, e.Problem = false, "sert le certificat AA, pas celui de l'autorité"
+			}),
+			endpoint("http://pki/ok.crt", "aia", nil),
+			endpoint("http://pki/down.crl", "cdp", func(e *enrich.PKIEndpoint) { e.ContentOK = false }),
+		}}, []string{"http://pki/bad.crt"}, "sert le certificat AA, pas celui de l'autorité."},
+		{"RMP-PKI-022", enrich.Result{PKIEndpoints: []enrich.PKIEndpoint{
+			endpoint("http://pki/ocsp-err", "ocsp", func(e *enrich.PKIEndpoint) { e.ContentOK, e.Problem = false, "réponse OCSP « unauthorized »" }),
+			endpoint("http://pki/ocsp-soon", "ocsp", func(e *enrich.PKIEndpoint) {
+				e.SignerSubject, e.SignerNotAfter, e.SignerDaysRemaining = "CN=OCSP", "2026-12-20 00:00 UTC", 2
+			}),
+			endpoint("http://pki/ocsp-ok", "ocsp", func(e *enrich.PKIEndpoint) {
+				e.SignerSubject, e.SignerNotAfter, e.SignerDaysRemaining = "CN=OCSP", "2027-01-20 00:00 UTC", 33
+			}),
+			endpoint("http://pki/ocsp-nosigner", "ocsp", nil),
+		}}, []string{"http://pki/ocsp-err", "http://pki/ocsp-soon"}, "réponse OCSP « unauthorized »."},
 		{"RMP-PKI-018", enrich.Result{NTAuthCertificates: []enrich.NTAuthCertificate{
 			ntauth("CN=CORP-CA", "autorité d'entreprise CORP-CA", false),
 			ntauth("CN=OLD-CA", "autorité d'entreprise OLD-CA", true),
@@ -1080,7 +1106,7 @@ func TestBatchRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema, model.SourceLDAPForest, model.SourceLDAPAuthN, model.SourceLDAPCDP}}}
+	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema, model.SourceLDAPForest, model.SourceLDAPAuthN, model.SourceLDAPCDP, model.SourceHTTPPKI}}}
 	for _, tc := range batchCases() {
 		t.Run(tc.id, func(t *testing.T) {
 			c, err := Compile(byID(t, rs, tc.id))
@@ -1145,6 +1171,7 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.ForestTier0Members = slices.DeleteFunc(slices.Clone(er.ForestTier0Members), func(m enrich.ForeignMember) bool { return in(m.Name) })
 	er.ForestAdminGroups = slices.DeleteFunc(slices.Clone(er.ForestAdminGroups), func(g enrich.ForestAdminGroup) bool { return in(g.Name) })
 	er.CRLs = slices.DeleteFunc(slices.Clone(er.CRLs), func(c enrich.CRL) bool { return in(c.Name) })
+	er.PKIEndpoints = slices.DeleteFunc(slices.Clone(er.PKIEndpoints), func(e enrich.PKIEndpoint) bool { return in(e.Name) })
 	er.NTAuthCertificates = slices.DeleteFunc(slices.Clone(er.NTAuthCertificates), func(n enrich.NTAuthCertificate) bool { return in(n.Name) })
 	return er
 }
@@ -1164,8 +1191,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 99 {
-		t.Errorf("%d règles intégrées, 99 attendues", len(rs))
+	if len(rs) != 102 {
+		t.Errorf("%d règles intégrées, 102 attendues", len(rs))
 	}
 }
 
@@ -1275,4 +1302,14 @@ func emergencyUser(name string) enrich.User {
 	u := enrich.User{Account: acct(name, priv)}
 	u.Emergency, u.EmergencySource, u.EmergencyGaps = true, "déclaré (--emergency-account)", []string{}
 	return u
+}
+
+// endpoint construit un point HTTP conforme.
+func endpoint(u, kind string, f func(*enrich.PKIEndpoint)) enrich.PKIEndpoint {
+	e := enrich.PKIEndpoint{Name: u, Kind: kind, CA: "CORP-CA", Origin: "registre de CORP-CA", Reachable: true, Status: 200,
+		ContentOK: true, SignerDaysRemaining: -1}
+	if f != nil {
+		f(&e)
+	}
+	return e
 }

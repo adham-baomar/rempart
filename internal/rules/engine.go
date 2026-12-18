@@ -90,6 +90,7 @@ func collections(r *enrich.Result) map[string]any {
 		"delegations":              r.Delegations,
 		"crls":                     r.CRLs,
 		"ntauth_certificates":      r.NTAuthCertificates,
+		"pki_endpoints":            r.PKIEndpoints,
 	}
 }
 

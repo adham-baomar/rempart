@@ -5,14 +5,15 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
-99 règles. Version 1.8, étape 1 : silos d'authentification et Kerberos du Tier 0 ;
-étape 2 : PKI en environnement isolé et comptes de secours. Une nouvelle collecte est
+102 règles. Version 1.8, étape 1 : silos d'authentification et Kerberos du Tier 0 ;
+étape 2 : PKI en environnement isolé (annuaire, puis points HTTP) et comptes de secours. Une nouvelle collecte est
 nécessaire pour les silos (source `ldap_authn`), le blindage Kerberos (registre des DC,
 Registry.pol), la stratégie Kerberos du domaine, les CRL de l'annuaire (source
 `ldap_cdp`) et les nouvelles valeurs du registre des autorités ; le format du snapshot
 reste en version 1 (champs facultatifs `authn`, `assigned_authn_policy_silo`,
 `assigned_authn_policy`, `kerberos_policy`, `crls`, `cdp_read`,
-`role_separation_enabled`, `audit_filter`, `crl_period*`, `extended`).
+`role_separation_enabled`, `audit_filter`, `crl_period*`, `crl_publication_urls`,
+`cacert_publication_urls`, `extended`, `pki_endpoints`).
 
 ### Ajouté
 
@@ -59,6 +60,21 @@ reste en version 1 (champs facultatifs `authn`, `assigned_authn_policy_silo`,
 - RMP-PKI-019 séparation des rôles non imposée sur l'autorité (low, niveau 4).
 - RMP-PKI-020 audit de l'autorité incomplet, `AuditFilter` différent de 127 (medium,
   niveau 3).
+- **Points HTTP de la PKI** (source `http_pki`, `collect --no-pki-http` pour la
+  désactiver) : URL CDP, AIA et OCSP des certificats d'autorité de l'annuaire et des
+  emplacements `CRLPublicationURLs` / `CACertPublicationURLs` du registre des autorités
+  (variables %1 à %11 remplacées). Requêtes GET sans authentification ni proxy : CRL
+  décodée et vérifiée (ajoutée à `crls` avec la source `http`, comparée au numéro de la
+  CRL de l'annuaire), certificat AIA comparé à celui de l'autorité, requête OCSP pour un
+  numéro fictif (RFC 6960 §A.1) avec vérification de la signature et du certificat de
+  signature. Collection `pki_endpoints`, résumé de collecte : ligne « PKI HTTP ».
+- RMP-PKI-016 CDP HTTP injoignable, invalide ou plus ancien que l'annuaire (medium,
+  niveau 3).
+- RMP-PKI-017 AIA HTTP injoignable ou qui sert un autre certificat (low, niveau 3).
+- RMP-PKI-022 répondeur OCSP injoignable, en erreur ou dont le certificat de signature
+  expire sous 14 jours (medium, niveau 3).
+- RMP-PKI-018 distingue un certificat qui porte le nom d'une autorité d'entreprise sans
+  être le sien (ancienne installation probable).
 - RMP-PRIV-015 compte de secours sans protections compensatoires : utilisé depuis le
   dernier changement de mot de passe, mot de passe de plus d'un an, SPN, délégation
   possible, RC4/DES, pré-authentification désactivée (medium, niveau 3).

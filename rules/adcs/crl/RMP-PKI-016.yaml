@@ -1,0 +1,131 @@
+# rules/adcs/crl/RMP-PKI-016.yaml
+id: RMP-PKI-016
+schema_version: 1
+revision: 1
+status: stable
+title: Point de distribution HTTP des CRL injoignable, invalide ou en retard sur l'annuaire
+description: >
+  Les certificats émis portent les URL de leurs points de distribution de CRL
+  (CDP). Les postes hors domaine, les équipements réseau (802.1X, VPN) et les
+  serveurs qui ne consultent pas l'annuaire suivent l'URL HTTP : si elle ne
+  répond pas, sert un fichier illisible ou une CRL plus ancienne que celle
+  publiée dans l'annuaire, la vérification de révocation échoue (refus
+  d'accès) ou s'appuie sur une liste périmée qui ignore les dernières
+  révocations. En environnement isolé, la copie HTTP est souvent alimentée à
+  la main ou par une tâche planifiée qui s'arrête sans bruit. Les URL viennent
+  des certificats d'autorité de l'annuaire et du registre des autorités
+  d'entreprise (CRLPublicationURLs, drapeau « inclure dans le CDP des
+  certificats émis »). La fraîcheur de la CRL servie relève de RMP-PKI-015.
+i18n:
+  en:
+    title: HTTP CRL distribution point unreachable, invalid or behind Active Directory
+    remediation_summary: >
+      Restore the internal HTTP CDP and make sure each new base and delta CRL is
+      copied to it as soon as it is published.
+category: pki_adcs
+severity: medium
+anssi_level: 3
+weight: 4
+saturation: 2
+tiering: any
+tags: [adcs, crl, cdp, revocation, air-gapped, availability]
+references:
+  mitre:
+    - T1649
+  links:
+    - https://learn.microsoft.com/windows-server/networking/core-network-guide/cncg/server-certs/configure-the-cdp-and-aia-extensions-on-ca1
+target:
+  collection: pki_endpoints
+  requires: [ldap, ldap_adcs, http_pki]
+condition:
+  engine: expr
+  # contentOk : réponse 200 avec une CRL dont la signature est vérifiée par un
+  # certificat d'autorité de l'annuaire. olderThanLdap : numéro de CRL
+  # inférieur à celui de la même clé dans CN=CDP.
+  where: |
+    obj.kind == "cdp" && (!obj.contentOk || obj.olderThanLdap)
+evidence:
+  fields:
+    - name
+    - ca
+    - origin
+    - delta
+    - problem
+  message: >-
+    {{ .name }} ({{ if .delta }}CRL delta{{ else }}CRL de base{{ end }} de « {{ .ca }} », {{ .origin }}) : {{ .problem }}.
+remediation:
+  summary: >
+    Rétablir le serveur web des CDP (service, pare-feu, nom DNS), puis copier
+    la dernière CRL de base et la dernière delta depuis le dossier CertEnroll
+    de l'autorité, ou depuis le support de transfert pour une racine hors
+    ligne. Automatiser la copie (emplacement de publication « file:// » vers le
+    dossier du site web, ou tâche planifiée après chaque publication) et
+    superviser l'URL. Autoriser le double échappement sur le site IIS si les
+    CRL delta (« + » dans le nom) répondent 404.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-PKI-016 - Teste les CDP HTTP et republie la CRL d'une autorité.
+    .DESCRIPTION
+        Lecture seule par défaut : télécharge chaque URL (-Url, ou les URL CDP
+        du certificat -CertificateFile) et affiche le code HTTP, le numéro et
+        les dates de la CRL (lignes de certutil -dump, en français ou en anglais).
+        -SourceCrl et -TargetPath : copie la CRL (et sa delta « + » si elle
+        existe) vers le dossier du site web, après sauvegarde de la copie en
+        place. Simulation par défaut (équivalent de -WhatIf) ; -Apply pour copier.
+    .EXAMPLE
+        .\RMP-PKI-016.ps1 -Url 'http://pki.corp.local/CertEnroll/CORP-SUBCA.crl'
+        .\RMP-PKI-016.ps1 -SourceCrl 'C:\Windows\System32\CertSrv\CertEnroll\CORP-SUBCA.crl' -TargetPath '\\web01\pki$\CertEnroll' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
+    param(
+        [string[]] $Url,
+        [string] $CertificateFile,
+        [string] $SourceCrl,
+        [string] $TargetPath,
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true }
+
+    if ($CertificateFile) {
+        $c = [Security.Cryptography.X509Certificates.X509Certificate2]::new($CertificateFile)
+        $ext = $c.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.31' }
+        if ($ext) {
+            $Url += [regex]::Matches($ext.Format($false), 'https?://[^\s,]+') | ForEach-Object Value
+        }
+    }
+    foreach ($u in ($Url | Select-Object -Unique)) {
+        $tmp = Join-Path $env:TEMP ('RMP-PKI-016-' + [guid]::NewGuid() + '.crl')
+        try {
+            $r = Invoke-WebRequest -Uri $u -UseBasicParsing -OutFile $tmp -PassThru -TimeoutSec 10 -ErrorAction Stop
+            Write-Host "$u : HTTP $($r.StatusCode), $((Get-Item $tmp).Length) octets"
+            & certutil.exe -dump $tmp | Select-String -Pattern 'CRL Number|Numéro de la liste|NextUpdate|ThisUpdate|Next CRL Publish' | ForEach-Object { '    ' + $_.Line.Trim() }
+        } catch {
+            Write-Warning "$u : $($_.Exception.Message)"
+        } finally {
+            Remove-Item $tmp -ErrorAction SilentlyContinue -WhatIf:$false
+        }
+    }
+
+    if ($SourceCrl -and $TargetPath) {
+        $files = @(Get-Item -LiteralPath $SourceCrl)
+        $delta = $SourceCrl -replace '\.crl$', '+.crl'
+        if (Test-Path -LiteralPath $delta) { $files += Get-Item -LiteralPath $delta }
+        foreach ($f in $files) {
+            $dest = Join-Path $TargetPath $f.Name
+            if ((Test-Path -LiteralPath $dest) -and $Apply) {
+                $backup = Join-Path $BackupDirectory ("RMP-PKI-016-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + $f.Name)
+                Copy-Item -LiteralPath $dest -Destination $backup -WhatIf:$false
+                Write-Host "Sauvegarde : $backup"
+            }
+            if ($PSCmdlet.ShouldProcess($dest, "Copie de $($f.FullName)")) {
+                Copy-Item -LiteralPath $f.FullName -Destination $dest -Force
+                Write-Host "$($f.Name) copiée vers $TargetPath."
+            }
+        }
+    }

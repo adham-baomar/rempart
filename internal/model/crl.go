@@ -63,6 +63,50 @@ type CRL struct {
 	ParseError string `json:"parse_error,omitempty"`
 	// Size : taille du DER en octets.
 	Size int `json:"size"`
+	// URL : adresse HTTP d'où vient la CRL ; vide pour une CRL de l'annuaire.
+	URL string `json:"url,omitempty"`
+}
+
+// Sortes de points de publication HTTP de la PKI.
+const (
+	PKIEndpointCDP  = "cdp"
+	PKIEndpointAIA  = "aia"
+	PKIEndpointOCSP = "ocsp"
+)
+
+// PKIEndpoint est un point HTTP de CDP, d'AIA ou d'OCSP sondé en lecture
+// seule (GET sans authentification).
+type PKIEndpoint struct {
+	Kind string `json:"kind"`
+	URL  string `json:"url"`
+	// CA : autorité dont le point publie la CRL, le certificat ou le statut
+	// de révocation (nom commun du certificat) ; Origin : d'où vient l'URL
+	// (« registre de <autorité> » ou « certificat de <autorité> »).
+	CA     string `json:"ca"`
+	Origin string `json:"origin"`
+	// IssuerCertSHA1 : certificat de l'autorité attendu (clé qui signe la CRL
+	// ou les réponses OCSP, certificat que l'AIA doit servir).
+	IssuerCertSHA1 string `json:"issuer_cert_sha1,omitempty"`
+	Reachable      bool   `json:"reachable"`
+	Status         int    `json:"status,omitempty"`
+	Error          string `json:"error,omitempty"`
+	// ContentError : contenu illisible (CRL ou certificat non décodé,
+	// signature non vérifiée, réponse OCSP invalide).
+	ContentError string `json:"content_error,omitempty"`
+	// CRLNumber : numéro de la CRL servie par un point CDP.
+	CRLNumber string `json:"crl_number,omitempty"`
+	// Delta : point CDP de la CRL delta (variable %9).
+	Delta bool `json:"delta,omitempty"`
+	// ContentSHA1 : empreinte du certificat servi par un point AIA.
+	ContentSHA1 string `json:"content_sha1,omitempty"`
+	// OCSP : statut de la réponse (« successful », « unauthorized »…) et
+	// certificat qui l'a signée.
+	OCSPStatus     string    `json:"ocsp_status,omitempty"`
+	SignerSubject  string    `json:"signer_subject,omitempty"`
+	SignerSHA1     string    `json:"signer_sha1,omitempty"`
+	SignerNotAfter time.Time `json:"signer_not_after,omitzero"`
+	// ResponseVerified : réponse OCSP dont la signature est vérifiée.
+	ResponseVerified bool `json:"response_verified,omitempty"`
 }
 
 // MinCRLSize : en dessous, la valeur est un marqueur de place (un octet nul

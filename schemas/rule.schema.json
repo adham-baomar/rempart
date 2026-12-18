@@ -222,7 +222,8 @@
             "forest_tier0_members",
             "forest_admin_groups",
             "crls",
-            "ntauth_certificates"
+            "ntauth_certificates",
+            "pki_endpoints"
           ]
         },
         "requires": {
@@ -245,7 +246,8 @@
               "ldap_msa",
               "ldap_forest",
               "ldap_authn",
-              "ldap_cdp"
+              "ldap_cdp",
+              "http_pki"
             ]
           }
         }

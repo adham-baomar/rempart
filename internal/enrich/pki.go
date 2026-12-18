@@ -6,7 +6,9 @@
 package enrich
 
 import (
+	"fmt"
 	"math"
+	"math/big"
 	"strings"
 	"time"
 
@@ -54,6 +56,121 @@ type CRL struct {
 	// PublishGrace : l'autorité n'a pas republié (service arrêté, autorité
 	// hors ligne oubliée, publication LDAP en échec).
 	PublishOverdue bool `json:"publishOverdue" expr:"publishOverdue"`
+	// OlderThanLDAP : CRL HTTP dont le numéro est inférieur à celui de la CRL
+	// de même clé et de même sorte publiée dans l'annuaire (copie HTTP non
+	// mise à jour) ; LDAPNumber est alors le numéro de l'annuaire.
+	OlderThanLDAP bool   `json:"olderThanLdap" expr:"olderThanLdap"`
+	LDAPNumber    string `json:"ldapNumber" expr:"ldapNumber"`
+}
+
+// PKIEndpoint est un point HTTP de CDP, d'AIA ou d'OCSP.
+type PKIEndpoint struct {
+	// Name : URL (nom de l'objet dans les constats).
+	Name   string `json:"name" expr:"name"`
+	Kind   string `json:"kind" expr:"kind"` // cdp, aia, ocsp
+	CA     string `json:"ca" expr:"ca"`
+	Origin string `json:"origin" expr:"origin"`
+	Delta  bool   `json:"delta" expr:"delta"`
+	// Reachable : une réponse HTTP a été reçue ; Status son code.
+	Reachable bool `json:"reachable" expr:"reachable"`
+	Status    int  `json:"status" expr:"status"`
+	// ContentOK : réponse 200 dont le contenu est celui attendu (CRL signée
+	// par l'autorité, certificat de l'autorité, réponse OCSP signée et
+	// « successful »). Problem résume l'écart sinon.
+	ContentOK bool   `json:"contentOk" expr:"contentOk"`
+	Problem   string `json:"problem" expr:"problem"`
+	// CDP : la CRL servie est plus ancienne que celle de l'annuaire.
+	OlderThanLDAP bool `json:"olderThanLdap" expr:"olderThanLdap"`
+	// OCSP : certificat de signature et jours avant son expiration (-1 si
+	// inconnu, négatif si expiré).
+	SignerSubject       string `json:"signerSubject" expr:"signerSubject"`
+	SignerNotAfter      string `json:"signerNotAfter" expr:"signerNotAfter"`
+	SignerDaysRemaining int    `json:"signerDaysRemaining" expr:"signerDaysRemaining"`
+}
+
+// enrichPKIEndpoints résume les points HTTP de la PKI. Les CRL HTTP doivent
+// déjà être enrichies (crls) pour la comparaison avec l'annuaire.
+func enrichPKIEndpoints(pki *model.ADCS, crls []CRL, now time.Time) []PKIEndpoint {
+	if pki == nil {
+		return nil
+	}
+	known := map[string]bool{}
+	for _, c := range caCertsOf(pki) {
+		known[c.SHA1] = true
+	}
+	older := map[string]CRL{}
+	for _, c := range crls {
+		if c.Source == "http" {
+			older[c.Location] = c
+		}
+	}
+	out := make([]PKIEndpoint, 0, len(pki.PKIEndpoints))
+	for _, e := range pki.PKIEndpoints {
+		p := PKIEndpoint{
+			Name: e.URL, Kind: e.Kind, CA: e.CA, Origin: e.Origin, Delta: e.Delta,
+			Reachable: e.Reachable, Status: e.Status, SignerDaysRemaining: -1,
+		}
+		switch {
+		case !e.Reachable:
+			p.Problem = "injoignable : " + e.Error
+		case e.Status != 200:
+			p.Problem = e.Error
+		case e.ContentError != "":
+			p.Problem = e.ContentError
+		}
+		if p.Problem == "" {
+			switch e.Kind {
+			case model.PKIEndpointCDP:
+				p.ContentOK = true
+				if c, ok := older[e.URL]; ok && c.OlderThanLDAP {
+					p.OlderThanLDAP = true
+					p.Problem = fmt.Sprintf("CRL n° %s, plus ancienne que celle de l'annuaire (n° %s)", c.CRLNumber, c.LDAPNumber)
+				}
+			case model.PKIEndpointAIA:
+				switch {
+				case e.IssuerCertSHA1 != "" && e.ContentSHA1 == e.IssuerCertSHA1:
+					p.ContentOK = true
+				case e.IssuerCertSHA1 == "" && known[e.ContentSHA1]:
+					p.ContentOK = true
+				default:
+					p.Problem = "sert le certificat " + e.ContentSHA1 + ", pas celui de l'autorité"
+				}
+			case model.PKIEndpointOCSP:
+				p.ContentOK = e.ResponseVerified
+				if !p.ContentOK {
+					p.Problem = "réponse OCSP non vérifiée"
+				}
+				p.SignerSubject, p.SignerNotAfter = e.SignerSubject, formatDate(e.SignerNotAfter)
+				if !e.SignerNotAfter.IsZero() {
+					p.SignerDaysRemaining = int(math.Floor(e.SignerNotAfter.Sub(now).Hours() / 24))
+				}
+			}
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// caCertsOf rassemble les certificats d'autorité de l'annuaire.
+func caCertsOf(pki *model.ADCS) []model.Certificate {
+	var out []model.Certificate
+	for _, es := range pki.EnrollmentServices {
+		out = append(out, es.Certificates...)
+	}
+	for _, list := range [][]model.CAObject{pki.RootCAs, pki.AIACAs} {
+		for _, ca := range list {
+			out = append(out, ca.Certificates...)
+		}
+	}
+	return out
+}
+
+// pkiEndpointsUnavailable explique pourquoi pki_endpoints ne peut être évaluée.
+func pkiEndpointsUnavailable(snap *model.Snapshot) string {
+	if !snap.Meta.HasSource(model.SourceHTTPPKI) {
+		return "points HTTP de la PKI non sondés (snapshot antérieur à la v1.8, --no-pki-http ou sonde en échec)"
+	}
+	return ""
 }
 
 // NTAuthCertificate est un certificat de NTAuthCertificates.
@@ -110,7 +227,33 @@ func enrichCRLs(pki *model.ADCS, now time.Time) []CRL {
 				e.PublishOverdue = now.After(c.NextPublish.Add(PublishGrace))
 			}
 		}
+		if c.URL != "" {
+			e.Source, e.Location = "http", c.URL
+		}
 		out = append(out, e)
+	}
+	// Copie HTTP plus ancienne que l'annuaire : même clé (certificat
+	// vérificateur) et même sorte.
+	ldapNumber := map[string]*big.Int{}
+	for _, c := range pki.CRLs {
+		if c.URL == "" && c.IssuerCertSHA1 != "" {
+			if n, ok := new(big.Int).SetString(c.Number, 16); ok {
+				k := c.IssuerCertSHA1 + "|" + c.Kind
+				if cur := ldapNumber[k]; cur == nil || n.Cmp(cur) > 0 {
+					ldapNumber[k] = n
+				}
+			}
+		}
+	}
+	for i, c := range pki.CRLs {
+		if c.URL == "" || c.IssuerCertSHA1 == "" {
+			continue
+		}
+		n, ok := new(big.Int).SetString(c.Number, 16)
+		l := ldapNumber[c.IssuerCertSHA1+"|"+c.Kind]
+		if ok && l != nil && n.Cmp(l) < 0 {
+			out[i].OlderThanLDAP, out[i].LDAPNumber = true, strings.ToUpper(l.Text(16))
+		}
 	}
 	return out
 }
@@ -162,6 +305,9 @@ func enrichNTAuth(pki *model.ADCS, now time.Time) []NTAuthCertificate {
 		switch {
 		case n.EnterpriseCA != "":
 			n.Origin = "autorité d'entreprise " + n.EnterpriseCA
+		case enterpriseBySubject[strings.ToLower(c.Subject)] != "" && c.Subject != "":
+			n.Origin = "même nom que l'autorité d'entreprise " + enterpriseBySubject[strings.ToLower(c.Subject)] +
+				", mais autre certificat (ni actuel ni publié sous CN=AIA : ancienne installation ?)"
 		case directory[c.SHA1]:
 			n.Origin = "autorité racine ou AIA de l'annuaire, sans service d'inscription"
 		default:

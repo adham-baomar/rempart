@@ -1,0 +1,109 @@
+# rules/adcs/authorities/RMP-PKI-017.yaml
+id: RMP-PKI-017
+schema_version: 1
+revision: 1
+status: stable
+title: Point AIA HTTP injoignable ou qui ne sert pas le certificat de l'autorité
+description: >
+  L'extension AIA (accès aux informations de l'autorité) des certificats émis
+  indique où télécharger le certificat de l'autorité émettrice. Un client qui
+  ne l'a pas déjà (poste hors domaine, équipement réseau, serveur d'une autre
+  forêt) ne peut pas construire la chaîne de confiance si l'URL HTTP ne répond
+  pas ou sert un autre certificat (ancienne clé, fichier remplacé), et rejette
+  alors le certificat. En environnement isolé, ce dépôt est souvent copié à la
+  main lors du renouvellement de l'autorité, et oublié.
+i18n:
+  en:
+    title: HTTP AIA location unreachable or not serving the CA certificate
+    remediation_summary: >
+      Restore the internal HTTP AIA location and publish the current CA
+      certificate under the exact file name referenced by issued certificates.
+category: pki_adcs
+severity: low
+anssi_level: 3
+weight: 3
+saturation: 2
+tiering: any
+tags: [adcs, aia, chain-building, air-gapped, availability]
+references:
+  mitre:
+    - T1649
+  links:
+    - https://learn.microsoft.com/windows-server/networking/core-network-guide/cncg/server-certs/configure-the-cdp-and-aia-extensions-on-ca1
+target:
+  collection: pki_endpoints
+  requires: [ldap, ldap_adcs, http_pki]
+condition:
+  engine: expr
+  # contentOk : réponse 200 avec le certificat de l'autorité attendue (même
+  # empreinte), ou un certificat d'autorité de l'annuaire quand l'URL vient de
+  # l'extension AIA d'un certificat dont l'émetteur n'est pas connu.
+  where: |
+    obj.kind == "aia" && !obj.contentOk
+evidence:
+  fields:
+    - name
+    - ca
+    - origin
+    - problem
+  message: >-
+    {{ .name }} (certificat de « {{ .ca }} », {{ .origin }}) : {{ .problem }}.
+remediation:
+  summary: >
+    Rétablir le serveur web de l'AIA, puis y copier le certificat actuel de
+    l'autorité sous le nom exact de l'URL (souvent « <serveur>_<autorité>.crt »,
+    suffixe « (n) » après renouvellement). Garder les anciens certificats tant
+    que des certificats émis avec l'ancienne clé sont valides.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-PKI-017 - Teste un point AIA HTTP et y publie le certificat de l'autorité.
+    .DESCRIPTION
+        Lecture seule par défaut : télécharge -Url et compare l'empreinte du
+        certificat servi à celle de -CaCertificate.
+        -TargetFile : copie -CaCertificate vers ce fichier (dossier du site web)
+        après sauvegarde du fichier en place.
+        Simulation par défaut (équivalent de -WhatIf) ; -Apply pour copier.
+    .EXAMPLE
+        .\RMP-PKI-017.ps1 -Url 'http://pki.corp.local/CertEnroll/ca01.corp.local_CORP-SUBCA.crt' -CaCertificate .\CORP-SUBCA.crt
+        .\RMP-PKI-017.ps1 -Url '...' -CaCertificate .\CORP-SUBCA.crt -TargetFile '\\web01\pki$\CertEnroll\ca01.corp.local_CORP-SUBCA.crt' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $Url,
+        [Parameter(Mandatory = $true)] [string] $CaCertificate,
+        [string] $TargetFile,
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true }
+
+    $expected = [Security.Cryptography.X509Certificates.X509Certificate2]::new((Resolve-Path $CaCertificate).Path)
+    Write-Host "Attendu : $($expected.Subject) ($($expected.Thumbprint))"
+    $tmp = Join-Path $env:TEMP ('RMP-PKI-017-' + [guid]::NewGuid() + '.crt')
+    try {
+        $r = Invoke-WebRequest -Uri $Url -UseBasicParsing -OutFile $tmp -PassThru -TimeoutSec 10 -ErrorAction Stop
+        $served = [Security.Cryptography.X509Certificates.X509Certificate2]::new($tmp)
+        $state = if ($served.Thumbprint -eq $expected.Thumbprint) { 'CONFORME' } else { 'AUTRE CERTIFICAT' }
+        Write-Host "$Url : HTTP $($r.StatusCode), sert $($served.Subject) ($($served.Thumbprint)) : $state"
+    } catch {
+        Write-Warning "$Url : $($_.Exception.Message)"
+    } finally {
+        Remove-Item $tmp -ErrorAction SilentlyContinue -WhatIf:$false
+    }
+
+    if ($TargetFile) {
+        if ((Test-Path -LiteralPath $TargetFile) -and $Apply) {
+            $backup = Join-Path $BackupDirectory ("RMP-PKI-017-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + (Split-Path $TargetFile -Leaf))
+            Copy-Item -LiteralPath $TargetFile -Destination $backup -WhatIf:$false
+            Write-Host "Sauvegarde : $backup"
+        }
+        if ($PSCmdlet.ShouldProcess($TargetFile, "Publication de $($expected.Thumbprint)")) {
+            [IO.File]::WriteAllBytes($TargetFile, $expected.RawData)
+            Write-Host "Certificat publié : $TargetFile"
+        }
+    }

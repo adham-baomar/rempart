@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-99 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+102 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -70,8 +70,11 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PKI-014](#rmp-pki-014) | élevée | ESC8 : inscription web AD CS en HTTPS sans protection étendue (EPA) |
 | [RMP-PKI-015](#rmp-pki-015) | élevée | Liste de révocation de base expirée, non republiée à temps ou expirant dans moins de 48 heures |
 | [RMP-PKI-011](#rmp-pki-011) | moyenne | ESC11 : chiffrement des requêtes RPC non exigé par l'autorité |
+| [RMP-PKI-016](#rmp-pki-016) | moyenne | Point de distribution HTTP des CRL injoignable, invalide ou en retard sur l'annuaire |
 | [RMP-PKI-018](#rmp-pki-018) | moyenne | Certificat expiré ou d'une autorité hors service d'inscription dans NTAuthCertificates |
 | [RMP-PKI-020](#rmp-pki-020) | moyenne | Audit de l'autorité de certification incomplet (AuditFilter différent de 127) |
+| [RMP-PKI-022](#rmp-pki-022) | moyenne | Répondeur OCSP injoignable, en erreur ou dont le certificat de signature expire sous 14 jours |
+| [RMP-PKI-017](#rmp-pki-017) | faible | Point AIA HTTP injoignable ou qui ne sert pas le certificat de l'autorité |
 | [RMP-PKI-019](#rmp-pki-019) | faible | Séparation des rôles non imposée sur l'autorité de certification |
 | **ACL et délégations** | | |
 | [RMP-ACL-001](#rmp-acl-001) | critique | Délégation basée sur les ressources (RBCD) configurée sur un compte Tier 0 |
@@ -3440,6 +3443,104 @@ if ($PSCmdlet.ShouldProcess($config, "CA\InterfaceFlags +IF_ENFORCEENCRYPTICERTR
 
 </details>
 
+### RMP-PKI-016
+
+**Point de distribution HTTP des CRL injoignable, invalide ou en retard sur l'annuaire**
+
+*HTTP CRL distribution point unreachable, invalid or behind Active Directory*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `pki_endpoints` |
+| Sources requises | `ldap`, `ldap_adcs`, `http_pki` |
+| Références | MITRE ATT&CK T1649 ; <https://learn.microsoft.com/windows-server/networking/core-network-guide/cncg/server-certs/configure-the-cdp-and-aia-extensions-on-ca1> |
+
+Les certificats émis portent les URL de leurs points de distribution de CRL (CDP). Les postes hors domaine, les équipements réseau (802.1X, VPN) et les serveurs qui ne consultent pas l'annuaire suivent l'URL HTTP : si elle ne répond pas, sert un fichier illisible ou une CRL plus ancienne que celle publiée dans l'annuaire, la vérification de révocation échoue (refus d'accès) ou s'appuie sur une liste périmée qui ignore les dernières révocations. En environnement isolé, la copie HTTP est souvent alimentée à la main ou par une tâche planifiée qui s'arrête sans bruit. Les URL viennent des certificats d'autorité de l'annuaire et du registre des autorités d'entreprise (CRLPublicationURLs, drapeau « inclure dans le CDP des certificats émis »). La fraîcheur de la CRL servie relève de RMP-PKI-015.
+
+Condition :
+
+```
+obj.kind == "cdp" && (!obj.contentOk || obj.olderThanLdap)
+```
+
+**Correction** (effort 2) : Rétablir le serveur web des CDP (service, pare-feu, nom DNS), puis copier la dernière CRL de base et la dernière delta depuis le dossier CertEnroll de l'autorité, ou depuis le support de transfert pour une racine hors ligne. Automatiser la copie (emplacement de publication « file:// » vers le dossier du site web, ou tâche planifiée après chaque publication) et superviser l'URL. Autoriser le double échappement sur le site IIS si les CRL delta (« + » dans le nom) répondent 404.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-PKI-016 - Teste les CDP HTTP et republie la CRL d'une autorité.
+.DESCRIPTION
+    Lecture seule par défaut : télécharge chaque URL (-Url, ou les URL CDP
+    du certificat -CertificateFile) et affiche le code HTTP, le numéro et
+    les dates de la CRL (lignes de certutil -dump, en français ou en anglais).
+    -SourceCrl et -TargetPath : copie la CRL (et sa delta « + » si elle
+    existe) vers le dossier du site web, après sauvegarde de la copie en
+    place. Simulation par défaut (équivalent de -WhatIf) ; -Apply pour copier.
+.EXAMPLE
+    .\RMP-PKI-016.ps1 -Url 'http://pki.corp.local/CertEnroll/CORP-SUBCA.crl'
+    .\RMP-PKI-016.ps1 -SourceCrl 'C:\Windows\System32\CertSrv\CertEnroll\CORP-SUBCA.crl' -TargetPath '\\web01\pki$\CertEnroll' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
+param(
+    [string[]] $Url,
+    [string] $CertificateFile,
+    [string] $SourceCrl,
+    [string] $TargetPath,
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true }
+
+if ($CertificateFile) {
+    $c = [Security.Cryptography.X509Certificates.X509Certificate2]::new($CertificateFile)
+    $ext = $c.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.31' }
+    if ($ext) {
+        $Url += [regex]::Matches($ext.Format($false), 'https?://[^\s,]+') | ForEach-Object Value
+    }
+}
+foreach ($u in ($Url | Select-Object -Unique)) {
+    $tmp = Join-Path $env:TEMP ('RMP-PKI-016-' + [guid]::NewGuid() + '.crl')
+    try {
+        $r = Invoke-WebRequest -Uri $u -UseBasicParsing -OutFile $tmp -PassThru -TimeoutSec 10 -ErrorAction Stop
+        Write-Host "$u : HTTP $($r.StatusCode), $((Get-Item $tmp).Length) octets"
+        & certutil.exe -dump $tmp | Select-String -Pattern 'CRL Number|Numéro de la liste|NextUpdate|ThisUpdate|Next CRL Publish' | ForEach-Object { '    ' + $_.Line.Trim() }
+    } catch {
+        Write-Warning "$u : $($_.Exception.Message)"
+    } finally {
+        Remove-Item $tmp -ErrorAction SilentlyContinue -WhatIf:$false
+    }
+}
+
+if ($SourceCrl -and $TargetPath) {
+    $files = @(Get-Item -LiteralPath $SourceCrl)
+    $delta = $SourceCrl -replace '\.crl$', '+.crl'
+    if (Test-Path -LiteralPath $delta) { $files += Get-Item -LiteralPath $delta }
+    foreach ($f in $files) {
+        $dest = Join-Path $TargetPath $f.Name
+        if ((Test-Path -LiteralPath $dest) -and $Apply) {
+            $backup = Join-Path $BackupDirectory ("RMP-PKI-016-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + $f.Name)
+            Copy-Item -LiteralPath $dest -Destination $backup -WhatIf:$false
+            Write-Host "Sauvegarde : $backup"
+        }
+        if ($PSCmdlet.ShouldProcess($dest, "Copie de $($f.FullName)")) {
+            Copy-Item -LiteralPath $f.FullName -Destination $dest -Force
+            Write-Host "$($f.Name) copiée vers $TargetPath."
+        }
+    }
+}
+```
+
+</details>
+
 ### RMP-PKI-018
 
 **Certificat expiré ou d'une autorité hors service d'inscription dans NTAuthCertificates**
@@ -3637,6 +3738,174 @@ if ($PSCmdlet.ShouldProcess($env:COMPUTERNAME, 'auditpol : Services de certifica
     & auditpol.exe /set /subcategory:$subcategory /success:enable /failure:enable | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'auditpol /set a échoué' }
     Write-Host 'Audit activé localement. Le reporter dans la GPO des serveurs d''autorité.'
+}
+```
+
+</details>
+
+### RMP-PKI-022
+
+**Répondeur OCSP injoignable, en erreur ou dont le certificat de signature expire sous 14 jours**
+
+*OCSP responder unreachable, failing, or with a signing certificate expiring within 14 days*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 3 |
+| Statut | stable (révision 1) |
+| Collection | `pki_endpoints` |
+| Sources requises | `ldap`, `ldap_adcs`, `http_pki` |
+| Références | MITRE ATT&CK T1649 ; <https://www.rfc-editor.org/rfc/rfc6960> |
+
+Quand les certificats émis portent une URL OCSP, les clients Windows interrogent le répondeur avant les CRL. Un répondeur injoignable fait retomber les clients sur les CRL (délais d'ouverture de session) ; une réponse en erreur (« unauthorized » : révocation non configurée pour cette autorité, « tryLater »…) ou signée par un certificat expiré est rejetée et bloque la vérification. Le certificat de signature OCSP (modèle « OCSP Response Signing ») a une durée de vie courte (deux semaines par défaut) et se renouvelle par inscription automatique : en environnement isolé, un répondeur qui ne joint plus son autorité laisse expirer ce certificat sans alerte. La sonde envoie une requête GET pour un numéro de série fictif et vérifie la signature de la réponse.
+
+Condition :
+
+```
+obj.kind == "ocsp"
+&& (!obj.contentOk || (obj.signerNotAfter != "" && obj.signerDaysRemaining < 14))
+```
+
+**Correction** (effort 2) : Sur le répondeur : vérifier le service OCSP (Online Responder) et la configuration de révocation de l'autorité, vérifier que le compte du répondeur peut s'inscrire au modèle « OCSP Response Signing » publié par l'autorité, puis forcer le renouvellement du certificat de signature (certutil -pulse) et contrôler le résultat dans la console du répondeur.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-PKI-022 - Contrôle et renouvelle le certificat de signature OCSP.
+.DESCRIPTION
+    À exécuter sur le répondeur OCSP, en administrateur local.
+    Lecture seule par défaut : état du service OCSPSvc et certificats de
+    signature OCSP (EKU 1.3.6.1.5.5.7.3.9) du magasin de l'ordinateur,
+    avec leur date d'expiration.
+    -Apply : déclenche l'inscription automatique (certutil -pulse) puis
+    redémarre OCSPSvc pour recharger le certificat.
+    Simulation par défaut (équivalent de -WhatIf) ; -Apply pour agir.
+.EXAMPLE
+    .\RMP-PKI-022.ps1
+    .\RMP-PKI-022.ps1 -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
+param(
+    [int] $WarningDays = 14,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true }
+
+$svc = Get-Service -Name OCSPSvc -ErrorAction SilentlyContinue
+if (-not $svc) { throw "Service OCSPSvc absent : exécuter ce script sur le répondeur OCSP." }
+Write-Host "Service OCSPSvc : $($svc.Status)"
+$now = Get-Date
+Get-ChildItem Cert:\LocalMachine\My |
+    Where-Object { $_.EnhancedKeyUsageList.ObjectId -contains '1.3.6.1.5.5.7.3.9' } |
+    Sort-Object NotAfter |
+    ForEach-Object {
+        [pscustomobject]@{
+            Subject    = $_.Subject
+            Issuer     = $_.Issuer
+            Thumbprint = $_.Thumbprint
+            NotAfter   = $_.NotAfter
+            DaysLeft   = [int][math]::Floor(($_.NotAfter - $now).TotalDays)
+            Status     = if ($_.NotAfter -lt $now) { 'EXPIRÉ' } elseif ($_.NotAfter -lt $now.AddDays($WarningDays)) { 'À RENOUVELER' } else { 'OK' }
+        }
+    } | Format-Table -AutoSize
+
+if ($PSCmdlet.ShouldProcess($env:COMPUTERNAME, 'certutil -pulse puis redémarrage de OCSPSvc')) {
+    & certutil.exe -pulse
+    if ($LASTEXITCODE -ne 0) { throw 'certutil -pulse a échoué' }
+    Start-Sleep -Seconds 10
+    Restart-Service -Name OCSPSvc
+    Write-Host 'Inscription automatique déclenchée ; vérifier le nouveau certificat dans la console du répondeur.'
+}
+```
+
+</details>
+
+### RMP-PKI-017
+
+**Point AIA HTTP injoignable ou qui ne sert pas le certificat de l'autorité**
+
+*HTTP AIA location unreachable or not serving the CA certificate*
+
+| | |
+|---|---|
+| Sévérité | faible |
+| Niveau ANSSI | 3 |
+| Poids | 3 |
+| Statut | stable (révision 1) |
+| Collection | `pki_endpoints` |
+| Sources requises | `ldap`, `ldap_adcs`, `http_pki` |
+| Références | MITRE ATT&CK T1649 ; <https://learn.microsoft.com/windows-server/networking/core-network-guide/cncg/server-certs/configure-the-cdp-and-aia-extensions-on-ca1> |
+
+L'extension AIA (accès aux informations de l'autorité) des certificats émis indique où télécharger le certificat de l'autorité émettrice. Un client qui ne l'a pas déjà (poste hors domaine, équipement réseau, serveur d'une autre forêt) ne peut pas construire la chaîne de confiance si l'URL HTTP ne répond pas ou sert un autre certificat (ancienne clé, fichier remplacé), et rejette alors le certificat. En environnement isolé, ce dépôt est souvent copié à la main lors du renouvellement de l'autorité, et oublié.
+
+Condition :
+
+```
+obj.kind == "aia" && !obj.contentOk
+```
+
+**Correction** (effort 1) : Rétablir le serveur web de l'AIA, puis y copier le certificat actuel de l'autorité sous le nom exact de l'URL (souvent « <serveur>_<autorité>.crt », suffixe « (n) » après renouvellement). Garder les anciens certificats tant que des certificats émis avec l'ancienne clé sont valides.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-PKI-017 - Teste un point AIA HTTP et y publie le certificat de l'autorité.
+.DESCRIPTION
+    Lecture seule par défaut : télécharge -Url et compare l'empreinte du
+    certificat servi à celle de -CaCertificate.
+    -TargetFile : copie -CaCertificate vers ce fichier (dossier du site web)
+    après sauvegarde du fichier en place.
+    Simulation par défaut (équivalent de -WhatIf) ; -Apply pour copier.
+.EXAMPLE
+    .\RMP-PKI-017.ps1 -Url 'http://pki.corp.local/CertEnroll/ca01.corp.local_CORP-SUBCA.crt' -CaCertificate .\CORP-SUBCA.crt
+    .\RMP-PKI-017.ps1 -Url '...' -CaCertificate .\CORP-SUBCA.crt -TargetFile '\\web01\pki$\CertEnroll\ca01.corp.local_CORP-SUBCA.crt' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
+param(
+    [Parameter(Mandatory = $true)] [string] $Url,
+    [Parameter(Mandatory = $true)] [string] $CaCertificate,
+    [string] $TargetFile,
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true }
+
+$expected = [Security.Cryptography.X509Certificates.X509Certificate2]::new((Resolve-Path $CaCertificate).Path)
+Write-Host "Attendu : $($expected.Subject) ($($expected.Thumbprint))"
+$tmp = Join-Path $env:TEMP ('RMP-PKI-017-' + [guid]::NewGuid() + '.crt')
+try {
+    $r = Invoke-WebRequest -Uri $Url -UseBasicParsing -OutFile $tmp -PassThru -TimeoutSec 10 -ErrorAction Stop
+    $served = [Security.Cryptography.X509Certificates.X509Certificate2]::new($tmp)
+    $state = if ($served.Thumbprint -eq $expected.Thumbprint) { 'CONFORME' } else { 'AUTRE CERTIFICAT' }
+    Write-Host "$Url : HTTP $($r.StatusCode), sert $($served.Subject) ($($served.Thumbprint)) : $state"
+} catch {
+    Write-Warning "$Url : $($_.Exception.Message)"
+} finally {
+    Remove-Item $tmp -ErrorAction SilentlyContinue -WhatIf:$false
+}
+
+if ($TargetFile) {
+    if ((Test-Path -LiteralPath $TargetFile) -and $Apply) {
+        $backup = Join-Path $BackupDirectory ("RMP-PKI-017-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + (Split-Path $TargetFile -Leaf))
+        Copy-Item -LiteralPath $TargetFile -Destination $backup -WhatIf:$false
+        Write-Host "Sauvegarde : $backup"
+    }
+    if ($PSCmdlet.ShouldProcess($TargetFile, "Publication de $($expected.Thumbprint)")) {
+        [IO.File]::WriteAllBytes($TargetFile, $expected.RawData)
+        Write-Host "Certificat publié : $TargetFile"
+    }
 }
 ```
 

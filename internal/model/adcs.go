@@ -53,6 +53,9 @@ type ADCS struct {
 	// CDPRead est vrai si ce conteneur a été lu (absent compris).
 	CRLs    []CRL `json:"crls,omitempty"`
 	CDPRead bool  `json:"cdp_read,omitempty"`
+	// PKIEndpoints : points HTTP de CDP, AIA et OCSP sondés (source http_pki),
+	// nil s'ils ne l'ont pas été. Les CRL lues par HTTP rejoignent CRLs.
+	PKIEndpoints []PKIEndpoint `json:"pki_endpoints,omitempty"`
 }
 
 // Drapeaux de msPKI-Certificate-Name-Flag ([MS-CRTD] §2.28).
@@ -237,6 +240,11 @@ type CARegistry struct {
 	CRLPeriodUnits      uint32 `json:"crl_period_units,omitempty"`
 	CRLDeltaPeriod      string `json:"crl_delta_period,omitempty"`
 	CRLDeltaPeriodUnits uint32 `json:"crl_delta_period_units,omitempty"`
+	// Emplacements de publication (« drapeaux:URL » avec variables %1…%11) :
+	// CRLPublicationURLs pour les CRL, CACertPublicationURLs pour le
+	// certificat de l'autorité (AIA) et l'OCSP.
+	CRLPublicationURLs    []string `json:"crl_publication_urls,omitempty"`
+	CACertPublicationURLs []string `json:"cacert_publication_urls,omitempty"`
 	// Extended : les valeurs ci-dessus ont été lues (collecte v1.8 ou plus) ;
 	// faux pour un snapshot plus ancien.
 	Extended bool   `json:"extended,omitempty"`

@@ -72,8 +72,12 @@ func TestEnrichNTAuth(t *testing.T) {
 	if !slices.Equal(summary, want) {
 		t.Errorf("NTAuth %v, attendu %v", summary, want)
 	}
-	if got[2].Origin != "autorité racine ou AIA de l'annuaire, sans service d'inscription" || got[3].Origin != "autorité inconnue de l'annuaire" {
+	if got[2].Origin != "autorité racine ou AIA de l'annuaire, sans service d'inscription" || got[3].Origin != "même nom que l'autorité d'entreprise SubCA01, mais autre certificat (ni actuel ni publié sous CN=AIA : ancienne installation ?)" {
 		t.Errorf("origines %q / %q", got[2].Origin, got[3].Origin)
+	}
+	pki.NTAuth.Certificates = []model.Certificate{cert("X", "CN=Other", valid)}
+	if o := enrichNTAuth(pki, now)[0].Origin; o != "autorité inconnue de l'annuaire" {
+		t.Errorf("origine %q", o)
 	}
 	if len(enrichNTAuth(&model.ADCS{}, now)) != 0 {
 		t.Error("NTAuth absent : liste vide attendue")
@@ -89,5 +93,52 @@ func TestCAAudit(t *testing.T) {
 	}
 	if m := caAudit(0); len(m) != 7 {
 		t.Errorf("0 : %v", m)
+	}
+}
+
+func TestEnrichPKIEndpoints(t *testing.T) {
+	now := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
+	pki := &model.ADCS{
+		EnrollmentServices: []model.EnrollmentService{{Certificates: []model.Certificate{{SHA1: "SUB"}}}},
+		RootCAs:            []model.CAObject{{Certificates: []model.Certificate{{SHA1: "ROOT"}}}},
+		CRLs: []model.CRL{
+			{Name: "SUB", Kind: "base", Number: "1F", IssuerCertSHA1: "SUB"},
+			{Name: "SUB", Kind: "base", Number: "1A", IssuerCertSHA1: "SUB", URL: "http://pki/sub.crl"},
+			{Name: "ROOT", Kind: "base", Number: "5", IssuerCertSHA1: "ROOT", URL: "http://pki/root.crl"},
+		},
+		PKIEndpoints: []model.PKIEndpoint{
+			{Kind: "cdp", URL: "http://pki/sub.crl", Reachable: true, Status: 200},
+			{Kind: "cdp", URL: "http://pki/root.crl", Reachable: true, Status: 200},
+			{Kind: "cdp", URL: "http://down/x.crl", Error: "dial tcp: i/o timeout"},
+			{Kind: "aia", URL: "http://pki/sub.crt", Reachable: true, Status: 200, IssuerCertSHA1: "SUB", ContentSHA1: "ROOT"},
+			{Kind: "aia", URL: "http://pki/root.crt", Reachable: true, Status: 200, ContentSHA1: "ROOT"},
+			{Kind: "aia", URL: "http://pki/404.crt", Reachable: true, Status: 404, Error: "réponse HTTP 404"},
+			{Kind: "ocsp", URL: "http://pki/ocsp", Reachable: true, Status: 200, ResponseVerified: true,
+				SignerSubject: "CN=OCSP", SignerNotAfter: now.Add(36 * time.Hour)},
+		},
+	}
+	crls := enrichCRLs(pki, now)
+	if !crls[1].OlderThanLDAP || crls[1].LDAPNumber != "1F" || crls[1].Source != "http" || crls[1].Location != "http://pki/sub.crl" || crls[2].OlderThanLDAP {
+		t.Fatalf("CRL HTTP : %+v / %+v", crls[1], crls[2])
+	}
+	got := enrichPKIEndpoints(pki, crls, now)
+	var summary []string
+	for _, e := range got {
+		summary = append(summary, map[bool]string{true: "ok", false: "ko"}[e.ContentOK]+" "+e.Problem)
+	}
+	want := []string{
+		"ok CRL n° 1A, plus ancienne que celle de l'annuaire (n° 1F)",
+		"ok ",
+		"ko injoignable : dial tcp: i/o timeout",
+		"ko sert le certificat ROOT, pas celui de l'autorité",
+		"ok ",
+		"ko réponse HTTP 404",
+		"ok ",
+	}
+	if !slices.Equal(summary, want) {
+		t.Errorf("points :\n%q\n%q", summary, want)
+	}
+	if !got[0].OlderThanLDAP || got[6].SignerDaysRemaining != 1 || got[6].SignerNotAfter != "2026-12-19 12:00 UTC" {
+		t.Errorf("CDP/OCSP : %+v / %+v", got[0], got[6])
 	}
 }

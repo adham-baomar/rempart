@@ -90,6 +90,12 @@ func (winReader) Read(host, caName string) (*model.CARegistry, error) {
 	if v, _, err := cfg.GetIntegerValue("CRLDeltaPeriodUnits"); err == nil {
 		out.CRLDeltaPeriodUnits = uint32(v)
 	}
+	if v, _, err := cfg.GetStringsValue("CRLPublicationURLs"); err == nil {
+		out.CRLPublicationURLs = v
+	}
+	if v, _, err := cfg.GetStringsValue("CACertPublicationURLs"); err == nil {
+		out.CACertPublicationURLs = v
+	}
 	out.Extended = true
 
 	pm, err := registry.OpenKey(hklm, cfgPath+`\PolicyModules`, registry.QUERY_VALUE)

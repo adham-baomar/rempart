@@ -1,0 +1,115 @@
+# rules/adcs/authorities/RMP-PKI-022.yaml
+id: RMP-PKI-022
+schema_version: 1
+revision: 1
+status: stable
+title: Répondeur OCSP injoignable, en erreur ou dont le certificat de signature expire sous 14 jours
+description: >
+  Quand les certificats émis portent une URL OCSP, les clients Windows
+  interrogent le répondeur avant les CRL. Un répondeur injoignable fait
+  retomber les clients sur les CRL (délais d'ouverture de session) ; une
+  réponse en erreur (« unauthorized » : révocation non configurée pour cette
+  autorité, « tryLater »…) ou signée par un certificat expiré est rejetée et
+  bloque la vérification. Le certificat de signature OCSP (modèle « OCSP
+  Response Signing ») a une durée de vie courte (deux semaines par défaut) et
+  se renouvelle par inscription automatique : en environnement isolé, un
+  répondeur qui ne joint plus son autorité laisse expirer ce certificat sans
+  alerte. La sonde envoie une requête GET pour un numéro de série fictif et
+  vérifie la signature de la réponse.
+i18n:
+  en:
+    title: OCSP responder unreachable, failing, or with a signing certificate expiring within 14 days
+    remediation_summary: >
+      Restore the OCSP responder, check its revocation configuration and make sure
+      its OCSP signing certificate renews automatically from the issuing CA.
+category: pki_adcs
+severity: medium
+anssi_level: 3
+weight: 3
+saturation: 2
+tiering: any
+tags: [adcs, ocsp, revocation, air-gapped, availability]
+references:
+  mitre:
+    - T1649
+  links:
+    - https://www.rfc-editor.org/rfc/rfc6960
+target:
+  collection: pki_endpoints
+  requires: [ldap, ldap_adcs, http_pki]
+condition:
+  engine: expr
+  # contentOk : réponse 200, statut « successful », signature vérifiée par le
+  # certificat de l'autorité ou par un certificat de signature qu'elle a émis.
+  where: |
+    obj.kind == "ocsp"
+    && (!obj.contentOk || (obj.signerNotAfter != "" && obj.signerDaysRemaining < 14))
+evidence:
+  fields:
+    - name
+    - ca
+    - problem
+    - signerSubject
+    - signerNotAfter
+    - signerDaysRemaining
+  message: >-
+    {{ .name }} (révocation des certificats de « {{ .ca }} ») : {{ if .problem }}{{ .problem }}{{ else }}certificat de signature {{ .signerSubject }} expirant le {{ .signerNotAfter }} ({{ .signerDaysRemaining }} jour(s)){{ end }}.
+remediation:
+  summary: >
+    Sur le répondeur : vérifier le service OCSP (Online Responder) et la
+    configuration de révocation de l'autorité, vérifier que le compte du
+    répondeur peut s'inscrire au modèle « OCSP Response Signing » publié par
+    l'autorité, puis forcer le renouvellement du certificat de signature
+    (certutil -pulse) et contrôler le résultat dans la console du répondeur.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-PKI-022 - Contrôle et renouvelle le certificat de signature OCSP.
+    .DESCRIPTION
+        À exécuter sur le répondeur OCSP, en administrateur local.
+        Lecture seule par défaut : état du service OCSPSvc et certificats de
+        signature OCSP (EKU 1.3.6.1.5.5.7.3.9) du magasin de l'ordinateur,
+        avec leur date d'expiration.
+        -Apply : déclenche l'inscription automatique (certutil -pulse) puis
+        redémarre OCSPSvc pour recharger le certificat.
+        Simulation par défaut (équivalent de -WhatIf) ; -Apply pour agir.
+    .EXAMPLE
+        .\RMP-PKI-022.ps1
+        .\RMP-PKI-022.ps1 -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
+    param(
+        [int] $WarningDays = 14,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true }
+
+    $svc = Get-Service -Name OCSPSvc -ErrorAction SilentlyContinue
+    if (-not $svc) { throw "Service OCSPSvc absent : exécuter ce script sur le répondeur OCSP." }
+    Write-Host "Service OCSPSvc : $($svc.Status)"
+    $now = Get-Date
+    Get-ChildItem Cert:\LocalMachine\My |
+        Where-Object { $_.EnhancedKeyUsageList.ObjectId -contains '1.3.6.1.5.5.7.3.9' } |
+        Sort-Object NotAfter |
+        ForEach-Object {
+            [pscustomobject]@{
+                Subject    = $_.Subject
+                Issuer     = $_.Issuer
+                Thumbprint = $_.Thumbprint
+                NotAfter   = $_.NotAfter
+                DaysLeft   = [int][math]::Floor(($_.NotAfter - $now).TotalDays)
+                Status     = if ($_.NotAfter -lt $now) { 'EXPIRÉ' } elseif ($_.NotAfter -lt $now.AddDays($WarningDays)) { 'À RENOUVELER' } else { 'OK' }
+            }
+        } | Format-Table -AutoSize
+
+    if ($PSCmdlet.ShouldProcess($env:COMPUTERNAME, 'certutil -pulse puis redémarrage de OCSPSvc')) {
+        & certutil.exe -pulse
+        if ($LASTEXITCODE -ne 0) { throw 'certutil -pulse a échoué' }
+        Start-Sleep -Seconds 10
+        Restart-Service -Name OCSPSvc
+        Write-Host 'Inscription automatique déclenchée ; vérifier le nouveau certificat dans la console du répondeur.'
+    }

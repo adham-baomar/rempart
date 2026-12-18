@@ -23,6 +23,7 @@ import (
 	"github.com/adham75/rempart/internal/collector/careg"
 	"github.com/adham75/rempart/internal/collector/dcreg"
 	ldapc "github.com/adham75/rempart/internal/collector/ldap"
+	"github.com/adham75/rempart/internal/collector/pkihttp"
 	"github.com/adham75/rempart/internal/collector/sysvol"
 	"github.com/adham75/rempart/internal/model"
 )
@@ -78,10 +79,12 @@ type Options struct {
 	DCRegistry DCRegistryOptions
 	// WebEnrollment : sonde des points d'inscription web AD CS (ESC8).
 	WebEnrollment WebEnrollmentOptions
-	ToolVersion   string
-	Logger        *slog.Logger
-	Dialer        Dialer // nil = DefaultDialer
-	now           func() time.Time
+	// PKIHTTP : sonde des points HTTP de CDP, AIA et OCSP.
+	PKIHTTP     PKIHTTPOptions
+	ToolVersion string
+	Logger      *slog.Logger
+	Dialer      Dialer // nil = DefaultDialer
+	now         func() time.Time
 }
 
 // SysvolOptions règle la lecture de SYSVOL.
@@ -109,6 +112,12 @@ type WebEnrollmentOptions struct {
 	Enabled bool
 	EPA     bool
 	Probe   adcsweb.Options
+}
+
+// PKIHTTPOptions règle la sonde des points HTTP de la PKI.
+type PKIHTTPOptions struct {
+	Enabled bool
+	Probe   pkihttp.Options
 }
 
 // Run exécute une collecte complète et renvoie le snapshot.
@@ -489,6 +498,30 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		}
 	}
 
+	// Points HTTP de CDP, AIA et OCSP. Non bloquant ; après le registre des
+	// autorités, dont viennent les emplacements de publication.
+	pkiHTTPOK := false
+	if opts.PKIHTTP.Enabled && snap.ADCS != nil && snap.ADCS.Installed {
+		eps, crls, w, err := pkihttp.Collect(ctx, opts.PKIHTTP.Probe, snap.ADCS)
+		failed, err := optionalFailed("pki_http", w, err)
+		if err != nil {
+			return nil, err
+		}
+		if !failed {
+			pkiHTTPOK = true
+			snap.ADCS.PKIEndpoints = eps
+			snap.ADCS.CRLs = append(snap.ADCS.CRLs, crls...)
+			n := 0
+			for _, e := range eps {
+				if e.Reachable {
+					n++
+				}
+			}
+			snap.Meta.Stats["pki_http"] = n
+			log.Info("collection terminée", "collection", "points HTTP de la PKI", "points", len(eps), "joignables", n, "avertissements", len(w))
+		}
+	}
+
 	// Registre des contrôleurs de domaine. Non bloquant.
 	dcregOK := false
 	if opts.DCRegistry.Enabled && !computersFailed(snap) {
@@ -565,6 +598,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	}
 	if dcregOK {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceRPCDCRegistry)
+	}
+	if pkiHTTPOK {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceHTTPPKI)
 	}
 	if webOK {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceHTTPCA)

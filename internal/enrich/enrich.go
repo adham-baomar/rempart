@@ -29,7 +29,9 @@ type Result struct {
 	// NTAuthCertificates (vides si AD CS est absent).
 	CRLs               []CRL
 	NTAuthCertificates []NTAuthCertificate
-	Trusts             []Trust
+	// PKIEndpoints : points HTTP de CDP, AIA et OCSP sondés.
+	PKIEndpoints []PKIEndpoint
+	Trusts       []Trust
 	// PasswordPolicies : PSO enrichies (vide si aucune ou non collectées).
 	PasswordPolicies []PasswordPolicy
 	// ControlEdges et ControlPaths : contrôle des objets via leurs ACL (vides
@@ -137,6 +139,10 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	r.CRLs, r.NTAuthCertificates = enrichCRLs(snap.ADCS, now), enrichNTAuth(snap.ADCS, now)
 	if why := crlsUnavailable(snap); why != "" {
 		r.Unavailable["crls"] = why
+	}
+	r.PKIEndpoints = enrichPKIEndpoints(snap.ADCS, r.CRLs, now)
+	if why := pkiEndpointsUnavailable(snap); why != "" {
+		r.Unavailable["pki_endpoints"] = why
 	}
 	var warns []string
 	var examined int
