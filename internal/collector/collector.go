@@ -43,6 +43,7 @@ type Session interface {
 	CollectTrusts(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) ([]model.Trust, []string, error)
 	CollectPSO(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) ([]model.PasswordSettings, []string, error)
 	CollectForest(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.Forest, []string, error)
+	CollectAuthN(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.AuthNConfig, []string, error)
 	Close() error
 }
 
@@ -301,6 +302,18 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		snap.Meta.Stats["forest_domains"] = len(forest.Domains)
 	}
 
+	// Stratégies et silos d'authentification (v1.8). Non bloquant.
+	authn, w, err := sess.CollectAuthN(ctx, rd, opts.Collect)
+	authnFailed, err := optionalFailed("authn", w, err)
+	if err != nil {
+		return nil, err
+	}
+	if !authnFailed {
+		snap.AuthN = authn
+		snap.Meta.Stats["authn_policies"] = len(authn.Policies)
+		snap.Meta.Stats["authn_silos"] = len(authn.Silos)
+	}
+
 	// PSO : la source n'est déclarée que si toutes les PSO sont lisibles, pour
 	// qu'un compte sans droit de lecture ne rende pas les règles faussement
 	// conformes.
@@ -531,6 +544,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	}
 	if !forestFailed {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPForest)
+	}
+	if !authnFailed {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPAuthN)
 	}
 	if psoReadable {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPPSO)

@@ -1,0 +1,115 @@
+# rules/ad/kerberos/RMP-KRB-011.yaml
+id: RMP-KRB-011
+schema_version: 1
+revision: 1
+status: stable
+title: Blindage Kerberos (FAST) non pris en charge par un contrôleur de domaine
+description: >
+  La stratégie « Prise en charge du KDC pour les revendications,
+  l'authentification composée et le blindage Kerberos » n'est pas activée sur
+  le contrôleur de domaine (EnableCbacAndArmor différent de 1, ou
+  CbacAndArmorLevel à 0). Sans elle, le KDC ne traite ni le blindage Kerberos
+  (FAST, RFC 6113), qui chiffre l'échange AS avec la clé de la machine et
+  empêche l'attaque hors ligne des demandes de pré-authentification, ni les
+  revendications de machine : les conditions des stratégies d'authentification
+  qui restreignent un compte Tier 0 aux seules machines Tier 0 ne peuvent pas
+  être évaluées sur l'identité de la machine cliente. C'est le prérequis des
+  silos d'authentification (RMP-TIER-002). Le niveau 3 (« Faire échouer les
+  demandes d'authentification non blindées ») n'est à viser qu'une fois tous
+  les clients compatibles. Valeur lue dans le registre de chaque DC quand la
+  collecte tourne sous Windows avec --auth sspi, sinon déduite des GPO qui
+  s'appliquent au DC (Registry.pol), à défaut le défaut de Windows (non
+  configuré).
+i18n:
+  en:
+    title: Kerberos armoring (FAST) not supported by a domain controller
+category: kerberos
+severity: medium
+anssi_level: 4
+weight: 3
+saturation: 2
+tiering: any
+tags: [domain-controllers, kerberos, fast, armoring, claims, authentication-silo]
+references:
+  mitre:
+    - T1558.004
+  links:
+    - https://learn.microsoft.com/windows/client-management/mdm/policy-csp-admx-kdc
+    - https://learn.microsoft.com/windows-server/security/kerberos/kerberos-authentication-overview
+target:
+  collection: dc_hardening
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    !obj.kdcArmorSupported
+evidence:
+  fields:
+    - name
+    - kdcArmorLevel
+    - kdcArmorLabel
+    - kdcArmorOrigin
+  message: >-
+    Le contrôleur de domaine {{ .name }} ne prend pas en charge le blindage Kerberos (niveau {{ .kdcArmorLevel }} : {{ .kdcArmorLabel }}, source : {{ .kdcArmorOrigin }}).
+remediation:
+  summary: >
+    Dans la GPO des contrôleurs de domaine, activer « Prise en charge du KDC
+    pour les revendications, l'authentification composée et le blindage
+    Kerberos » avec l'option « Pris en charge » (1), et dans une GPO des
+    clients « Prise en charge des revendications, de l'authentification
+    composée et du blindage Kerberos par le client Kerberos ». Passer à
+    « Faire échouer les demandes non blindées » (3) seulement après avoir
+    vérifié qu'aucun client ancien ou non Windows ne s'authentifie encore
+    sans blindage.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory, GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-KRB-011 - Blindage Kerberos (FAST) des contrôleurs de domaine.
+    .DESCRIPTION
+        Lit EnableCbacAndArmor et CbacAndArmorLevel sous
+        HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\KDC\Parameters
+        sur chaque contrôleur de domaine (registre à distance).
+        Avec -GpoName : simulation par défaut (équivalent de -WhatIf), -Apply pour
+        écrire EnableCbacAndArmor = 1 et CbacAndArmorLevel = -Level dans la GPO
+        (Set-GPRegistryValue). La GPO est sauvegardée (Backup-GPO) avant toute
+        modification.
+    .EXAMPLE
+        .\RMP-KRB-011.ps1
+        .\RMP-KRB-011.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string] $GpoName,
+        [ValidateRange(1, 3)] [int] $Level = 1,
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true }
+    $key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\KDC\Parameters'
+    $labels = @{ 0 = 'non pris en charge'; 1 = 'pris en charge'; 2 = 'toujours fournir les revendications'; 3 = 'refuser les demandes non blindées' }
+    foreach ($dc in Get-ADDomainController -Filter *) {
+        try {
+            $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+            $k = $hklm.OpenSubKey($key)
+            $enable = if ($k) { $k.GetValue('EnableCbacAndArmor') } else { $null }
+            $level = if ($k) { $k.GetValue('CbacAndArmorLevel') } else { $null }
+            $effective = if ($enable -eq 1) { if ($null -ne $level) { [int]$level } else { 1 } } else { 0 }
+            [pscustomobject]@{ DC = $dc.HostName; EnableCbacAndArmor = $enable; CbacAndArmorLevel = $level; Effectif = $labels[$effective] }
+            $hklm.Close()
+        } catch {
+            [pscustomobject]@{ DC = $dc.HostName; EnableCbacAndArmor = $null; CbacAndArmorLevel = $null; Effectif = "illisible : $($_.Exception.Message)" }
+        }
+    }
+    if (-not $GpoName) { return }
+    $backup = Backup-GPO -Name $GpoName -Path $BackupDirectory -Comment 'RMP-KRB-011' -WhatIf:$false
+    Write-Host "Sauvegarde de la GPO : $($backup.BackupDirectory) ($($backup.Id))"
+    if ($PSCmdlet.ShouldProcess($GpoName, "HKLM\$key : EnableCbacAndArmor = 1, CbacAndArmorLevel = $Level")) {
+        Set-GPRegistryValue -Name $GpoName -Key "HKLM\$key" -ValueName 'EnableCbacAndArmor' -Type DWord -Value 1 | Out-Null
+        Set-GPRegistryValue -Name $GpoName -Key "HKLM\$key" -ValueName 'CbacAndArmorLevel' -Type DWord -Value $Level | Out-Null
+        Write-Host "GPO $GpoName modifiée ; appliquer par gpupdate /force sur les DC puis relancer ce script."
+    }

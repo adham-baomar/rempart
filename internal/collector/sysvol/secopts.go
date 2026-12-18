@@ -80,3 +80,44 @@ func parseServices(text string) []model.ServiceSetting {
 	}
 	return out
 }
+
+// parseKerberosPolicy lit la section [Kerberos Policy] :
+//
+//	MaxTicketAge = 10
+//	MaxRenewAge = 7
+//	MaxServiceAge = 600
+//	MaxClockSkew = 5
+//
+// Renvoie nil si la section est absente ou ne définit aucune de ces valeurs.
+func parseKerberosPolicy(text string) *model.KerberosPolicy {
+	var kp model.KerberosPolicy
+	found := false
+	for _, line := range iniSections(text)["kerberos policy"] {
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(val))
+		if err != nil || n < 0 {
+			continue
+		}
+		var dst **int
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "maxticketage":
+			dst = &kp.MaxTicketAge
+		case "maxrenewage":
+			dst = &kp.MaxRenewAge
+		case "maxserviceage":
+			dst = &kp.MaxServiceAge
+		case "maxclockskew":
+			dst = &kp.MaxClockSkew
+		default:
+			continue
+		}
+		*dst, found = &n, true
+	}
+	if !found {
+		return nil
+	}
+	return &kp
+}

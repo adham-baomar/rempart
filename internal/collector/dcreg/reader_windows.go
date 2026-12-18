@@ -87,6 +87,8 @@ func (winReader) Read(host string) (*model.DCRegistry, error) {
 		{model.RegNetlogonParameters, model.ValRestrictNTLMInDomain, &out.RestrictNTLMInDomain},
 		{model.RegLsa, model.ValRunAsPPL, &out.RunAsPPL},
 		{model.RegPolicySystem, model.ValRunAsPPL, &out.RunAsPPLPolicy},
+		{model.RegKDCPolicy, model.ValEnableCbacAndArmor, &out.KDCEnableCbacAndArmor},
+		{model.RegKDCPolicy, model.ValCbacAndArmorLevel, &out.KDCCbacAndArmorLevel},
 	} {
 		p, err := dword(hklm, v.path, v.name)
 		if err != nil {

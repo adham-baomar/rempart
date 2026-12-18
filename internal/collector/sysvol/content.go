@@ -221,6 +221,7 @@ func readContent(ctx context.Context, fsys fs.FS) (*model.GPOContent, error) {
 			out.RestrictedGroups = parseGroupMembership(text)
 			out.RegistryValues = append(out.RegistryValues, parseRegistryValues(text)...)
 			out.Services = parseServices(text)
+			out.KerberosPolicy = parseKerberosPolicy(text)
 		case "regpol":
 			vals, err := parseRegistryPol(data)
 			if err != nil {

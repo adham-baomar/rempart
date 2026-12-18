@@ -1,0 +1,143 @@
+# rules/ad/tiering/RMP-TIER-001.yaml
+id: RMP-TIER-001
+schema_version: 1
+revision: 1
+status: stable
+title: Compte d'administration Tier 0 absent du groupe Protected Users
+description: >
+  Le groupe Protected Users (RID 525) impose aux comptes membres des protections
+  que le contrôleur de domaine et les postes appliquent sans configuration :
+  aucune authentification NTLM, Digest ni CredSSP, aucun secret mis en cache
+  (connexion hors ligne impossible), Kerberos limité à AES, aucune délégation, et
+  TGT non renouvelable de 4 heures. Un compte Tier 0 qui n'en est pas membre
+  laisse son empreinte NT réutilisable (pass-the-hash) et ses tickets délégables
+  sur toute machine où il s'est connecté. Le compte Administrateur intégré
+  (RID 500, compte de secours), krbtgt et les comptes de service gérés sont exclus.
+i18n:
+  en:
+    title: Tier 0 administrative account not in Protected Users
+    remediation_summary: >
+      Add Tier 0 administrative user accounts to Protected Users after checking
+      that they do not rely on NTLM, RC4/DES, delegation or cached logons.
+category: privileged_accounts
+severity: medium
+anssi_level: 3
+weight: 4
+saturation: 3
+tiering: tier0_only
+tags: [tier0, protected-users, ntlm, credential-theft]
+references:
+  mitre:
+    - T1550.002
+    - T1003.001
+  links:
+    - https://learn.microsoft.com/windows-server/security/credentials-protection-and-management/protected-users-security-group
+target:
+  collection: users
+  requires: [ldap]
+condition:
+  engine: expr
+  # privileged = appartenance transitive à un groupe Tier 0 (enrich/directory.go),
+  # y compris les groupes d'administration de la racine de la forêt.
+  # Les comptes de service à SPN restent signalés : RMP-KRB-001 les traite déjà,
+  # et le script ci-dessous ne les ajoute qu'avec -IncludeServiceAccounts.
+  where: |
+    obj.enabled && obj.privileged && !obj.protectedUsers
+    && !obj.isManagedServiceAccount && obj.rid != 500 && obj.rid != 502
+evidence:
+  fields:
+    - sAMAccountName
+    - privilegedVia
+    - servicePrincipalNames
+  message: >-
+    {{ .sAMAccountName }} : Tier 0 via {{ join .privilegedVia ", " }}, hors Protected Users{{ if .servicePrincipalNames }} (compte à SPN : {{ join .servicePrincipalNames ", " }}){{ end }}.
+remediation:
+  summary: >
+    Ajouter chaque compte d'administration Tier 0 au groupe Protected Users, après
+    avoir vérifié qu'il n'utilise ni NTLM, ni RC4/DES, ni délégation, ni connexion
+    hors ligne (le niveau fonctionnel du domaine doit être au moins 2012 R2). Tester
+    d'abord sur un compte d'administration secondaire et garder le compte RID 500
+    hors du groupe comme compte de secours.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-TIER-001 - Ajoute les comptes d'administration Tier 0 à Protected Users.
+    .DESCRIPTION
+        Simulation par défaut (équivalent de -WhatIf) ; -Apply pour modifier.
+        Sans -Identity, prend les membres utilisateurs transitifs des groupes Tier 0
+        (Admins du domaine, Administrateurs de l'entreprise et du schéma, Key Admins,
+        Administrators, opérateurs de comptes, de sauvegarde, de serveur et
+        d'impression). Exclut RID 500, krbtgt, les comptes désactivés et, sauf
+        -IncludeServiceAccounts, les comptes portant un SPN.
+        Les membres actuels de Protected Users sont sauvegardés en CSV avant tout ajout.
+    .EXAMPLE
+        .\RMP-TIER-001.ps1                      # simulation
+        .\RMP-TIER-001.ps1 -Identity adm-t0-alice -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string[]] $Identity,
+        [switch] $IncludeServiceAccounts,
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true }
+
+    $domain = Get-ADDomain
+    $forest = Get-ADForest
+    $rootSid = (Get-ADDomain -Identity $forest.RootDomain).DomainSID.Value
+    $protected = Get-ADGroup -Identity "$($domain.DomainSID.Value)-525"
+    if ($domain.DomainMode -notmatch '2012R2|2016|2025|Threshold') {
+        Write-Warning "Niveau fonctionnel $($domain.DomainMode) : les protections côté DC de Protected Users exigent au moins Windows2012R2Domain."
+    }
+
+    if (-not $Identity) {
+        $tier0Sids = @(
+            "$($domain.DomainSID.Value)-512", "$($domain.DomainSID.Value)-526",
+            "$rootSid-518", "$rootSid-519", "$rootSid-527",
+            'S-1-5-32-544', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-5-32-550', 'S-1-5-32-551'
+        ) | Select-Object -Unique
+        $Identity = foreach ($sid in $tier0Sids) {
+            try {
+                $server = if ($sid.StartsWith($rootSid) -and $rootSid -ne $domain.DomainSID.Value) { $forest.RootDomain } else { $domain.DNSRoot }
+                Get-ADGroupMember -Identity $sid -Server $server -Recursive |
+                    Where-Object { $_.objectClass -eq 'user' -and $_.SID.Value.StartsWith($domain.DomainSID.Value) } |
+                    ForEach-Object { $_.SID.Value }
+            } catch {
+                Write-Verbose "Groupe $sid ignoré : $($_.Exception.Message)"
+            }
+        }
+        $Identity = @($Identity | Select-Object -Unique)
+    }
+
+    $current = @(Get-ADGroupMember -Identity $protected | ForEach-Object { $_.SID.Value })
+    $backup = Join-Path $BackupDirectory ("RMP-TIER-001-ProtectedUsers-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.csv')
+    Get-ADGroupMember -Identity $protected | Select-Object Name, SamAccountName, SID, objectClass |
+        Export-Csv -Path $backup -NoTypeInformation -Encoding UTF8 -WhatIf:$false
+    Write-Host "Sauvegarde des membres actuels : $backup"
+
+    foreach ($id in $Identity) {
+        $u = Get-ADUser -Identity $id -Properties Enabled, ServicePrincipalName, 'msDS-SupportedEncryptionTypes', TrustedForDelegation, TrustedToAuthForDelegation
+        $rid = [int]($u.SID.Value.Split('-')[-1])
+        if ($rid -in 500, 502 -or -not $u.Enabled -or $current -contains $u.SID.Value) { continue }
+        if ($u.ServicePrincipalName.Count -gt 0 -and -not $IncludeServiceAccounts) {
+            Write-Warning "$($u.SamAccountName) porte un SPN : ignoré (vérifier RMP-KRB-001, utiliser -IncludeServiceAccounts pour forcer)."
+            continue
+        }
+        $etypes = $u.'msDS-SupportedEncryptionTypes'
+        if ($etypes -and -not ($etypes -band 0x18)) {
+            Write-Warning "$($u.SamAccountName) : aucun type AES déclaré (msDS-SupportedEncryptionTypes=0x$('{0:X}' -f $etypes)) ; changer son mot de passe après l'ajout."
+        }
+        if ($u.TrustedForDelegation -or $u.TrustedToAuthForDelegation) {
+            Write-Warning "$($u.SamAccountName) est configuré pour la délégation : elle cessera de fonctionner."
+        }
+        if ($PSCmdlet.ShouldProcess($u.SamAccountName, "Ajout au groupe $($protected.Name)")) {
+            Add-ADGroupMember -Identity $protected -Members $u -Confirm:$false
+            Write-Host "$($u.SamAccountName) ajouté à $($protected.Name). Effet à la prochaine ouverture de session."
+        }
+    }

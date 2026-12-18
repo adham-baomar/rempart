@@ -3,6 +3,37 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+94 règles. Version 1.8, étape 1 : silos d'authentification et Kerberos du Tier 0. Une
+nouvelle collecte est nécessaire pour les silos (source `ldap_authn`), le blindage
+Kerberos (registre des DC, Registry.pol) et la stratégie Kerberos du domaine ; le
+format du snapshot reste en version 1 (champs facultatifs `authn`,
+`assigned_authn_policy_silo`, `assigned_authn_policy`, `kerberos_policy`).
+
+### Ajouté
+
+- **Préfixe de règle `TIER`** dans le schéma des règles et des rapports. Les règles TIER
+  restent rangées dans la catégorie « Comptes privilégiés » du score.
+- **Silos et stratégies d'authentification** (source `ldap_authn`) : objets
+  `msDS-AuthNPolicySilo` et `msDS-AuthNPolicy` de `CN=AuthN Policy Configuration`,
+  attributs `msDS-AssignedAuthNPolicySilo` et `msDS-AssignedAuthNPolicy` des comptes.
+  Chaque utilisateur reçoit son silo, sa stratégie effective ([MS-KILE] §3.3.5.4 et
+  §3.3.5.5 : le silo l'emporte sur la stratégie directe quand le compte y est autorisé)
+  et la durée de vie effective de son TGT (stratégie appliquée, sinon 4 h pour Protected
+  Users, sinon stratégie Kerberos du domaine). Résumé de collecte : ligne « silos ».
+- **Stratégie Kerberos du domaine** : section `[Kerberos Policy]` de GptTmpl.inf
+  (`MaxTicketAge`, `MaxRenewAge`, `MaxServiceAge`, `MaxClockSkew`), résolue sur les GPO
+  liées à la racine du domaine (collection `domains`).
+- **Blindage Kerberos (FAST) des DC** : `EnableCbacAndArmor` et `CbacAndArmorLevel` lus
+  dans le registre de chaque DC et dans Registry.pol (collection `dc_hardening`).
+- RMP-TIER-001 compte Tier 0 hors Protected Users (medium, niveau 3).
+- RMP-TIER-002 compte Tier 0 sans silo appliqué, stratégie en audit ou sans condition
+  d'origine, ou TGT de plus de 240 minutes (medium, niveau 4).
+- RMP-KRB-011 contrôleur de domaine sans blindage Kerberos (medium, niveau 4).
+- RMP-KRB-012 stratégie Kerberos du domaine au-delà de 10 h / 600 min / 7 jours, ou
+  illimitée (low, niveau 3).
+
 ## [1.7.0] - 2026-12-16
 
 90 règles. Forêts multi-domaines : `collect --forest` collecte tous les domaines dans un

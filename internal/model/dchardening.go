@@ -39,9 +39,17 @@ const (
 	ValRunAsPPL          = "RunAsPPL"
 	ValLsaCfgFlags       = "LsaCfgFlags"
 	ValEnableVBS         = "EnableVirtualizationBasedSecurity"
-	SpoolerService       = "Spooler"
-	SpoolerStateRunning  = "running"
-	SpoolerStateStopped  = "stopped"
+	// Blindage Kerberos (FAST) et revendications côté KDC (v1.8) : stratégie
+	// « Prise en charge du KDC pour les revendications, l'authentification
+	// composée et le blindage Kerberos ». CbacAndArmorLevel : 0 non pris en
+	// charge, 1 pris en charge, 2 toujours fournir les revendications,
+	// 3 faire échouer les demandes d'authentification non blindées.
+	RegKDCPolicy          = `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\KDC\Parameters`
+	ValEnableCbacAndArmor = "EnableCbacAndArmor"
+	ValCbacAndArmorLevel  = "CbacAndArmorLevel"
+	SpoolerService        = "Spooler"
+	SpoolerStateRunning   = "running"
+	SpoolerStateStopped   = "stopped"
 )
 
 // DCRegistry : valeurs lues sur un contrôleur de domaine. Une valeur absente
@@ -80,6 +88,10 @@ type DCRegistry struct {
 	// (Policies\Microsoft\Windows\System) ; facultatifs (v1.5).
 	RunAsPPL       *uint32 `json:"run_as_ppl,omitempty"`
 	RunAsPPLPolicy *uint32 `json:"run_as_ppl_policy,omitempty"`
+	// KDCEnableCbacAndArmor et KDCCbacAndArmorLevel : stratégie de blindage
+	// Kerberos du KDC (RegKDCPolicy) ; facultatifs (v1.8).
+	KDCEnableCbacAndArmor *uint32 `json:"kdc_enable_cbac_and_armor,omitempty"`
+	KDCCbacAndArmorLevel  *uint32 `json:"kdc_cbac_and_armor_level,omitempty"`
 	// Error : registre illisible (les champs sont alors vides).
 	Error string `json:"error,omitempty"`
 }

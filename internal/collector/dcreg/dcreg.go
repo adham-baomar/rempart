@@ -16,6 +16,8 @@
 //	    AuditNTLMInDomain, RestrictNTLMInDomain
 //	HKLM\SYSTEM\CurrentControlSet\Services\LanManServer\Parameters
 //	    RequireSecuritySignature (signature SMB)
+//	HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\KDC\Parameters
+//	    EnableCbacAndArmor, CbacAndArmorLevel (blindage Kerberos, v1.8)
 //	HKLM\SYSTEM\CurrentControlSet\Services\Spooler
 //	    Start, et l'état du service par le gestionnaire de services
 //

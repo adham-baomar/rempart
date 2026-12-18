@@ -65,6 +65,9 @@ type Snapshot struct {
 	// partition de configuration (source ldap_forest). Nil s'ils n'ont pas été
 	// lus (snapshots antérieurs à la v1.7 compris).
 	Forest *Forest `json:"forest,omitempty"`
+	// AuthN : stratégies et silos d'authentification (source ldap_authn). Nil
+	// s'ils n'ont pas été lus (snapshots antérieurs à la v1.8 compris).
+	AuthN *AuthNConfig `json:"authn,omitempty"`
 }
 
 // Meta décrit la collecte elle-même (preuves et contexte du rapport).

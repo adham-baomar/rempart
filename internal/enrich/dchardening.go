@@ -37,6 +37,9 @@ const (
 	defaultLmCompat      = 3
 	defaultSMBRequire    = 0
 	defaultSpoolerStart  = 2
+	// Blindage Kerberos : stratégie non configurée = non pris en charge.
+	defaultKDCArmorEnable = 0
+	defaultKDCArmorLevel  = 0
 )
 
 // DCHardening est le durcissement effectif d'un contrôleur de domaine.
@@ -71,6 +74,29 @@ type DCHardening struct {
 	SpoolerStartOrigin string `json:"spoolerStartOrigin" expr:"spoolerStartOrigin"`
 	SpoolerState       string `json:"spoolerState" expr:"spoolerState"`
 	SpoolerActive      bool   `json:"spoolerActive" expr:"spoolerActive"`
+	// Blindage Kerberos (FAST) et revendications côté KDC : niveau effectif
+	// 0 non pris en charge, 1 pris en charge, 2 toujours fournir les
+	// revendications, 3 refuser les demandes non blindées ; 0 si la stratégie
+	// est désactivée (EnableCbacAndArmor ≠ 1).
+	KDCArmorLevel     int    `json:"kdcArmorLevel" expr:"kdcArmorLevel"`
+	KDCArmorLabel     string `json:"kdcArmorLabel" expr:"kdcArmorLabel"`
+	KDCArmorOrigin    string `json:"kdcArmorOrigin" expr:"kdcArmorOrigin"`
+	KDCArmorSupported bool   `json:"kdcArmorSupported" expr:"kdcArmorSupported"`
+}
+
+// kdcArmorLabel nomme un niveau CbacAndArmorLevel.
+func kdcArmorLabel(v int) string {
+	switch v {
+	case 0:
+		return "non pris en charge"
+	case 1:
+		return "pris en charge"
+	case 2:
+		return "toujours fournir les revendications"
+	case 3:
+		return "refuser les demandes non blindées"
+	}
+	return fmt.Sprintf("niveau %d", v)
 }
 
 // appliedGPO est une GPO qui s'applique à un ordinateur, avec sa priorité
@@ -285,6 +311,18 @@ func enrichDCHardening(snap *model.Snapshot, computers []Computer) []DCHardening
 		}
 		h.SpoolerActive = h.SpoolerState == model.SpoolerStateRunning || h.SpoolerStart == 2 ||
 			(h.SpoolerState == "unknown" && h.SpoolerStart != 4)
+		// Blindage Kerberos : la stratégie active (EnableCbacAndArmor = 1)
+		// porte le niveau ; activée sans niveau lisible = « pris en charge ».
+		armorOn := resolveSetting(reg, func(r *model.DCRegistry) *uint32 { return r.KDCEnableCbacAndArmor }, gpos,
+			registryValue(model.RegKDCPolicy, model.ValEnableCbacAndArmor), lower, defaultKDCArmorEnable)
+		if armorOn.value == 1 {
+			lvl := resolveSetting(reg, func(r *model.DCRegistry) *uint32 { return r.KDCCbacAndArmorLevel }, gpos,
+				registryValue(model.RegKDCPolicy, model.ValCbacAndArmorLevel), lower, 1)
+			h.KDCArmorLevel, h.KDCArmorOrigin = lvl.value, lvl.origin
+		} else {
+			h.KDCArmorLevel, h.KDCArmorOrigin = 0, armorOn.origin
+		}
+		h.KDCArmorLabel, h.KDCArmorSupported = kdcArmorLabel(h.KDCArmorLevel), h.KDCArmorLevel >= 1
 		out = append(out, h)
 	}
 	return out

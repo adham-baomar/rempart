@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-90 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+94 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -36,6 +36,8 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PRIV-012](#rmp-priv-012) | élevée | Compte d'un autre domaine de la forêt membre d'un groupe Tier 0 |
 | [RMP-PRIV-004](#rmp-priv-004) | moyenne | Comptes privilégiés actifs mais inutilisés depuis plus de 90 jours |
 | [RMP-PRIV-013](#rmp-priv-013) | moyenne | Membres permanents dans Enterprise Admins ou Schema Admins |
+| [RMP-TIER-001](#rmp-tier-001) | moyenne | Compte d'administration Tier 0 absent du groupe Protected Users |
+| [RMP-TIER-002](#rmp-tier-002) | moyenne | Compte d'administration Tier 0 sans silo d'authentification appliqué ou avec un TGT de plus de 4 heures |
 | [RMP-PRIV-007](#rmp-priv-007) | faible | Comptes marqués adminCount sans appartenance privilégiée |
 | [RMP-PRIV-009](#rmp-priv-009) | faible | Comptes actifs avec un historique de SID |
 | **Kerberos** | | |
@@ -49,6 +51,8 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-KRB-007](#rmp-krb-007) | moyenne | Comptes de service (SPN) acceptant RC4 |
 | [RMP-KRB-008](#rmp-krb-008) | moyenne | Approbation de forêt entrante autorisant la délégation de TGT |
 | [RMP-KRB-010](#rmp-krb-010) | moyenne | Approbation limitée au chiffrement RC4 |
+| [RMP-KRB-011](#rmp-krb-011) | moyenne | Blindage Kerberos (FAST) non pris en charge par un contrôleur de domaine |
+| [RMP-KRB-012](#rmp-krb-012) | faible | Stratégie Kerberos du domaine plus permissive que les valeurs par défaut |
 | **PKI / AD CS** | | |
 | [RMP-PKI-001](#rmp-pki-001) | critique | ESC1 : modèle de certificat permettant l'usurpation d'identité par sujet fourni |
 | [RMP-PKI-002](#rmp-pki-002) | critique | ESC2 : modèle de certificat « tout usage » ouvert à l'inscription |
@@ -849,6 +853,226 @@ foreach ($rid in 519, 518) {
 
 </details>
 
+### RMP-TIER-001
+
+**Compte d'administration Tier 0 absent du groupe Protected Users**
+
+*Tier 0 administrative account not in Protected Users*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1550.002, T1003.001 ; <https://learn.microsoft.com/windows-server/security/credentials-protection-and-management/protected-users-security-group> |
+
+Le groupe Protected Users (RID 525) impose aux comptes membres des protections que le contrôleur de domaine et les postes appliquent sans configuration : aucune authentification NTLM, Digest ni CredSSP, aucun secret mis en cache (connexion hors ligne impossible), Kerberos limité à AES, aucune délégation, et TGT non renouvelable de 4 heures. Un compte Tier 0 qui n'en est pas membre laisse son empreinte NT réutilisable (pass-the-hash) et ses tickets délégables sur toute machine où il s'est connecté. Le compte Administrateur intégré (RID 500, compte de secours), krbtgt et les comptes de service gérés sont exclus.
+
+Condition :
+
+```
+obj.enabled && obj.privileged && !obj.protectedUsers
+&& !obj.isManagedServiceAccount && obj.rid != 500 && obj.rid != 502
+```
+
+**Correction** (effort 2) : Ajouter chaque compte d'administration Tier 0 au groupe Protected Users, après avoir vérifié qu'il n'utilise ni NTLM, ni RC4/DES, ni délégation, ni connexion hors ligne (le niveau fonctionnel du domaine doit être au moins 2012 R2). Tester d'abord sur un compte d'administration secondaire et garder le compte RID 500 hors du groupe comme compte de secours.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-TIER-001 - Ajoute les comptes d'administration Tier 0 à Protected Users.
+.DESCRIPTION
+    Simulation par défaut (équivalent de -WhatIf) ; -Apply pour modifier.
+    Sans -Identity, prend les membres utilisateurs transitifs des groupes Tier 0
+    (Admins du domaine, Administrateurs de l'entreprise et du schéma, Key Admins,
+    Administrators, opérateurs de comptes, de sauvegarde, de serveur et
+    d'impression). Exclut RID 500, krbtgt, les comptes désactivés et, sauf
+    -IncludeServiceAccounts, les comptes portant un SPN.
+    Les membres actuels de Protected Users sont sauvegardés en CSV avant tout ajout.
+.EXAMPLE
+    .\RMP-TIER-001.ps1                      # simulation
+    .\RMP-TIER-001.ps1 -Identity adm-t0-alice -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string[]] $Identity,
+    [switch] $IncludeServiceAccounts,
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true }
+
+$domain = Get-ADDomain
+$forest = Get-ADForest
+$rootSid = (Get-ADDomain -Identity $forest.RootDomain).DomainSID.Value
+$protected = Get-ADGroup -Identity "$($domain.DomainSID.Value)-525"
+if ($domain.DomainMode -notmatch '2012R2|2016|2025|Threshold') {
+    Write-Warning "Niveau fonctionnel $($domain.DomainMode) : les protections côté DC de Protected Users exigent au moins Windows2012R2Domain."
+}
+
+if (-not $Identity) {
+    $tier0Sids = @(
+        "$($domain.DomainSID.Value)-512", "$($domain.DomainSID.Value)-526",
+        "$rootSid-518", "$rootSid-519", "$rootSid-527",
+        'S-1-5-32-544', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-5-32-550', 'S-1-5-32-551'
+    ) | Select-Object -Unique
+    $Identity = foreach ($sid in $tier0Sids) {
+        try {
+            $server = if ($sid.StartsWith($rootSid) -and $rootSid -ne $domain.DomainSID.Value) { $forest.RootDomain } else { $domain.DNSRoot }
+            Get-ADGroupMember -Identity $sid -Server $server -Recursive |
+                Where-Object { $_.objectClass -eq 'user' -and $_.SID.Value.StartsWith($domain.DomainSID.Value) } |
+                ForEach-Object { $_.SID.Value }
+        } catch {
+            Write-Verbose "Groupe $sid ignoré : $($_.Exception.Message)"
+        }
+    }
+    $Identity = @($Identity | Select-Object -Unique)
+}
+
+$current = @(Get-ADGroupMember -Identity $protected | ForEach-Object { $_.SID.Value })
+$backup = Join-Path $BackupDirectory ("RMP-TIER-001-ProtectedUsers-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.csv')
+Get-ADGroupMember -Identity $protected | Select-Object Name, SamAccountName, SID, objectClass |
+    Export-Csv -Path $backup -NoTypeInformation -Encoding UTF8 -WhatIf:$false
+Write-Host "Sauvegarde des membres actuels : $backup"
+
+foreach ($id in $Identity) {
+    $u = Get-ADUser -Identity $id -Properties Enabled, ServicePrincipalName, 'msDS-SupportedEncryptionTypes', TrustedForDelegation, TrustedToAuthForDelegation
+    $rid = [int]($u.SID.Value.Split('-')[-1])
+    if ($rid -in 500, 502 -or -not $u.Enabled -or $current -contains $u.SID.Value) { continue }
+    if ($u.ServicePrincipalName.Count -gt 0 -and -not $IncludeServiceAccounts) {
+        Write-Warning "$($u.SamAccountName) porte un SPN : ignoré (vérifier RMP-KRB-001, utiliser -IncludeServiceAccounts pour forcer)."
+        continue
+    }
+    $etypes = $u.'msDS-SupportedEncryptionTypes'
+    if ($etypes -and -not ($etypes -band 0x18)) {
+        Write-Warning "$($u.SamAccountName) : aucun type AES déclaré (msDS-SupportedEncryptionTypes=0x$('{0:X}' -f $etypes)) ; changer son mot de passe après l'ajout."
+    }
+    if ($u.TrustedForDelegation -or $u.TrustedToAuthForDelegation) {
+        Write-Warning "$($u.SamAccountName) est configuré pour la délégation : elle cessera de fonctionner."
+    }
+    if ($PSCmdlet.ShouldProcess($u.SamAccountName, "Ajout au groupe $($protected.Name)")) {
+        Add-ADGroupMember -Identity $protected -Members $u -Confirm:$false
+        Write-Host "$($u.SamAccountName) ajouté à $($protected.Name). Effet à la prochaine ouverture de session."
+    }
+}
+```
+
+</details>
+
+### RMP-TIER-002
+
+**Compte d'administration Tier 0 sans silo d'authentification appliqué ou avec un TGT de plus de 4 heures**
+
+*Tier 0 administrative account without an enforced authentication silo or with a TGT longer than 4 hours*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 4 |
+| Poids | 3 |
+| Statut | stable (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap`, `ldap_authn` |
+| Références | MITRE ATT&CK T1550.003, T1078.002 ; <https://learn.microsoft.com/windows-server/security/credentials-protection-and-management/authentication-policies-and-authentication-policy-silos> ; <https://learn.microsoft.com/openspecs/windows_protocols/ms-ada2/51b8ff85-94b4-43cf-b5b2-087814548cef> |
+
+Un silo de stratégies d'authentification appliqué (msDS-AuthNPolicySiloEnforced) associé à une stratégie appliquée restreint l'émission du TGT d'un compte Tier 0 aux seules machines Tier 0 (condition de contrôle d'accès évaluée par le KDC) et borne sa durée de vie. Sans lui, un identifiant d'administrateur volé sur un serveur ou un poste Tier 1/2 reste utilisable partout dans le domaine, ce qui rend le cloisonnement en tiers déclaratif. La règle signale aussi une durée de vie effective du TGT supérieure à 240 minutes ou illimitée (stratégie appliquée, sinon 4 h de Protected Users, sinon MaxTicketAge du domaine). Pour un seuil plus strict (120 minutes), surcharger la règle par --rules-dir.
+
+Condition :
+
+```
+obj.enabled && obj.privileged && !obj.isManagedServiceAccount
+&& obj.rid != 500 && obj.rid != 502
+&& (!obj.authnSiloEnforced || !obj.authnPolicyEnforced || !obj.authnPolicyRestrictsFrom
+    || obj.tgtLifetimeMinutes == 0 || obj.tgtLifetimeMinutes > 240)
+```
+
+**Correction** (effort 4) : Créer (ou réutiliser) un silo Tier 0 et une stratégie d'authentification dont la condition n'autorise l'émission du TGT que depuis les machines du silo (DC, PAW et serveurs Tier 0), avec UserTGTLifetimeMins de 240 au plus. Activer d'abord le support des revendications et du blindage Kerberos (FAST) sur les DC et les clients, laisser silo et stratégie en mode audit en surveillant le journal Microsoft-Windows-Authentication/AuthenticationPolicyFailures-DomainController (événements 105 et 305), puis les appliquer. Garder le compte RID 500 hors silo comme compte de secours.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-TIER-002 - Diagnostic des silos Tier 0 et rattachement d'un compte à un silo existant.
+.DESCRIPTION
+    Sans -SiloName : diagnostic en lecture seule (silo, stratégie, application,
+    durée de vie du TGT) des comptes indiqués.
+    Avec -SiloName : simulation par défaut (équivalent de -WhatIf), -Apply pour
+    autoriser le compte dans le silo (msDS-AuthNPolicySiloMembers) puis l'y
+    assigner (msDS-AssignedAuthNPolicySilo). L'état précédent est sauvegardé en
+    CSV. Le script ne crée ni silo ni stratégie : leur conception (machines
+    autorisées, condition SDDL) relève de l'architecture Tier 0.
+.EXAMPLE
+    .\RMP-TIER-002.ps1 -Identity adm-t0-alice
+    .\RMP-TIER-002.ps1 -Identity adm-t0-alice -SiloName 'Silo-T0' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string[]] $Identity,
+    [string] $SiloName,
+    [int] $MaxTgtMinutes = 240,
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true }
+
+$props = 'msDS-AssignedAuthNPolicySilo', 'msDS-AssignedAuthNPolicy', 'msDS-AuthNPolicySiloMembersBL'
+$state = foreach ($id in $Identity) {
+    $u = Get-ADUser -Identity $id -Properties $props
+    $silo = $null; $policy = $null
+    if ($u.'msDS-AssignedAuthNPolicySilo') {
+        $silo = Get-ADAuthenticationPolicySilo -Identity $u.'msDS-AssignedAuthNPolicySilo'
+    }
+    $policyDn = $u.'msDS-AssignedAuthNPolicy'
+    if (-not $policyDn -and $silo) { $policyDn = $silo.UserAuthenticationPolicy }
+    if ($policyDn) { $policy = Get-ADAuthenticationPolicy -Identity $policyDn }
+    $memberOfSilo = $silo -and (@($u.'msDS-AuthNPolicySiloMembersBL') -contains $silo.DistinguishedName)
+    [pscustomobject]@{
+        Account          = $u.SamAccountName
+        Silo             = if ($silo) { $silo.Name } else { '' }
+        SiloEnforced     = [bool]($silo -and $silo.Enforce -and $memberOfSilo)
+        Policy           = if ($policy) { $policy.Name } else { '' }
+        PolicyEnforced   = [bool]($policy -and $policy.Enforce)
+        RestrictsFrom    = [bool]($policy -and $policy.UserAllowedToAuthenticateFrom)
+        UserTgtMinutes   = if ($policy -and $policy.UserTGTLifetimeMins) { $policy.UserTGTLifetimeMins } else { $null }
+        DistinguishedName = $u.DistinguishedName
+    }
+}
+$state | Format-Table Account, Silo, SiloEnforced, Policy, PolicyEnforced, RestrictsFrom, UserTgtMinutes -AutoSize
+$state | Where-Object { $_.UserTgtMinutes -gt $MaxTgtMinutes } | ForEach-Object {
+    Write-Warning "$($_.Account) : TGT de $($_.UserTgtMinutes) min (> $MaxTgtMinutes) dans la stratégie $($_.Policy)."
+}
+if (-not $SiloName) { return }
+
+$target = Get-ADAuthenticationPolicySilo -Identity $SiloName -Properties Enforce, UserAuthenticationPolicy
+if (-not $target.Enforce) { Write-Warning "Le silo $SiloName est en mode audit : l'assignation ne bloquera rien tant qu'il n'est pas appliqué." }
+$backup = Join-Path $BackupDirectory ("RMP-TIER-002-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.csv')
+$state | Export-Csv -Path $backup -NoTypeInformation -Encoding UTF8 -WhatIf:$false
+Write-Host "Sauvegarde de l'état actuel : $backup"
+foreach ($s in $state) {
+    if ($PSCmdlet.ShouldProcess($s.Account, "Autoriser et assigner au silo $SiloName")) {
+        Grant-ADAuthenticationPolicySiloAccess -Identity $target -Account $s.DistinguishedName -Confirm:$false
+        Set-ADAccountAuthenticationPolicySilo -Identity $s.DistinguishedName -AuthenticationPolicySilo $target -Confirm:$false
+        Write-Host "$($s.Account) rattaché au silo $SiloName (effet au prochain TGT)."
+    }
+}
+```
+
+</details>
+
 ### RMP-PRIV-007
 
 **Comptes marqués adminCount sans appartenance privilégiée**
@@ -1594,6 +1818,162 @@ if ($PSCmdlet.ShouldProcess($trust.DistinguishedName, 'msDS-SupportedEncryptionT
 }
 if (($trust.trustAttributes -band 0x80) -ne 0) {
     Write-Warning 'USES_RC4_ENCRYPTION (0x80) est présent : le retirer avec ksetup /delenctypeattr ou l''interface des approbations.'
+}
+```
+
+</details>
+
+### RMP-KRB-011
+
+**Blindage Kerberos (FAST) non pris en charge par un contrôleur de domaine**
+
+*Kerberos armoring (FAST) not supported by a domain controller*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 4 |
+| Poids | 3 |
+| Statut | stable (révision 1) |
+| Collection | `dc_hardening` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1558.004 ; <https://learn.microsoft.com/windows/client-management/mdm/policy-csp-admx-kdc> ; <https://learn.microsoft.com/windows-server/security/kerberos/kerberos-authentication-overview> |
+
+La stratégie « Prise en charge du KDC pour les revendications, l'authentification composée et le blindage Kerberos » n'est pas activée sur le contrôleur de domaine (EnableCbacAndArmor différent de 1, ou CbacAndArmorLevel à 0). Sans elle, le KDC ne traite ni le blindage Kerberos (FAST, RFC 6113), qui chiffre l'échange AS avec la clé de la machine et empêche l'attaque hors ligne des demandes de pré-authentification, ni les revendications de machine : les conditions des stratégies d'authentification qui restreignent un compte Tier 0 aux seules machines Tier 0 ne peuvent pas être évaluées sur l'identité de la machine cliente. C'est le prérequis des silos d'authentification (RMP-TIER-002). Le niveau 3 (« Faire échouer les demandes d'authentification non blindées ») n'est à viser qu'une fois tous les clients compatibles. Valeur lue dans le registre de chaque DC quand la collecte tourne sous Windows avec --auth sspi, sinon déduite des GPO qui s'appliquent au DC (Registry.pol), à défaut le défaut de Windows (non configuré).
+
+Condition :
+
+```
+!obj.kdcArmorSupported
+```
+
+**Correction** (effort 2) : Dans la GPO des contrôleurs de domaine, activer « Prise en charge du KDC pour les revendications, l'authentification composée et le blindage Kerberos » avec l'option « Pris en charge » (1), et dans une GPO des clients « Prise en charge des revendications, de l'authentification composée et du blindage Kerberos par le client Kerberos ». Passer à « Faire échouer les demandes non blindées » (3) seulement après avoir vérifié qu'aucun client ancien ou non Windows ne s'authentifie encore sans blindage.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory, GroupPolicy
+<#
+.SYNOPSIS
+    RMP-KRB-011 - Blindage Kerberos (FAST) des contrôleurs de domaine.
+.DESCRIPTION
+    Lit EnableCbacAndArmor et CbacAndArmorLevel sous
+    HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\KDC\Parameters
+    sur chaque contrôleur de domaine (registre à distance).
+    Avec -GpoName : simulation par défaut (équivalent de -WhatIf), -Apply pour
+    écrire EnableCbacAndArmor = 1 et CbacAndArmorLevel = -Level dans la GPO
+    (Set-GPRegistryValue). La GPO est sauvegardée (Backup-GPO) avant toute
+    modification.
+.EXAMPLE
+    .\RMP-KRB-011.ps1
+    .\RMP-KRB-011.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string] $GpoName,
+    [ValidateRange(1, 3)] [int] $Level = 1,
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true }
+$key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\KDC\Parameters'
+$labels = @{ 0 = 'non pris en charge'; 1 = 'pris en charge'; 2 = 'toujours fournir les revendications'; 3 = 'refuser les demandes non blindées' }
+foreach ($dc in Get-ADDomainController -Filter *) {
+    try {
+        $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+        $k = $hklm.OpenSubKey($key)
+        $enable = if ($k) { $k.GetValue('EnableCbacAndArmor') } else { $null }
+        $level = if ($k) { $k.GetValue('CbacAndArmorLevel') } else { $null }
+        $effective = if ($enable -eq 1) { if ($null -ne $level) { [int]$level } else { 1 } } else { 0 }
+        [pscustomobject]@{ DC = $dc.HostName; EnableCbacAndArmor = $enable; CbacAndArmorLevel = $level; Effectif = $labels[$effective] }
+        $hklm.Close()
+    } catch {
+        [pscustomobject]@{ DC = $dc.HostName; EnableCbacAndArmor = $null; CbacAndArmorLevel = $null; Effectif = "illisible : $($_.Exception.Message)" }
+    }
+}
+if (-not $GpoName) { return }
+$backup = Backup-GPO -Name $GpoName -Path $BackupDirectory -Comment 'RMP-KRB-011' -WhatIf:$false
+Write-Host "Sauvegarde de la GPO : $($backup.BackupDirectory) ($($backup.Id))"
+if ($PSCmdlet.ShouldProcess($GpoName, "HKLM\$key : EnableCbacAndArmor = 1, CbacAndArmorLevel = $Level")) {
+    Set-GPRegistryValue -Name $GpoName -Key "HKLM\$key" -ValueName 'EnableCbacAndArmor' -Type DWord -Value 1 | Out-Null
+    Set-GPRegistryValue -Name $GpoName -Key "HKLM\$key" -ValueName 'CbacAndArmorLevel' -Type DWord -Value $Level | Out-Null
+    Write-Host "GPO $GpoName modifiée ; appliquer par gpupdate /force sur les DC puis relancer ce script."
+}
+```
+
+</details>
+
+### RMP-KRB-012
+
+**Stratégie Kerberos du domaine plus permissive que les valeurs par défaut**
+
+*Domain Kerberos policy more permissive than the defaults*
+
+| | |
+|---|---|
+| Sévérité | faible |
+| Niveau ANSSI | 3 |
+| Poids | 3 |
+| Statut | stable (révision 1) |
+| Collection | `domains` |
+| Sources requises | `ldap`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1550.003 ; <https://learn.microsoft.com/windows/security/threat-protection/security-policy-settings/maximum-lifetime-for-user-ticket> ; <https://learn.microsoft.com/windows/security/threat-protection/security-policy-settings/maximum-lifetime-for-service-ticket> ; <https://learn.microsoft.com/windows/security/threat-protection/security-policy-settings/maximum-lifetime-for-user-ticket-renewal> |
+
+La stratégie Kerberos du domaine (section [Kerberos Policy] des GPO liées à la racine du domaine) allonge la durée de vie des tickets au-delà des valeurs par défaut de Windows, que reprennent les guides de durcissement : ticket utilisateur (TGT) de plus de 10 heures, ticket de service de plus de 600 minutes, renouvellement du TGT au-delà de 7 jours, ou l'une de ces durées illimitée (0). Un ticket volé (pass-the-ticket, Golden ou Silver Ticket rejoué) ou les droits d'un compte désactivé restent alors utilisables plus longtemps : le KDC ne réévalue l'appartenance aux groupes et l'état du compte qu'à l'émission ou au renouvellement du ticket.
+
+Condition :
+
+```
+obj.maxTicketAgeHours == 0 || obj.maxTicketAgeHours > 10
+|| obj.maxServiceAgeMinutes == 0 || obj.maxServiceAgeMinutes > 600
+|| obj.maxRenewAgeDays == 0 || obj.maxRenewAgeDays > 7
+```
+
+**Correction** (effort 1) : Dans la GPO liée à la racine du domaine qui porte la stratégie Kerberos (en général Default Domain Policy), ramener la durée de vie maximale du ticket utilisateur à 10 heures au plus, celle du ticket de service à 600 minutes au plus et le renouvellement à 7 jours au plus, sans valeur 0.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory, GroupPolicy
+<#
+.SYNOPSIS
+    RMP-KRB-012 - Stratégie Kerberos des GPO liées à la racine du domaine.
+.DESCRIPTION
+    Lecture seule. Affiche, pour chaque GPO liée à la racine du domaine, la
+    section [Kerberos Policy] de son GptTmpl.inf dans SYSVOL. La correction
+    se fait dans la console de gestion des stratégies de groupe :
+    Configuration ordinateur > Stratégies > Paramètres Windows >
+    Paramètres de sécurité > Stratégies de comptes > Stratégie Kerberos
+    (aucune cmdlet ne modifie cette section de façon prise en charge).
+#>
+[CmdletBinding()]
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$domain = Get-ADDomain
+$links = (Get-GPInheritance -Target $domain.DistinguishedName).GpoLinks
+foreach ($l in $links) {
+    $path = "\\$($domain.DNSRoot)\SYSVOL\$($domain.DNSRoot)\Policies\{$($l.GpoId)}\Machine\Microsoft\Windows NT\SecEdit\GptTmpl.inf"
+    $values = [ordered]@{}
+    if (Test-Path -LiteralPath $path) {
+        $section = $false
+        foreach ($line in Get-Content -LiteralPath $path) {
+            if ($line -match '^\s*\[(.+)\]\s*$') { $section = $Matches[1] -eq 'Kerberos Policy'; continue }
+            if ($section -and $line -match '^\s*(Max\w+)\s*=\s*(\d+)') { $values[$Matches[1]] = [int]$Matches[2] }
+        }
+    }
+    [pscustomobject]@{
+        GPO           = $l.DisplayName
+        Ordre         = $l.Order
+        Appliquee     = $l.Enforced
+        MaxTicketAge  = $values['MaxTicketAge']
+        MaxServiceAge = $values['MaxServiceAge']
+        MaxRenewAge   = $values['MaxRenewAge']
+    }
 }
 ```
 

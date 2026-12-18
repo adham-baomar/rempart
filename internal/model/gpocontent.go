@@ -39,6 +39,10 @@ type GPOContent struct {
 	RegistryValues []RegistryValue  `json:"registry_values,omitempty"`
 	Services       []ServiceSetting `json:"services,omitempty"`
 	PolicyFile     bool             `json:"policy_file,omitempty"`
+	// KerberosPolicy : section [Kerberos Policy] du modèle de sécurité
+	// (v1.8). Elle ne s'applique que depuis une GPO liée à la racine du
+	// domaine. Nil si la section est absente.
+	KerberosPolicy *KerberosPolicy `json:"kerberos_policy,omitempty"`
 	// Truncated : une limite (nombre ou taille de fichiers) a été atteinte.
 	Truncated bool `json:"truncated,omitempty"`
 	// Error : lecture impossible ou partielle de la GPO.
@@ -153,4 +157,17 @@ type LocalGroupMember struct {
 	Name   string `json:"name,omitempty"`
 	SID    string `json:"sid,omitempty"`
 	Action string `json:"action"`
+}
+
+// KerberosPolicy : paramètres de la stratégie Kerberos du domaine définis par
+// une GPO. Un champ nil n'est pas défini par cette GPO ; 0 signifie « illimité ».
+type KerberosPolicy struct {
+	// MaxTicketAge : durée de vie maximale du ticket utilisateur (TGT), en heures.
+	MaxTicketAge *int `json:"max_ticket_age_hours,omitempty"`
+	// MaxRenewAge : durée maximale de renouvellement du TGT, en jours.
+	MaxRenewAge *int `json:"max_renew_age_days,omitempty"`
+	// MaxServiceAge : durée de vie maximale du ticket de service, en minutes.
+	MaxServiceAge *int `json:"max_service_age_minutes,omitempty"`
+	// MaxClockSkew : tolérance de synchronisation des horloges, en minutes.
+	MaxClockSkew *int `json:"max_clock_skew_minutes,omitempty"`
 }

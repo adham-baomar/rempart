@@ -77,6 +77,11 @@ type Account struct {
 	// KeyCredentialLinks : nombre de valeurs de msDS-KeyCredentialLink (Windows Hello,
 	// ou « shadow credentials » si inattendu). Les clés elles-mêmes ne sont pas conservées.
 	KeyCredentialLinks int `json:"key_credential_links,omitempty"`
+
+	// AssignedAuthNPolicySilo et AssignedAuthNPolicy : DN du silo et de la
+	// stratégie d'authentification assignés au compte (v1.8, source ldap_authn).
+	AssignedAuthNPolicySilo string `json:"assigned_authn_policy_silo,omitempty"`
+	AssignedAuthNPolicy     string `json:"assigned_authn_policy,omitempty"`
 }
 
 // HasUAC indique si un bit de userAccountControl est positionné.

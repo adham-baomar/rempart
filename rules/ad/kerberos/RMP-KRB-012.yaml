@@ -1,0 +1,98 @@
+# rules/ad/kerberos/RMP-KRB-012.yaml
+id: RMP-KRB-012
+schema_version: 1
+revision: 1
+status: stable
+title: Stratégie Kerberos du domaine plus permissive que les valeurs par défaut
+description: >
+  La stratégie Kerberos du domaine (section [Kerberos Policy] des GPO liées à
+  la racine du domaine) allonge la durée de vie des tickets au-delà des
+  valeurs par défaut de Windows, que reprennent les guides de durcissement :
+  ticket utilisateur (TGT) de plus de 10 heures, ticket de service de plus de
+  600 minutes, renouvellement du TGT au-delà de 7 jours, ou l'une de ces
+  durées illimitée (0). Un ticket volé (pass-the-ticket, Golden ou Silver
+  Ticket rejoué) ou les droits d'un compte désactivé restent alors utilisables
+  plus longtemps : le KDC ne réévalue l'appartenance aux groupes et l'état du
+  compte qu'à l'émission ou au renouvellement du ticket.
+i18n:
+  en:
+    title: Domain Kerberos policy more permissive than the defaults
+category: kerberos
+severity: low
+anssi_level: 3
+weight: 3
+saturation: 1
+tiering: any
+tags: [kerberos, ticket-lifetime, gpo, pass-the-ticket]
+references:
+  mitre:
+    - T1550.003
+  links:
+    - https://learn.microsoft.com/windows/security/threat-protection/security-policy-settings/maximum-lifetime-for-user-ticket
+    - https://learn.microsoft.com/windows/security/threat-protection/security-policy-settings/maximum-lifetime-for-service-ticket
+    - https://learn.microsoft.com/windows/security/threat-protection/security-policy-settings/maximum-lifetime-for-user-ticket-renewal
+target:
+  collection: domains
+  # Sans le contenu des GPO, la stratégie ne peut pas être lue : non évaluée.
+  requires: [ldap, smb_gpo_content]
+condition:
+  engine: expr
+  where: |
+    obj.maxTicketAgeHours == 0 || obj.maxTicketAgeHours > 10
+    || obj.maxServiceAgeMinutes == 0 || obj.maxServiceAgeMinutes > 600
+    || obj.maxRenewAgeDays == 0 || obj.maxRenewAgeDays > 7
+evidence:
+  fields:
+    - name
+    - maxTicketAgeHours
+    - maxServiceAgeMinutes
+    - maxRenewAgeDays
+    - kerberosPolicyOrigin
+  message: >-
+    Domaine {{ .name }} : TGT {{ if eq .maxTicketAgeHours 0 }}illimité{{ else }}{{ .maxTicketAgeHours }} h{{ end }}, ticket de service {{ if eq .maxServiceAgeMinutes 0 }}illimité{{ else }}{{ .maxServiceAgeMinutes }} min{{ end }}, renouvellement {{ if eq .maxRenewAgeDays 0 }}illimité{{ else }}{{ .maxRenewAgeDays }} j{{ end }} (source : {{ .kerberosPolicyOrigin }}).
+remediation:
+  summary: >
+    Dans la GPO liée à la racine du domaine qui porte la stratégie Kerberos
+    (en général Default Domain Policy), ramener la durée de vie maximale du
+    ticket utilisateur à 10 heures au plus, celle du ticket de service à
+    600 minutes au plus et le renouvellement à 7 jours au plus, sans valeur 0.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory, GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-KRB-012 - Stratégie Kerberos des GPO liées à la racine du domaine.
+    .DESCRIPTION
+        Lecture seule. Affiche, pour chaque GPO liée à la racine du domaine, la
+        section [Kerberos Policy] de son GptTmpl.inf dans SYSVOL. La correction
+        se fait dans la console de gestion des stratégies de groupe :
+        Configuration ordinateur > Stratégies > Paramètres Windows >
+        Paramètres de sécurité > Stratégies de comptes > Stratégie Kerberos
+        (aucune cmdlet ne modifie cette section de façon prise en charge).
+    #>
+    [CmdletBinding()]
+    param()
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $domain = Get-ADDomain
+    $links = (Get-GPInheritance -Target $domain.DistinguishedName).GpoLinks
+    foreach ($l in $links) {
+        $path = "\\$($domain.DNSRoot)\SYSVOL\$($domain.DNSRoot)\Policies\{$($l.GpoId)}\Machine\Microsoft\Windows NT\SecEdit\GptTmpl.inf"
+        $values = [ordered]@{}
+        if (Test-Path -LiteralPath $path) {
+            $section = $false
+            foreach ($line in Get-Content -LiteralPath $path) {
+                if ($line -match '^\s*\[(.+)\]\s*$') { $section = $Matches[1] -eq 'Kerberos Policy'; continue }
+                if ($section -and $line -match '^\s*(Max\w+)\s*=\s*(\d+)') { $values[$Matches[1]] = [int]$Matches[2] }
+            }
+        }
+        [pscustomobject]@{
+            GPO           = $l.DisplayName
+            Ordre         = $l.Order
+            Appliquee     = $l.Enforced
+            MaxTicketAge  = $values['MaxTicketAge']
+            MaxServiceAge = $values['MaxServiceAge']
+            MaxRenewAge   = $values['MaxRenewAge']
+        }
+    }

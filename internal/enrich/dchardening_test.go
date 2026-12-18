@@ -41,6 +41,7 @@ func TestEnrichDCHardening(t *testing.T) {
 	}
 	ntds := `System\CurrentControlSet\Services\NTDS\Parameters\`
 	lsa := `System\CurrentControlSet\Control\Lsa\LmCompatibilityLevel`
+	kdc := `Software\Microsoft\Windows\CurrentVersion\Policies\System\KDC\Parameters\`
 	gpo := func(dn, name string, c model.GPOContent) model.GPO {
 		c.SecurityTemplate = true
 		return model.GPO{Object: model.Object{DN: dn, Name: name}, DisplayName: name, Content: &c}
@@ -48,14 +49,16 @@ func TestEnrichDCHardening(t *testing.T) {
 	snap.Containers.GPOs = append(snap.Containers.GPOs,
 		gpo(gDDCP, "Default Domain Controllers Policy", model.GPOContent{RegistryValues: []model.RegistryValue{
 			reg(ntds+"LDAPServerIntegrity", "1"), reg(`System\CurrentControlSet\Services\LanManServer\Parameters\RequireSecuritySignature`, "1")}}),
-		gpo(gHard, "DC Hardening", model.GPOContent{RegistryValues: []model.RegistryValue{reg(ntds+"LDAPServerIntegrity", "2"), reg(ntds+"LdapEnforceChannelBinding", "1")}}),
+		gpo(gHard, "DC Hardening", model.GPOContent{RegistryValues: []model.RegistryValue{reg(ntds+"LDAPServerIntegrity", "2"), reg(ntds+"LdapEnforceChannelBinding", "1"),
+			{Key: kdc + "EnableCbacAndArmor", Type: 4, Value: "1", Source: model.RegistrySourcePol},
+			{Key: kdc + "CbacAndArmorLevel", Type: 4, Value: "3", Source: model.RegistrySourcePol}}}),
 		gpo(gWeak, "Weak", model.GPOContent{RegistryValues: []model.RegistryValue{reg(lsa, "2")}, Services: []model.ServiceSetting{{Name: "Spooler", Start: 2}}}),
 		gpo(gRoot, "Root Enforced", model.GPOContent{RegistryValues: []model.RegistryValue{reg(lsa, "5")}, Services: []model.ServiceSetting{{Name: "spooler", Start: 4}}}),
 	)
 	two, five, one := uint32(2), uint32(5), uint32(1)
 	snap.DCRegistry = []model.DCRegistry{
 		{Host: "dc02.corp.test", Account: "DC02$", LDAPServerIntegrity: &two, LmCompatibilityLevel: &five, SMBRequireSignature: &one,
-			SpoolerStart: &two, SpoolerState: model.SpoolerStateStopped},
+			SpoolerStart: &two, SpoolerState: model.SpoolerStateStopped, KDCEnableCbacAndArmor: &one},
 	}
 	snap.Meta.Sources = append(snap.Meta.Sources, model.SourceSMBGPOContent, model.SourceRPCDCRegistry)
 
@@ -80,7 +83,13 @@ func TestEnrichDCHardening(t *testing.T) {
 	if !d1.SMBSigningRequired || d1.SpoolerStart != 4 || d1.SpoolerActive || d1.SpoolerState != "unknown" || d1.SpoolerStartLabel != "désactivé" {
 		t.Errorf("SMB et Spouleur : %+v", d1)
 	}
+	if d1.KDCArmorLevel != 3 || !d1.KDCArmorSupported || d1.KDCArmorOrigin != "GPO « DC Hardening »" || d1.KDCArmorLabel != "refuser les demandes non blindées" {
+		t.Errorf("blindage Kerberos (GPO) : %+v", d1)
+	}
 	d2 := by["DC02$"]
+	if d2.KDCArmorLevel != 1 || !d2.KDCArmorSupported || !strings.Contains(d2.KDCArmorOrigin, "registre du DC") {
+		t.Errorf("blindage Kerberos (registre, niveau absent) : %+v", d2)
+	}
 	if !d2.RegistryRead || !d2.LDAPSigningRequired || d2.ChannelBinding != 0 || !strings.Contains(d2.ChannelBindingOrigin, "non configuré") ||
 		d2.NTLMv1Accepted || !d2.SMBSigningRequired || d2.SpoolerState != "stopped" || !d2.SpoolerActive || d2.SpoolerStartOrigin != "registre du DC" {
 		t.Errorf("DC02 (registre) : %+v", d2)
@@ -90,7 +99,7 @@ func TestEnrichDCHardening(t *testing.T) {
 	snap2 := tier1Snapshot(t)
 	snap2.Computers = append(snap2.Computers, dcAt("DC01", 1000))
 	r2 := Build(snap2, collectNow)
-	if len(r2.DCHardening) != 1 || !r2.DCHardening[0].NTLMv1Accepted || !r2.DCHardening[0].SpoolerActive || r2.Unavailable["dc_hardening"] == "" {
+	if len(r2.DCHardening) != 1 || r2.DCHardening[0].KDCArmorSupported || r2.DCHardening[0].KDCArmorLabel != "non pris en charge" || !r2.DCHardening[0].NTLMv1Accepted || !r2.DCHardening[0].SpoolerActive || r2.Unavailable["dc_hardening"] == "" {
 		t.Errorf("défauts : %+v / %v", r2.DCHardening, r2.Unavailable)
 	}
 }

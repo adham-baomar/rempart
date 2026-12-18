@@ -438,6 +438,9 @@ func printDomainSummary(w io.Writer, s *model.Snapshot, single bool) {
 			fmt.Fprintf(w, "  PSO           %d\n", len(s.PasswordSettings))
 		}
 	}
+	if s.AuthN != nil {
+		fmt.Fprintf(w, "  silos         %d silo(s), %d stratégie(s) d'authentification\n", len(s.AuthN.Silos), len(s.AuthN.Policies))
+	}
 	fmt.Fprintf(w, "  sources       %s\n", strings.Join(s.Meta.Sources, ", "))
 	fmt.Fprintf(w, "  avertissements %d, collections en échec %d\n", len(s.Meta.Warnings), len(s.Meta.Errors))
 	for _, e := range s.Meta.Errors {

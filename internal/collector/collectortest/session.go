@@ -32,6 +32,9 @@ type Session struct {
 	TrustErr   error
 	PSOErr     error
 	ForestErr  error
+	AuthNErr   error
+	// AuthN : configuration renvoyée par CollectAuthN (défaut : vide).
+	AuthN *model.AuthNConfig
 	// Forest : forêt renvoyée par CollectForest (défaut : corp.test seul).
 	Forest *model.Forest
 	// SID : SID du domaine (défaut : DomainSID).
@@ -248,6 +251,17 @@ func (s *Session) CollectPSO(context.Context, *ldapc.RootDSE, ldapc.CollectOptio
 }
 
 // CollectForest renvoie Forest, ou une forêt réduite à corp.test.
+// CollectAuthN renvoie AuthN, sinon aucune stratégie ni silo.
+func (s *Session) CollectAuthN(context.Context, *ldapc.RootDSE, ldapc.CollectOptions) (*model.AuthNConfig, []string, error) {
+	if s.AuthNErr != nil {
+		return nil, nil, s.AuthNErr
+	}
+	if s.AuthN != nil {
+		return s.AuthN, nil, nil
+	}
+	return &model.AuthNConfig{Policies: []model.AuthNPolicy{}, Silos: []model.AuthNPolicySilo{}}, nil, nil
+}
+
 func (s *Session) CollectForest(_ context.Context, rd *ldapc.RootDSE, _ ldapc.CollectOptions) (*model.Forest, []string, error) {
 	if s.ForestErr != nil {
 		return nil, nil, s.ForestErr

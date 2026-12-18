@@ -110,6 +110,7 @@ func dch(name string, opts ...func(*enrich.DCHardening)) enrich.DCHardening {
 		LmCompatibilityLevel: 5, LmCompatibilityOrigin: "registre du DC",
 		SMBSigningRequired: true, SMBSigningOrigin: "registre du DC",
 		SpoolerStart: 4, SpoolerStartLabel: "désactivé", SpoolerStartOrigin: "registre du DC", SpoolerState: "stopped",
+		KDCArmorLevel: 1, KDCArmorLabel: "pris en charge", KDCArmorOrigin: "registre du DC", KDCArmorSupported: true,
 	}
 	for _, o := range opts {
 		o(&h)
@@ -221,6 +222,7 @@ func domain(opts ...func(*enrich.Domain)) enrich.Domain {
 	d := enrich.Domain{
 		Name: "corp.local", DomainFunctionalLevel: 7, FunctionalLevelLabel: "Windows Server 2016",
 		MinPasswordLength: 14, Complexity: true, PasswordHistory: 24, MaxPasswordAgeDays: 0, LockoutThreshold: 20,
+		MaxTicketAgeHours: 10, MaxRenewAgeDays: 7, MaxServiceAgeMinutes: 600, KerberosPolicyOrigin: "GPO « Default Domain Policy »",
 	}
 	for _, o := range opts {
 		o(&d)
@@ -989,6 +991,36 @@ func batchCases() []batchCase {
 			path("ok_direct", func(p *enrich.ControlPath) {}),
 		), []string{"hit_everyone"}, "hit_everyone (group)"},
 
+		{"RMP-KRB-012", enrich.Result{Domains: []enrich.Domain{
+			domain(func(d *enrich.Domain) { d.Name, d.MaxTicketAgeHours = "hit-ticket.local", 24 }),
+			domain(func(d *enrich.Domain) { d.Name, d.MaxRenewAgeDays = "hit-renew.local", 0 }),
+			domain(func(d *enrich.Domain) { d.Name, d.MaxServiceAgeMinutes = "hit-service.local", 720 }),
+			domain(func(d *enrich.Domain) {
+				d.Name, d.MaxTicketAgeHours, d.MaxServiceAgeMinutes = "ok-strict.local", 4, 240
+			}),
+			domain(),
+		}}, []string{"hit-renew.local", "hit-service.local", "hit-ticket.local"}, "TGT 10 h, ticket de service 600 min, renouvellement illimité (source : GPO « Default Domain Policy »)."},
+		{"RMP-KRB-011", dcs(
+			dch("DC01$", func(h *enrich.DCHardening) {
+				h.KDCArmorLevel, h.KDCArmorLabel, h.KDCArmorSupported = 0, "non pris en charge", false
+				h.KDCArmorOrigin = "registre du DC (non configuré : défaut de Windows)"
+			}),
+			dch("DC02$"),
+		), []string{"DC01$"}, "ne prend pas en charge le blindage Kerberos (niveau 0 : non pris en charge, source : registre du DC (non configuré : défaut de Windows))."},
+
+		{"RMP-TIER-001", enrich.Result{Users: users(
+			acct("hit_adm", priv),
+			acct("hit_svc", priv, withSPN),
+			acct("ok_pu", priv, func(a *enrich.Account) { a.ProtectedUsers = true }),
+			acct("ok_rid500", priv, func(a *enrich.Account) { a.RID = 500 }),
+			acct("ok_krbtgt", priv, disabled, func(a *enrich.Account) { a.RID = 502 }),
+			acct("ok_disabled", priv, disabled),
+			acct("ok_user"),
+			msa(acct("ok_gmsa", priv)),
+		)}, []string{"hit_adm", "hit_svc"}, "hit_adm : Tier 0 via Domain Admins, hors Protected Users."},
+		{"RMP-TIER-002", enrich.Result{Users: tier2Users()}, []string{"hit_audit", "hit_long", "hit_nosilo", "hit_nouser", "hit_open"},
+			"hit_audit : silo « Silo-T0 » (silo en audit), stratégie « Pol-T0 », TGT de 120 min (stratégie « Pol-T0 »)."},
+
 		{"RMP-PROTO-001", enrich.Result{Domains: []enrich.Domain{domain(func(d *enrich.Domain) { d.MachineAccountQuota = 10 })}},
 			[]string{"corp.local"}, "= 10"},
 		{"RMP-PROTO-002", enrich.Result{Domains: []enrich.Domain{domain(func(d *enrich.Domain) { d.MinPasswordLength = 7 })}},
@@ -1014,7 +1046,7 @@ func TestBatchRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema, model.SourceLDAPForest}}}
+	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema, model.SourceLDAPForest, model.SourceLDAPAuthN}}}
 	for _, tc := range batchCases() {
 		t.Run(tc.id, func(t *testing.T) {
 			c, err := Compile(byID(t, rs, tc.id))
@@ -1096,8 +1128,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 90 {
-		t.Errorf("%d règles intégrées, 90 attendues", len(rs))
+	if len(rs) != 94 {
+		t.Errorf("%d règles intégrées, 94 attendues", len(rs))
 	}
 }
 
@@ -1120,5 +1152,36 @@ func TestScope(t *testing.T) {
 	bad.Condition.Scope = "obj.inconnu"
 	if _, err := Compile(&bad); err == nil || !strings.Contains(err.Error(), "portée invalide") {
 		t.Errorf("portée invalide : %v", err)
+	}
+}
+
+// tier2Users : comptes Tier 0 pour RMP-TIER-002 (silo appliqué = conforme).
+func tier2Users() []enrich.User {
+	inSilo := func(name string, opts ...func(*enrich.UserAuthN)) enrich.User {
+		u := enrich.User{Account: acct(name, priv), UserAuthN: enrich.UserAuthN{
+			AuthnPolicySilo: "Silo-T0", AuthnSiloMember: true, AuthnSiloEnforced: true,
+			AuthnPolicy: "Pol-T0", AuthnPolicyEnforced: true, AuthnPolicyRestrictsFrom: true,
+			TGTLifetimeMinutes: 120, TGTLifetimeOrigin: "stratégie « Pol-T0 »",
+		}}
+		for _, o := range opts {
+			o(&u.UserAuthN)
+		}
+		return u
+	}
+	noSilo := enrich.User{Account: acct("hit_nosilo", priv), UserAuthN: enrich.UserAuthN{TGTLifetimeMinutes: 240, TGTLifetimeOrigin: "Protected Users"}}
+	rid500 := enrich.User{Account: acct("ok_rid500", priv, func(a *enrich.Account) { a.RID = 500 })}
+	gmsa := enrich.User{Account: msa(acct("ok_gmsa", priv)), IsManagedServiceAccount: true}
+	return []enrich.User{
+		inSilo("hit_audit", func(a *enrich.UserAuthN) { a.AuthnSiloEnforced = false }),
+		inSilo("hit_long", func(a *enrich.UserAuthN) {
+			a.TGTLifetimeMinutes, a.TGTLifetimeOrigin = 600, "stratégie Kerberos du domaine (défaut de Windows)"
+		}),
+		noSilo,
+		inSilo("hit_nouser", func(a *enrich.UserAuthN) { a.AuthnSiloMember, a.AuthnSiloEnforced = false, false }),
+		inSilo("hit_open", func(a *enrich.UserAuthN) { a.AuthnPolicyRestrictsFrom = false }),
+		inSilo("ok_silo"),
+		inSilo("ok_silo_240", func(a *enrich.UserAuthN) { a.TGTLifetimeMinutes = 240 }),
+		rid500, gmsa,
+		{Account: acct("ok_user")},
 	}
 }

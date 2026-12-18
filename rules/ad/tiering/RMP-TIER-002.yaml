@@ -1,0 +1,149 @@
+# rules/ad/tiering/RMP-TIER-002.yaml
+id: RMP-TIER-002
+schema_version: 1
+revision: 1
+status: stable
+title: Compte d'administration Tier 0 sans silo d'authentification appliqué ou avec un TGT de plus de 4 heures
+description: >
+  Un silo de stratégies d'authentification appliqué (msDS-AuthNPolicySiloEnforced)
+  associé à une stratégie appliquée restreint l'émission du TGT d'un compte Tier 0
+  aux seules machines Tier 0 (condition de contrôle d'accès évaluée par le KDC) et
+  borne sa durée de vie. Sans lui, un identifiant d'administrateur volé sur un
+  serveur ou un poste Tier 1/2 reste utilisable partout dans le domaine, ce qui
+  rend le cloisonnement en tiers déclaratif. La règle signale aussi une durée de
+  vie effective du TGT supérieure à 240 minutes ou illimitée (stratégie
+  appliquée, sinon 4 h de Protected Users, sinon MaxTicketAge du domaine). Pour
+  un seuil plus strict (120 minutes), surcharger la règle par --rules-dir.
+i18n:
+  en:
+    title: Tier 0 administrative account without an enforced authentication silo or with a TGT longer than 4 hours
+    remediation_summary: >
+      Assign Tier 0 administrative accounts to an enforced authentication policy
+      silo whose enforced policy restricts TGT issuance to Tier 0 hosts and limits
+      the TGT lifetime to 240 minutes or less.
+category: privileged_accounts
+severity: medium
+anssi_level: 4
+weight: 3
+saturation: 3
+tiering: tier0_only
+tags: [tier0, authentication-silo, authentication-policy, kerberos, tgt-lifetime]
+references:
+  mitre:
+    - T1550.003
+    - T1078.002
+  links:
+    - https://learn.microsoft.com/windows-server/security/credentials-protection-and-management/authentication-policies-and-authentication-policy-silos
+    - https://learn.microsoft.com/openspecs/windows_protocols/ms-ada2/51b8ff85-94b4-43cf-b5b2-087814548cef
+target:
+  collection: users
+  # ldap_authn (v1.8) : silos, stratégies, attributs msDS-Assigned*. Sans elle
+  # (snapshot antérieur à la v1.8), la règle est « non évaluée ».
+  requires: [ldap, ldap_authn]
+condition:
+  engine: expr
+  # authnSiloEnforced : compte assigné au silo ET listé dans
+  #   msDS-AuthNPolicySiloMembers ([MS-KILE] §3.3.5.4), silo appliqué.
+  # authnPolicyEnforced / authnPolicyRestrictsFrom : stratégie effective (celle
+  #   du silo, sinon celle assignée directement, §3.3.5.5) appliquée et munie
+  #   d'une condition msDS-UserAllowedToAuthenticateFrom.
+  # tgtLifetimeMinutes : stratégie appliquée > Protected Users (240) >
+  #   MaxTicketAge du domaine ; 0 = illimitée.
+  where: |
+    obj.enabled && obj.privileged && !obj.isManagedServiceAccount
+    && obj.rid != 500 && obj.rid != 502
+    && (!obj.authnSiloEnforced || !obj.authnPolicyEnforced || !obj.authnPolicyRestrictsFrom
+        || obj.tgtLifetimeMinutes == 0 || obj.tgtLifetimeMinutes > 240)
+evidence:
+  fields:
+    - sAMAccountName
+    - authnPolicySilo
+    - authnSiloMember
+    - authnSiloEnforced
+    - authnPolicy
+    - authnPolicyEnforced
+    - authnPolicyRestrictsFrom
+    - tgtLifetimeMinutes
+    - tgtLifetimeOrigin
+  message: >-
+    {{ .sAMAccountName }} : silo « {{ if .authnPolicySilo }}{{ .authnPolicySilo }}{{ else }}aucun{{ end }} »{{ if .authnPolicySilo }}{{ if not .authnSiloMember }} (compte non autorisé dans le silo){{ else if not .authnSiloEnforced }} (silo en audit){{ end }}{{ end }}, stratégie « {{ if .authnPolicy }}{{ .authnPolicy }}{{ else }}aucune{{ end }} »{{ if .authnPolicy }}{{ if not .authnPolicyEnforced }} (en audit){{ else if not .authnPolicyRestrictsFrom }} (sans condition d'origine){{ end }}{{ end }}, TGT de {{ if eq .tgtLifetimeMinutes 0 }}durée illimitée{{ else }}{{ .tgtLifetimeMinutes }} min{{ end }} ({{ .tgtLifetimeOrigin }}).
+remediation:
+  summary: >
+    Créer (ou réutiliser) un silo Tier 0 et une stratégie d'authentification dont la
+    condition n'autorise l'émission du TGT que depuis les machines du silo (DC, PAW
+    et serveurs Tier 0), avec UserTGTLifetimeMins de 240 au plus. Activer d'abord le
+    support des revendications et du blindage Kerberos (FAST) sur les DC et les
+    clients, laisser silo et stratégie en mode audit en surveillant le journal
+    Microsoft-Windows-Authentication/AuthenticationPolicyFailures-DomainController
+    (événements 105 et 305), puis les appliquer. Garder le compte RID 500 hors silo comme compte de secours.
+  effort: 4
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-TIER-002 - Diagnostic des silos Tier 0 et rattachement d'un compte à un silo existant.
+    .DESCRIPTION
+        Sans -SiloName : diagnostic en lecture seule (silo, stratégie, application,
+        durée de vie du TGT) des comptes indiqués.
+        Avec -SiloName : simulation par défaut (équivalent de -WhatIf), -Apply pour
+        autoriser le compte dans le silo (msDS-AuthNPolicySiloMembers) puis l'y
+        assigner (msDS-AssignedAuthNPolicySilo). L'état précédent est sauvegardé en
+        CSV. Le script ne crée ni silo ni stratégie : leur conception (machines
+        autorisées, condition SDDL) relève de l'architecture Tier 0.
+    .EXAMPLE
+        .\RMP-TIER-002.ps1 -Identity adm-t0-alice
+        .\RMP-TIER-002.ps1 -Identity adm-t0-alice -SiloName 'Silo-T0' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string[]] $Identity,
+        [string] $SiloName,
+        [int] $MaxTgtMinutes = 240,
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true }
+
+    $props = 'msDS-AssignedAuthNPolicySilo', 'msDS-AssignedAuthNPolicy', 'msDS-AuthNPolicySiloMembersBL'
+    $state = foreach ($id in $Identity) {
+        $u = Get-ADUser -Identity $id -Properties $props
+        $silo = $null; $policy = $null
+        if ($u.'msDS-AssignedAuthNPolicySilo') {
+            $silo = Get-ADAuthenticationPolicySilo -Identity $u.'msDS-AssignedAuthNPolicySilo'
+        }
+        $policyDn = $u.'msDS-AssignedAuthNPolicy'
+        if (-not $policyDn -and $silo) { $policyDn = $silo.UserAuthenticationPolicy }
+        if ($policyDn) { $policy = Get-ADAuthenticationPolicy -Identity $policyDn }
+        $memberOfSilo = $silo -and (@($u.'msDS-AuthNPolicySiloMembersBL') -contains $silo.DistinguishedName)
+        [pscustomobject]@{
+            Account          = $u.SamAccountName
+            Silo             = if ($silo) { $silo.Name } else { '' }
+            SiloEnforced     = [bool]($silo -and $silo.Enforce -and $memberOfSilo)
+            Policy           = if ($policy) { $policy.Name } else { '' }
+            PolicyEnforced   = [bool]($policy -and $policy.Enforce)
+            RestrictsFrom    = [bool]($policy -and $policy.UserAllowedToAuthenticateFrom)
+            UserTgtMinutes   = if ($policy -and $policy.UserTGTLifetimeMins) { $policy.UserTGTLifetimeMins } else { $null }
+            DistinguishedName = $u.DistinguishedName
+        }
+    }
+    $state | Format-Table Account, Silo, SiloEnforced, Policy, PolicyEnforced, RestrictsFrom, UserTgtMinutes -AutoSize
+    $state | Where-Object { $_.UserTgtMinutes -gt $MaxTgtMinutes } | ForEach-Object {
+        Write-Warning "$($_.Account) : TGT de $($_.UserTgtMinutes) min (> $MaxTgtMinutes) dans la stratégie $($_.Policy)."
+    }
+    if (-not $SiloName) { return }
+
+    $target = Get-ADAuthenticationPolicySilo -Identity $SiloName -Properties Enforce, UserAuthenticationPolicy
+    if (-not $target.Enforce) { Write-Warning "Le silo $SiloName est en mode audit : l'assignation ne bloquera rien tant qu'il n'est pas appliqué." }
+    $backup = Join-Path $BackupDirectory ("RMP-TIER-002-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.csv')
+    $state | Export-Csv -Path $backup -NoTypeInformation -Encoding UTF8 -WhatIf:$false
+    Write-Host "Sauvegarde de l'état actuel : $backup"
+    foreach ($s in $state) {
+        if ($PSCmdlet.ShouldProcess($s.Account, "Autoriser et assigner au silo $SiloName")) {
+            Grant-ADAuthenticationPolicySiloAccess -Identity $target -Account $s.DistinguishedName -Confirm:$false
+            Set-ADAccountAuthenticationPolicySilo -Identity $s.DistinguishedName -AuthenticationPolicySilo $target -Confirm:$false
+            Write-Host "$($s.Account) rattaché au silo $SiloName (effet au prochain TGT)."
+        }
+    }

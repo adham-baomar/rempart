@@ -8,6 +8,7 @@
 package enrich
 
 import (
+	"strings"
 	"time"
 
 	"github.com/adham75/rempart/internal/model"
@@ -44,11 +45,74 @@ type Domain struct {
 	ReversibleEncryption bool `json:"reversibleEncryption" expr:"reversibleEncryption"`
 	LockoutThreshold     int  `json:"lockoutThreshold" expr:"lockoutThreshold"` // 0 : jamais verrouillé
 	LockoutDurationMin   int  `json:"lockoutDurationMinutes" expr:"lockoutDurationMinutes"`
+
+	// Stratégie Kerberos du domaine (GptTmpl.inf [Kerberos Policy] des GPO
+	// liées à la racine du domaine, sinon défauts de Windows : 10 h, 7 j,
+	// 600 min). 0 = illimité.
+	MaxTicketAgeHours    int    `json:"maxTicketAgeHours" expr:"maxTicketAgeHours"`
+	MaxRenewAgeDays      int    `json:"maxRenewAgeDays" expr:"maxRenewAgeDays"`
+	MaxServiceAgeMinutes int    `json:"maxServiceAgeMinutes" expr:"maxServiceAgeMinutes"`
+	KerberosPolicyOrigin string `json:"kerberosPolicyOrigin" expr:"kerberosPolicyOrigin"`
 }
 
-func enrichDomain(dom model.Domain) []Domain {
+// Défauts de la stratégie Kerberos (Default Domain Policy).
+const (
+	defaultMaxTicketAgeHours    = 10
+	defaultMaxRenewAgeDays      = 7
+	defaultMaxServiceAgeMinutes = 600
+)
+
+// longerLifetime : a est moins sûre que b (0 = illimité, le pire).
+func longerLifetime(a, b int) bool {
+	if a == 0 || b == 0 {
+		return a == 0 && b != 0
+	}
+	return a > b
+}
+
+// kerberosPolicy résout la stratégie Kerberos du domaine. Seules les GPO
+// liées à la racine du domaine la définissent (comme les stratégies de
+// comptes) ; entre elles, la règle de priorité de fromGPOs s'applique.
+func kerberosPolicy(snap *model.Snapshot) (ticket, renew, service int, origin string) {
+	ticket, renew, service = defaultMaxTicketAgeHours, defaultMaxRenewAgeDays, defaultMaxServiceAgeMinutes
+	if !snap.Meta.HasSource(model.SourceSMBGPOContent) || snap.Containers == nil {
+		return ticket, renew, service, "défaut de Windows (contenu des GPO non lu)"
+	}
+	gpos := gposAppliedTo(snap.Containers, snap.Domain.DN, "CN=Kerberos Policy,"+snap.Domain.DN)
+	field := func(f func(*model.KerberosPolicy) *int) func(*model.GPOContent) (int, bool) {
+		return func(c *model.GPOContent) (int, bool) {
+			if c.KerberosPolicy == nil || f(c.KerberosPolicy) == nil {
+				return 0, false
+			}
+			return *f(c.KerberosPolicy), true
+		}
+	}
+	origin = "défaut de Windows (aucune GPO liée à la racine du domaine ne la définit)"
+	for _, p := range []struct {
+		dst *int
+		get func(*model.KerberosPolicy) *int
+	}{
+		{&ticket, func(k *model.KerberosPolicy) *int { return k.MaxTicketAge }},
+		{&renew, func(k *model.KerberosPolicy) *int { return k.MaxRenewAge }},
+		{&service, func(k *model.KerberosPolicy) *int { return k.MaxServiceAge }},
+	} {
+		s, ok := fromGPOs(gpos, field(p.get), longerLifetime)
+		if !ok {
+			continue
+		}
+		if *p.dst = s.value; strings.HasPrefix(origin, "défaut") {
+			origin = s.origin // GPO qui définit la première durée trouvée
+		}
+	}
+	return ticket, renew, service, origin
+}
+
+func enrichDomain(snap *model.Snapshot) []Domain {
+	dom := snap.Domain
 	pp := dom.PasswordPolicy
+	ticket, renew, service, origin := kerberosPolicy(snap)
 	return []Domain{{
+		MaxTicketAgeHours: ticket, MaxRenewAgeDays: renew, MaxServiceAgeMinutes: service, KerberosPolicyOrigin: origin,
 		Name: dom.DNSName, NetBIOSName: dom.NetBIOSName, SID: dom.SID.String(), Forest: dom.ForestDNSName,
 		DomainFunctionalLevel: dom.DomainFunctionalLevel, ForestFunctionalLevel: dom.ForestFunctionalLevel,
 		FunctionalLevelLabel: dom.FunctionalLevelLabel,

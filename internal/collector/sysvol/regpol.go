@@ -40,6 +40,9 @@ var trackedPolicyKeys = []string{
 	`system\currentcontrolset\control\deviceguard`,
 	`software\policies\microsoft\windows\deviceguard`,
 	`software\policies\microsoft\windows\system`,
+	// Blindage Kerberos (FAST) et revendications : KDC et client (v1.8).
+	`software\microsoft\windows\currentversion\policies\system\kdc\parameters`,
+	`software\microsoft\windows\currentversion\policies\system\kerberos\parameters`,
 }
 
 func trackedPolicyKey(key string) bool {

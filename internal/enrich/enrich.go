@@ -95,8 +95,9 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 		Schema:      snap.Schema.Index(),
 		Unavailable: map[string]string{},
 	}
-	r.Domains = enrichDomain(snap.Domain)
+	r.Domains = enrichDomain(snap)
 	r.Users, r.Computers, r.Groups = enrichAccounts(snap, r.Directory, now)
+	applyAuthN(snap, r.Users, r.Domains)
 	r.PasswordPolicies = enrichPSO(snap, r.Directory, r.Users, r.Computers)
 	r.Tiering = detectTiering(snap, opt)
 	r.MemberServers = r.Tiering.applyTiers(snap, r.Users, r.Computers, r.Groups)
