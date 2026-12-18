@@ -12,9 +12,9 @@
 //
 // Statut d'une exigence, calculé depuis les règles qui la composent :
 //
-//	non_compliant  au moins une règle en défaut, hors objets acceptés ;
-//	accepted       tous les défauts sont couverts par une exception (étape 2) ;
-//	not_evaluated  aucun défaut, mais une règle non évaluée ou en erreur ;
+//	non_compliant  au moins un objet en défaut non couvert par une exception ;
+//	not_evaluated  aucun défaut ouvert, mais une règle non évaluée ou en erreur ;
+//	accepted       tous les défauts sont couverts par une exception (--exceptions) ;
 //	not_applicable toutes les règles ont réussi sans aucun objet dans leur portée
 //	               (par exemple, pas d'AD CS dans le domaine) ;
 //	compliant      toutes les règles évaluées sont conformes.
@@ -33,6 +33,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/adham75/rempart/internal/exceptions"
 	"github.com/adham75/rempart/internal/rules"
 	"github.com/adham75/rempart/requirements"
 )
@@ -112,8 +113,9 @@ type RuleResult struct {
 	Status   string     `json:"status"` // statut de la règle : pass, fail, not_evaluated, error
 	Reason   string     `json:"reason,omitempty"`
 	Checked  int        `json:"checked"`
-	Failing  int        `json:"failing"`
-	Sources  []string   `json:"sources"` // sources de collecte exigées par la règle
+	Failing  int        `json:"failing"`            // objets en défaut, acceptés compris
+	Accepted int        `json:"accepted,omitempty"` // dont objets couverts par une exception
+	Sources  []string   `json:"sources"`            // sources de collecte exigées par la règle
 	Evidence []Evidence `json:"evidence"`
 }
 
@@ -122,6 +124,8 @@ type Evidence struct {
 	Object  string `json:"object"`
 	Value   string `json:"value"`   // valeurs lues : « champ=valeur ; … »
 	Message string `json:"message"` // constat lisible
+	// Exception : exception qui accepte ce défaut (le défaut reste visible).
+	Exception *exceptions.Ref `json:"exception,omitempty"`
 }
 
 type link struct {
@@ -239,6 +243,13 @@ func RuleRefs(all []*rules.Rule) error {
 
 // Evaluate construit la matrice d'un domaine à partir des constats.
 func Evaluate(findings []rules.Finding) (*Matrix, error) {
+	return EvaluateWith(findings, nil)
+}
+
+// EvaluateWith est Evaluate avec les exceptions d'un domaine (nil : aucune).
+// Un défaut accepté reste dans les preuves, marqué de son exception, mais ne
+// rend plus l'exigence « en défaut ».
+func EvaluateWith(findings []rules.Finding, acc *exceptions.Applied) (*Matrix, error) {
 	fws, embeddedReqs, err := loadEmbedded()
 	if err != nil {
 		return nil, err
@@ -298,14 +309,14 @@ func Evaluate(findings []rules.Finding) (*Matrix, error) {
 			if title == id {
 				title = byRule[a.links[0].ID].Rule.Title
 			}
-			reqs = append(reqs, evaluate(ANSSIFramework, id, id, true, title, a.level, a.links, byRule))
+			reqs = append(reqs, evaluate(ANSSIFramework, id, id, true, title, a.level, a.links, byRule, acc))
 		}
 		add(framework{ID: ANSSIFramework, Title: anssiTitle}, reqs)
 	}
 	for _, fw := range fws {
 		var reqs []RequirementResult
 		for _, r := range embeddedReqs[fw.ID] {
-			reqs = append(reqs, evaluate(fw.ID, r.ID, r.Control, r.Confirmed, r.Title, r.Level, r.Rules, byRule))
+			reqs = append(reqs, evaluate(fw.ID, r.ID, r.Control, r.Confirmed, r.Title, r.Level, r.Rules, byRule, acc))
 			reqs[len(reqs)-1].Profile = r.Profile
 		}
 		add(fw, reqs)
@@ -323,9 +334,9 @@ func anssiLevel(id string) int {
 	return 0
 }
 
-func evaluate(fw, id, control string, confirmed bool, title string, level int, links []link, byRule map[string]rules.Finding) RequirementResult {
+func evaluate(fw, id, control string, confirmed bool, title string, level int, links []link, byRule map[string]rules.Finding, acc *exceptions.Applied) RequirementResult {
 	res := RequirementResult{ID: id, Framework: fw, Control: control, Confirmed: confirmed, Title: title, Level: level, Rules: []RuleResult{}}
-	var evaluated, failing, notEval, vacuous, exact int
+	var evaluated, failing, accepted, notEval, vacuous, exact int
 	seen := map[string]bool{}
 	for _, l := range links {
 		f, ok := byRule[l.ID]
@@ -335,8 +346,17 @@ func evaluate(fw, id, control string, confirmed bool, title string, level int, l
 		seen[l.ID] = true
 		rr := RuleResult{ID: l.ID, Relation: l.Relation, Title: f.Rule.Title, Status: f.Status, Reason: f.Reason,
 			Checked: f.Checked, Failing: len(f.Matches), Sources: append([]string{}, f.Rule.Target.Requires...), Evidence: []Evidence{}}
+		open := 0
 		for _, mt := range f.Matches {
-			rr.Evidence = append(rr.Evidence, Evidence{Object: mt.Object, Value: FormatFields(mt.Fields), Message: strings.Join(strings.Fields(mt.Message), " ")})
+			ev := Evidence{Object: mt.Object, Value: FormatFields(mt.Fields), Message: strings.Join(strings.Fields(mt.Message), " ")}
+			if ref, ok := acc.Lookup(f.RuleID, mt.Object); ok {
+				ref := ref
+				ev.Exception = &ref
+				rr.Accepted++
+			} else {
+				open++
+			}
+			rr.Evidence = append(rr.Evidence, ev)
 		}
 		if l.Relation == "exact" {
 			exact++
@@ -344,7 +364,11 @@ func evaluate(fw, id, control string, confirmed bool, title string, level int, l
 		switch f.Status {
 		case rules.StatusFail:
 			evaluated++
-			failing++
+			if open > 0 {
+				failing++
+			} else {
+				accepted++
+			}
 		case rules.StatusPass:
 			evaluated++
 			if f.Checked == 0 {
@@ -365,6 +389,8 @@ func evaluate(fw, id, control string, confirmed bool, title string, level int, l
 		res.Status = StatusNonCompliant
 	case notEval > 0:
 		res.Status = StatusNotEvaluated
+	case accepted > 0:
+		res.Status = StatusAccepted
 	case vacuous == evaluated:
 		res.Status = StatusNotApplicable
 	default:

@@ -100,13 +100,20 @@ type sarifRefID struct {
 }
 
 type sarifResult struct {
-	RuleID              string            `json:"ruleId"`
-	RuleIndex           int               `json:"ruleIndex"`
-	Level               string            `json:"level"`
-	Message             sarifText         `json:"message"`
-	Locations           []sarifLocation   `json:"locations"`
-	PartialFingerprints map[string]string `json:"partialFingerprints"`
-	Properties          map[string]any    `json:"properties,omitempty"`
+	RuleID              string             `json:"ruleId"`
+	RuleIndex           int                `json:"ruleIndex"`
+	Level               string             `json:"level"`
+	Message             sarifText          `json:"message"`
+	Locations           []sarifLocation    `json:"locations"`
+	PartialFingerprints map[string]string  `json:"partialFingerprints"`
+	Properties          map[string]any     `json:"properties,omitempty"`
+	Suppressions        []sarifSuppression `json:"suppressions,omitempty"`
+}
+
+type sarifSuppression struct {
+	Kind          string `json:"kind"`
+	Status        string `json:"status"`
+	Justification string `json:"justification"`
 }
 
 type sarifLocation struct {
@@ -175,6 +182,11 @@ func (r *Report) sarifRun() sarifRun {
 				}}}},
 				PartialFingerprints: map[string]string{"rempart/v1": fingerprint(r.Domain.DNSName, f.RuleID, m.Object)},
 				Properties:          map[string]any{"tier0": m.Tier0, "evidence": m.Fields},
+			}
+			if a := f.AcceptanceOf(m.Object); a != nil {
+				// Acceptation de risque : suppression SARIF « externe » acceptée.
+				res.Suppressions = []sarifSuppression{{Kind: "external", Status: "accepted",
+					Justification: fmt.Sprintf("%s (%s, approuvé par %s, jusqu'au %s)", a.Justification, a.ID, a.ApprovedBy, a.Expires)}}
 			}
 			run.Results = append(run.Results, res)
 		}

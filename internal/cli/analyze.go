@@ -26,6 +26,7 @@ import (
 
 	"github.com/adham75/rempart/internal/compliance"
 	"github.com/adham75/rempart/internal/enrich"
+	"github.com/adham75/rempart/internal/exceptions"
 	"github.com/adham75/rempart/internal/model"
 	"github.com/adham75/rempart/internal/report"
 	"github.com/adham75/rempart/internal/rules"
@@ -35,7 +36,7 @@ import (
 var severityOrder = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 func newAnalyzeCommand(a *app) *cobra.Command {
-	var rulesDir, format, output, htmlOut, sarifOut, csvOut, csvDelim, matrixOut string
+	var rulesDir, format, output, htmlOut, sarifOut, csvOut, csvDelim, matrixOut, exceptionsPath string
 	var tier0OUs, tier1OUs, tier2OUs, emergency []string
 	var csvNoBOM bool
 	var domain string
@@ -86,6 +87,19 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var exc *excContext
+			if exceptionsPath != "" {
+				known := map[string]bool{}
+				for _, r := range loaded {
+					known[r.ID] = true
+				}
+				now := time.Now()
+				set, err := exceptions.Load(exceptionsPath, known, now)
+				if err != nil {
+					return newUsageError("%v", err)
+				}
+				exc = &excContext{set: set, source: exceptionsPath, now: now}
+			}
 			eopts := enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs, EmergencyAccounts: emergency}
 			if in.Forest != nil {
 				// Résolution des comptes des autres domaines (règles inter-domaines).
@@ -98,14 +112,14 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 				if len(tier0OUs)+len(tier1OUs)+len(tier2OUs) > 0 {
 					return newUsageError("--tier0-ou, --tier1-ou et --tier2-ou portent sur un seul domaine : ajouter --domain")
 				}
-				return analyzeForest(out, in.Forest, engine, eopts, files, format)
+				return analyzeForest(out, in.Forest, engine, eopts, files, format, exc)
 			}
 
 			snap, err := in.Select(domain)
 			if err != nil {
 				return newUsageError("%v", err)
 			}
-			a := analyzeOne(snap, engine, eopts)
+			a := analyzeOne(snap, engine, eopts, exc, false)
 			if err := files.write(a.rep, nil); err != nil {
 				return err
 			}
@@ -119,9 +133,9 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			case "csv":
 				return a.rep.WriteCSV(out, csvOpt)
 			}
-			printScore(out, a.rep.Score, a.findings)
+			printScore(out, a.rep.Score, a.rep.ScoreWithExceptions, a.findings)
 			printTiering(out, a.er.Tiering)
-			printFindings(out, snap, a.findings, a.er.Warnings)
+			printFindings(out, snap, a.findings, a.er.Warnings, a.acc)
 			files.print(out, csvRows(a.rep), report.MatrixRows(a.rep, nil))
 			return nil
 		},
@@ -139,6 +153,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 	fl.StringArrayVar(&emergency, "emergency-account", nil, "compte de secours Tier 0 (« compte » ou « DOMAINE\\compte », répétable) : exclu des règles Protected Users et silos, contrôlé par RMP-PRIV-015 ; le RID 500 l'est toujours")
 	fl.StringVar(&csvOut, "csv", "", "écrire aussi l'export CSV des défauts, un objet par ligne, dans ce fichier (droits 0600)")
 	fl.StringVar(&matrixOut, "matrix-csv", "", "écrire aussi la matrice de conformité (exigence, règle, preuve, statut) au format CSV dans ce fichier (droits 0600)")
+	fl.StringVar(&exceptionsPath, "exceptions", "", "fichier exceptions.yaml : défauts connus et acceptés (règle + objets nommés, justification, approbateur, date, échéance 12 mois au plus) ; ils sortent du score « avec exceptions » mais restent listés")
 	fl.StringVar(&csvDelim, "csv-delimiter", ";", "séparateur CSV : ; (Excel en français), , ou tab")
 	fl.BoolVar(&csvNoBOM, "csv-no-bom", false, "ne pas écrire le BOM UTF-8 en tête du CSV (Excel en a besoin pour les accents)")
 	return cmd
@@ -150,21 +165,36 @@ type analysis struct {
 	er       *enrich.Result
 	findings []rules.Finding
 	rep      *report.Report
+	acc      *exceptions.Applied
+}
+
+// excContext est le fichier d'exceptions chargé pour l'analyse.
+type excContext struct {
+	set    *exceptions.Set
+	source string
+	now    time.Time
 }
 
 // analyzeOne enrichit un snapshot, évalue les règles et construit le rapport.
-func analyzeOne(snap *model.Snapshot, engine *rules.Engine, eopts enrich.Options) analysis {
+// exc peut être nil (aucune exception) ; forest : analyse d'une forêt entière.
+func analyzeOne(snap *model.Snapshot, engine *rules.Engine, eopts enrich.Options, exc *excContext, forest bool) analysis {
 	er := enrich.BuildWith(snap, snap.Meta.StartedAt, eopts)
 	findings := engine.Run(snap, er)
 	sortFindings(findings)
-	rep := report.Build(snap, findings, CurrentBuildInfo().Version, time.Now())
+	var acc *exceptions.Applied
+	source := ""
+	if exc != nil {
+		acc = exc.set.Apply(snap.Domain.DNSName, findings, exc.now, forest)
+		source = exc.source
+	}
+	rep := report.BuildWith(snap, findings, CurrentBuildInfo().Version, time.Now(), acc, source)
 	rep.Tiering = report.TieringOf(er.Tiering)
 	// La matrice ne dépend que des constats ; une erreur ne peut venir que des
 	// fichiers d'exigences embarqués, couverts par les tests.
-	if m, err := compliance.Evaluate(findings); err == nil {
+	if m, err := compliance.EvaluateWith(findings, acc); err == nil {
 		rep.Compliance = m
 	}
-	return analysis{snap: snap, er: er, findings: findings, rep: rep}
+	return analysis{snap: snap, er: er, findings: findings, rep: rep, acc: acc}
 }
 
 // analyzeOutputs regroupe les fichiers demandés par -o, --html, --sarif, --csv.
@@ -242,7 +272,7 @@ var statusLabels = map[string]string{
 	rules.StatusError:        "ERREUR",
 }
 
-func printFindings(w io.Writer, snap *model.Snapshot, fs []rules.Finding, warnings []string) {
+func printFindings(w io.Writer, snap *model.Snapshot, fs []rules.Finding, warnings []string, acc *exceptions.Applied) {
 	counts := map[string]int{}
 	for _, f := range fs {
 		counts[f.Status]++
@@ -257,9 +287,7 @@ func printFindings(w io.Writer, snap *model.Snapshot, fs []rules.Finding, warnin
 		switch f.Status {
 		case rules.StatusFail:
 			fmt.Fprintf(w, "  %d objet(s) en défaut sur %d examinés\n", len(f.Matches), f.Checked)
-			for _, m := range f.Matches {
-				fmt.Fprintf(w, "  - %s\n", strings.Join(strings.Fields(m.Message), " "))
-			}
+			printMatches(w, f, acc)
 			fmt.Fprintf(w, "  Correction : %s\n", strings.Join(strings.Fields(f.Rule.Remediation.Summary), " "))
 		case rules.StatusPass:
 			fmt.Fprintf(w, "  %d objet(s) examinés\n", f.Checked)
@@ -267,18 +295,45 @@ func printFindings(w io.Writer, snap *model.Snapshot, fs []rules.Finding, warnin
 			fmt.Fprintf(w, "  %s\n", f.Reason)
 		}
 	}
+	printExceptions(w, acc)
 	for _, msg := range warnings {
 		fmt.Fprintf(w, "avertissement : %s\n", msg)
 	}
 }
 
+// printMatches liste les objets en défaut ; un défaut accepté reste listé.
+func printMatches(w io.Writer, f rules.Finding, acc *exceptions.Applied) {
+	for _, m := range f.Matches {
+		mark := ""
+		if ref, ok := acc.Lookup(f.RuleID, m.Object); ok {
+			mark = fmt.Sprintf(" [ACCEPTÉ %s, approuvé par %s, jusqu'au %s]", ref.ID, ref.ApprovedBy, ref.Expires)
+		}
+		fmt.Fprintf(w, "  - %s%s\n", strings.Join(strings.Fields(m.Message), " "), mark)
+	}
+}
+
+// printExceptions résume les exceptions et leurs avertissements.
+func printExceptions(w io.Writer, acc *exceptions.Applied) {
+	if acc == nil {
+		return
+	}
+	active, expired, stale := acc.Counts()
+	fmt.Fprintf(w, "\nExceptions : %d objet(s) accepté(s) par %d exception(s) active(s), %d expirée(s), %d périmée(s)\n", acc.Count(), active, expired, stale)
+	for _, msg := range acc.Warnings {
+		fmt.Fprintf(w, "avertissement : %s\n", msg)
+	}
+}
+
 // printScore affiche le score global, les catégories et les gains rapides.
-func printScore(w io.Writer, sc scoring.Result, fs []rules.Finding) {
+func printScore(w io.Writer, sc scoring.Result, withExc *scoring.Result, fs []rules.Finding) {
 	note := ""
 	if sc.Indicative {
 		note = " (indicatif : " + sc.IndicativeReason + ")"
 	}
 	fmt.Fprintf(w, "Score %.0f/100, niveau de maturité %d/5%s\n", sc.Score, sc.Level, note)
+	if withExc != nil {
+		fmt.Fprintf(w, "Score avec exceptions %.1f/100 (%+.1f point(s)), niveau de maturité %d/5 (le score ci-dessus est le score mesuré, sans exceptions)\n", withExc.Score, withExc.Score-sc.Score, withExc.Level)
+	}
 	for _, c := range sc.Categories {
 		if !c.Evaluated {
 			fmt.Fprintf(w, "  %-22s non évaluée\n", c.Label)

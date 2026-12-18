@@ -2,6 +2,9 @@
 package compliance
 
 import (
+	"time"
+
+	"github.com/adham75/rempart/internal/exceptions"
 	"strings"
 	"testing"
 
@@ -172,5 +175,55 @@ func TestCISControlNumbersPerBenchmark(t *testing.T) {
 	}
 	if _, ok := got["cis-ws2022-dc:no-lm-hash"]; !ok {
 		t.Error("no-lm-hash absent du benchmark 2022")
+	}
+}
+
+func TestAcceptedStatus(t *testing.T) {
+	rs := builtin(t)
+	all := findingsAll(rs)
+	const req = "cis-ws2022-dc:lm-auth-level"
+	all["RMP-PROTO-023"].Status = rules.StatusFail
+	all["RMP-PROTO-023"].Matches = []rules.Match{{Object: "DC01", Message: "NTLMv1"}, {Object: "DC02", Message: "NTLMv1"}}
+	var fs []rules.Finding
+	for _, f := range all {
+		fs = append(fs, *f)
+	}
+	accept := func(objs ...string) *exceptions.Applied {
+		var b strings.Builder
+		b.WriteString("version: 1\nexceptions:\n  - id: EXC-1\n    rule: RMP-PROTO-023\n    objects: [" + strings.Join(objs, ", ") + "]\n")
+		b.WriteString("    justification: test\n    approved_by: RSSI\n    approved_on: 2026-12-01\n    expires: 2027-03-01\n")
+		now := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
+		set, err := exceptions.Parse([]byte(b.String()), map[string]bool{"RMP-PROTO-023": true}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return set.Apply("corp.test", fs, now, false)
+	}
+	eval := func(a *exceptions.Applied) RequirementResult {
+		m, err := EvaluateWith(fs, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range m.Requirements {
+			if r.ID == req {
+				return r
+			}
+		}
+		t.Fatal("exigence absente")
+		return RequirementResult{}
+	}
+
+	// Un seul des deux objets accepté : l'exigence reste en défaut.
+	if got := eval(accept("DC01")); got.Status != StatusNonCompliant || got.Rules[0].Accepted != 1 || got.Rules[0].Failing != 2 {
+		t.Errorf("acceptation partielle : %+v", got)
+	}
+	// Tous acceptés : « accepté », preuves conservées et marquées.
+	got := eval(accept("DC01", "dc02"))
+	if got.Status != StatusAccepted || got.Label() != "Accepté" || len(got.Rules[0].Evidence) != 2 || got.Rules[0].Evidence[0].Exception == nil || got.Rules[0].Status != rules.StatusFail {
+		t.Errorf("tout accepté : %+v", got)
+	}
+	// Sans exception : en défaut.
+	if got := eval(nil); got.Status != StatusNonCompliant {
+		t.Errorf("sans exception : %+v", got)
 	}
 }

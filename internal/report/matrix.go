@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+
+	"github.com/adham75/rempart/internal/exceptions"
 )
 
 // MatrixCSVHeader est l'en-tête de l'export de la matrice. Comme CSVHeader,
@@ -20,6 +22,7 @@ var MatrixCSVHeader = []string{
 	"domaine", "date_collecte", "referentiel", "exigence", "controle", "controle_confirme",
 	"titre_exigence", "niveau", "statut_exigence", "couverture", "partielle", "regle", "relation",
 	"statut_regle", "objet", "valeur_lue", "source_collecte", "message", "profil",
+	"accepte", "exception", "approuve_par", "echeance",
 }
 
 var ruleStatusFR = map[string]string{
@@ -64,12 +67,17 @@ func (r *Report) writeMatrixRows(cw *csv.Writer) error {
 			safeCell(r.Domain.DNSName), collected, q.Framework, safeCell(q.ID), safeCell(q.Control), yesNo(q.Confirmed),
 			safeCell(q.Title), level, q.Label(), q.Coverage, yesNo(q.Partial),
 		}
-		row := func(rule, rel, rstatus, obj, val, src, msg string) error {
+		row := func(rule, rel, rstatus, obj, val, src, msg string, ex *exceptions.Ref) error {
 			out := append(append([]string{}, base...), rule, rel, rstatus, obj, val, src, msg, safeCell(q.Profile))
+			if ex != nil {
+				out = append(out, "oui", safeCell(ex.ID), safeCell(oneLine(ex.ApprovedBy)), ex.Expires)
+			} else {
+				out = append(out, "non", "", "", "")
+			}
 			return cw.Write(out)
 		}
 		if len(q.Rules) == 0 {
-			if err := row("", "", "", "", "", "", "aucune règle chargée pour cette exigence"); err != nil {
+			if err := row("", "", "", "", "", "", "aucune règle chargée pour cette exigence", nil); err != nil {
 				return err
 			}
 		}
@@ -81,13 +89,18 @@ func (r *Report) writeMatrixRows(cw *csv.Writer) error {
 				if rr.Status == "pass" {
 					msg = fmt.Sprintf("%d objet(s) examiné(s), aucun en défaut", rr.Checked)
 				}
-				if err := row(rr.ID, rr.Relation, st, "", "", src, safeCell(oneLine(msg))); err != nil {
+				if err := row(rr.ID, rr.Relation, st, "", "", src, safeCell(oneLine(msg)), nil); err != nil {
 					return err
 				}
 				continue
 			}
 			for _, e := range rr.Evidence {
-				if err := row(rr.ID, rr.Relation, st, safeCell(oneLine(e.Object)), safeCell(oneLine(e.Value)), src, safeCell(oneLine(e.Message))); err != nil {
+				// Un défaut accepté reste listé, avec le statut « accepté ».
+				est := st
+				if e.Exception != nil {
+					est = "accepté"
+				}
+				if err := row(rr.ID, rr.Relation, est, safeCell(oneLine(e.Object)), safeCell(oneLine(e.Value)), src, safeCell(oneLine(e.Message)), e.Exception); err != nil {
 					return err
 				}
 			}

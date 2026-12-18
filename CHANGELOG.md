@@ -5,12 +5,41 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
+### Ajouté (v2.0-alpha, étape 2 : exceptions et acceptation de risque)
+
+- `analyze --exceptions <exceptions.yaml>` : acceptation de risque formalisée (format
+  `version: 1`, exemple dans `docs/exceptions.example.yaml`). Chaque exception vise UNE règle
+  et des objets NOMMÉS (pas de règle entière, pas de joker), avec une justification, un
+  approbateur (`approved_by`), une date d'approbation (`approved_on`) et une échéance
+  (`expires`) obligatoires ; l'échéance est au plus 12 mois après l'approbation. Un champ
+  `domain` facultatif limite l'exception à un domaine. Toutes les erreurs du fichier sont
+  rapportées d'un coup (code de sortie 2) ; une règle inconnue est une erreur.
+- Un défaut accepté n'est jamais masqué : il reste en défaut dans les constats, avec ses
+  preuves, marqué « Accepté » (texte, HTML, JSON `accepted`, CSV des défauts et matrice
+  CSV : colonnes `accepte`, `exception`, `approuve_par`, `echeance` ajoutées en fin de ligne ;
+  SARIF : `suppressions` de statut accepté). Une exigence dont tous les défauts sont acceptés
+  passe à « Accepté » dans la matrice ; s'il reste un défaut non accepté, elle reste « En
+  défaut ».
+- Score affiché avec et sans exceptions (une décimale et l'écart) : `score` reste le score MESURÉ (celui que compare
+  `diff`), `score_with_exceptions` exclut les défauts acceptés. Un nouvel objet en défaut
+  n'est jamais couvert (les exceptions nomment les objets).
+- Exception expirée : ignorée (les défauts comptent de nouveau) et signalée en avertissement,
+  le jour de l'échéance incluse. Exception dont les objets ne sont plus en défaut : signalée
+  « périmée » (à retirer). Exception qui expire dans 30 jours ou moins : signalée. Règle non
+  évaluée : exception « non vérifiable ».
+- `diff --fail-on-regression` ne tient pas compte des exceptions : un défaut qui apparaît est
+  une régression même s'il est accepté par une exception.
+- Rapport HTML : section « Exceptions » (état, objets, approbation, échéance, jours restants).
+  Rapport JSON : blocs facultatifs `exceptions` et `score_with_exceptions`, `accepted` et
+  `fully_accepted` par constat (`report_version` reste 1, schéma complété). Sur une collecte
+  de forêt, chaque domaine applique le fichier ; le score de forêt reste le score mesuré.
+
 ### Ajouté (v2.0-alpha, étape 1 : matrice de conformité)
 
 - Matrice de conformité : pour chaque exigence d'un référentiel, les règles qui la
   vérifient, leur statut et la preuve (objet, valeur lue, source de collecte). Statuts :
   conforme, en défaut, non évalué, non applicable (règles sans objet dans leur portée),
-  accepté (réservé à l'étape 2, acceptation de risque). Un défaut l'emporte sur une règle
+  accepté (acceptation de risque, étape 2). Un défaut l'emporte sur une règle
   non évaluée. Les points de contrôle ANSSI sont déduits de `references.anssi` des règles ;
   les contrôles CIS viennent de `requirements/cis-ws2022-dc.yaml` (benchmark Windows
   Server 2022 v5.1.0, 23 exigences) et `requirements/cis-ws2025-dc.yaml` (Windows Server
