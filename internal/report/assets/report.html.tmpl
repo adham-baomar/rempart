@@ -25,6 +25,8 @@
 
   {{ template "plan" .V }}
 
+  {{ template "compliance" .V }}
+
   <h2>Règles</h2>
   <div id="toolbar" class="toolbar hidden" role="toolbar" aria-label="Filtres">
     <button type="button" data-filter="status" data-value="fail">En défaut</button>
@@ -104,6 +106,49 @@
         <li>{{ range $i, $id := .RuleIDs }}{{ if $i }}, {{ end }}<a href="#{{ $.Prefix }}{{ $id }}">{{ $id }}</a> {{ ruleTitle $id }}{{ end }} : +{{ printf "%.1f" .Gain }} points, effort {{ .Effort }}</li>
       {{ end }}
       </ol>
+    {{ end }}
+  </div>
+  {{ end }}
+{{- end }}
+
+{{- define "compliance" }}
+  {{ with .R.Compliance }}
+  <h2>Conformité aux référentiels</h2>
+  <div class="panel">
+    <table>
+      <thead><tr><th>Référentiel</th><th class="num">Exigences</th><th class="num">Conformes</th><th class="num">En défaut</th><th class="num">Non évaluées</th><th class="num">Non applicables</th><th class="num">Acceptées</th><th class="num">Taux</th></tr></thead>
+      <tbody>
+      {{ range .Frameworks }}
+        <tr><td>{{ .Title }}{{ with .Version }} <span class="muted">({{ . }})</span>{{ end }}</td>
+          <td class="num">{{ .Total }}</td>
+          <td class="num st-pass">{{ index .ByState "compliant" }}</td>
+          <td class="num st-fail">{{ index .ByState "non_compliant" }}</td>
+          <td class="num st-not_evaluated">{{ index .ByState "not_evaluated" }}</td>
+          <td class="num muted">{{ index .ByState "not_applicable" }}</td>
+          <td class="num">{{ index .ByState "accepted" }}</td>
+          <td class="num">{{ with .Rate }}{{ ratePct . }}{{ else }}n/a{{ end }}</td></tr>
+      {{ end }}
+      </tbody>
+    </table>
+    <p class="muted">Taux = exigences conformes / (conformes + en défaut). Les numéros de contrôle CIS sont ceux des benchmarks indiqués (versions ci-dessus) ; une exigence « partielle » n'est liée que par des règles qui la recoupent sans la couvrir entièrement.</p>
+    {{ $prefix := $.Prefix }}
+    {{ range $fw := .Frameworks }}
+    <details class="comp">
+      <summary><strong>{{ $fw.Title }}</strong> : détail des {{ $fw.Total }} exigences</summary>
+      <table>
+        <thead><tr><th>Exigence</th><th>Statut</th><th>Règles (évaluées / liées)</th><th>Preuve</th></tr></thead>
+        <tbody>
+        {{ range $.R.Compliance.Requirements }}{{ if eq .Framework $fw.ID }}
+          <tr>
+            <td><strong>{{ .Control }}</strong>{{ if not .Confirmed }}{{ if ne .Framework "anssi-ad" }} <span class="muted">(à confirmer)</span>{{ end }}{{ end }}{{ with .Profile }} <span class="muted">[{{ . }}]</span>{{ end }}<br>{{ .Title }}{{ if .Partial }} <span class="muted">(partielle)</span>{{ end }}</td>
+            <td class="{{ compClass .Status }}">{{ compLabel .Status }}</td>
+            <td>{{ .Coverage }}<br>{{ range .Rules }}<a href="#{{ $prefix }}{{ .ID }}">{{ .ID }}</a> <span class="muted">{{ .Relation }}</span> <span class="{{ statusClass .Status }}">{{ statusLabel .Status }}</span><br>{{ end }}</td>
+            <td>{{ range .Rules }}{{ range .Evidence }}<div><strong>{{ .Object }}</strong> <span class="muted">{{ .Value }}</span></div>{{ end }}{{ if and (ne .Status "pass") (ne .Status "fail") }}<div class="muted">{{ .ID }} : {{ .Reason }}</div>{{ end }}{{ end }}</td>
+          </tr>
+        {{ end }}{{ end }}
+        </tbody>
+      </table>
+    </details>
     {{ end }}
   </div>
   {{ end }}

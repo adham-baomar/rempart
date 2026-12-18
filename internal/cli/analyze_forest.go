@@ -52,7 +52,7 @@ func analyzeForest(out io.Writer, b *model.ForestBundle, engine *rules.Engine, e
 	for _, r := range reports {
 		lines += csvRows(r)
 	}
-	files.print(out, lines)
+	files.print(out, lines, report.MatrixRows(nil, fr))
 	return nil
 }
 

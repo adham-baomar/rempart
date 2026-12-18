@@ -24,6 +24,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/adham75/rempart/internal/compliance"
 	"github.com/adham75/rempart/internal/enrich"
 	"github.com/adham75/rempart/internal/model"
 	"github.com/adham75/rempart/internal/report"
@@ -34,7 +35,7 @@ import (
 var severityOrder = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 func newAnalyzeCommand(a *app) *cobra.Command {
-	var rulesDir, format, output, htmlOut, sarifOut, csvOut, csvDelim string
+	var rulesDir, format, output, htmlOut, sarifOut, csvOut, csvDelim, matrixOut string
 	var tier0OUs, tier1OUs, tier2OUs, emergency []string
 	var csvNoBOM bool
 	var domain string
@@ -46,7 +47,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			if format != "text" && format != "json" && format != "html" && format != "sarif" && format != "csv" {
 				return newUsageError("--format : text, json, html, sarif ou csv attendu, reçu %q", format)
 			}
-			outs := []string{output, htmlOut, sarifOut, csvOut}
+			outs := []string{output, htmlOut, sarifOut, csvOut, matrixOut}
 			for i := range outs {
 				for j := i + 1; j < len(outs); j++ {
 					if sameFile(outs[i], outs[j]) {
@@ -91,7 +92,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 				eopts.Forest = enrich.NewForestContext(in.Forest)
 			}
 			out := cmd.OutOrStdout()
-			files := analyzeOutputs{json: output, html: htmlOut, sarif: sarifOut, csv: csvOut, csvOpt: csvOpt}
+			files := analyzeOutputs{json: output, html: htmlOut, sarif: sarifOut, csv: csvOut, matrix: matrixOut, csvOpt: csvOpt}
 
 			if in.Forest != nil && domain == "" {
 				if len(tier0OUs)+len(tier1OUs)+len(tier2OUs) > 0 {
@@ -121,7 +122,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			printScore(out, a.rep.Score, a.findings)
 			printTiering(out, a.er.Tiering)
 			printFindings(out, snap, a.findings, a.er.Warnings)
-			files.print(out, csvRows(a.rep))
+			files.print(out, csvRows(a.rep), report.MatrixRows(a.rep, nil))
 			return nil
 		},
 	}
@@ -137,6 +138,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 	fl.StringArrayVar(&tier2OUs, "tier2-ou", nil, "DN d'une UO Tier 2, postes de travail (répétable) ; remplace la détection automatique des UO nommées T2, Tier 2…")
 	fl.StringArrayVar(&emergency, "emergency-account", nil, "compte de secours Tier 0 (« compte » ou « DOMAINE\\compte », répétable) : exclu des règles Protected Users et silos, contrôlé par RMP-PRIV-015 ; le RID 500 l'est toujours")
 	fl.StringVar(&csvOut, "csv", "", "écrire aussi l'export CSV des défauts, un objet par ligne, dans ce fichier (droits 0600)")
+	fl.StringVar(&matrixOut, "matrix-csv", "", "écrire aussi la matrice de conformité (exigence, règle, preuve, statut) au format CSV dans ce fichier (droits 0600)")
 	fl.StringVar(&csvDelim, "csv-delimiter", ";", "séparateur CSV : ; (Excel en français), , ou tab")
 	fl.BoolVar(&csvNoBOM, "csv-no-bom", false, "ne pas écrire le BOM UTF-8 en tête du CSV (Excel en a besoin pour les accents)")
 	return cmd
@@ -157,13 +159,18 @@ func analyzeOne(snap *model.Snapshot, engine *rules.Engine, eopts enrich.Options
 	sortFindings(findings)
 	rep := report.Build(snap, findings, CurrentBuildInfo().Version, time.Now())
 	rep.Tiering = report.TieringOf(er.Tiering)
+	// La matrice ne dépend que des constats ; une erreur ne peut venir que des
+	// fichiers d'exigences embarqués, couverts par les tests.
+	if m, err := compliance.Evaluate(findings); err == nil {
+		rep.Compliance = m
+	}
 	return analysis{snap: snap, er: er, findings: findings, rep: rep}
 }
 
 // analyzeOutputs regroupe les fichiers demandés par -o, --html, --sarif, --csv.
 type analyzeOutputs struct {
-	json, html, sarif, csv string
-	csvOpt                 report.CSVOptions
+	json, html, sarif, csv, matrix string
+	csvOpt                         report.CSVOptions
 }
 
 // write écrit les fichiers demandés, pour un domaine (rep) ou une forêt (fr).
@@ -177,6 +184,7 @@ func (o analyzeOutputs) write(rep *report.Report, fr *report.ForestReport) error
 		{o.html, func(p string) error { return rep.WriteHTMLFile(p) }, func(p string) error { return fr.WriteHTMLFile(p) }},
 		{o.sarif, func(p string) error { return rep.WriteSARIFFile(p) }, func(p string) error { return fr.WriteSARIFFile(p) }},
 		{o.csv, func(p string) error { return rep.WriteCSVFile(p, o.csvOpt) }, func(p string) error { return fr.WriteCSVFile(p, o.csvOpt) }},
+		{o.matrix, func(p string) error { return rep.WriteMatrixCSVFile(p, o.csvOpt) }, func(p string) error { return fr.WriteMatrixCSVFile(p, o.csvOpt) }},
 	}
 	for _, s := range steps {
 		if s.path == "" {
@@ -194,7 +202,7 @@ func (o analyzeOutputs) write(rep *report.Report, fr *report.ForestReport) error
 }
 
 // print rappelle les fichiers écrits (sortie texte).
-func (o analyzeOutputs) print(w io.Writer, csvLines int) {
+func (o analyzeOutputs) print(w io.Writer, csvLines, matrixLines int) {
 	if o.json != "" {
 		fmt.Fprintf(w, "\nRapport JSON : %s\n", o.json)
 	}
@@ -206,6 +214,9 @@ func (o analyzeOutputs) print(w io.Writer, csvLines int) {
 	}
 	if o.csv != "" {
 		fmt.Fprintf(w, "Export CSV : %s (%d ligne(s) de défaut)\n", o.csv, csvLines)
+	}
+	if o.matrix != "" {
+		fmt.Fprintf(w, "Matrice de conformité : %s (%d ligne(s))\n", o.matrix, matrixLines)
 	}
 }
 

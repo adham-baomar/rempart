@@ -1,0 +1,151 @@
+# requirements/cis-ws2022-dc.yaml
+#
+# Exigences du CIS Microsoft Windows Server 2022 Benchmark v5.1.0, relevées dans le PDF du benchmark
+# (CIS_Microsoft_Windows_Server_2022_Benchmark_v5.1.0.pdf) : numéro de section, profil et intitulé vérifiés. Seuls les
+# contrôles que Rempart mesure déjà (en tout ou partie) sont listés ; les
+# intitulés ci-dessous sont des reformulations, pas le texte du CIS.
+#
+# Relation : « exact » = la règle vérifie la valeur recommandée par le CIS ;
+# « related » = la règle recoupe le contrôle avec un seuil plus faible ou un
+# périmètre différent (par exemple : longueur minimale 12 contre 14 au CIS,
+# LSA protégée sans exiger le verrou UEFI). Une exigence liée seulement par des
+# règles « related » est marquée partielle dans la matrice.
+# Profils : L1 = Level 1, NG = Next Generation Windows Security ; DC = contrôleur
+# de domaine, MS = serveur membre.
+framework:
+  id: cis-ws2022-dc
+  title: "CIS Microsoft Windows Server 2022 Benchmark"
+  version: "5.1.0"
+requirements:
+  - id: cis-ws2022-dc:ldap-signing
+    control: "2.3.5.4"
+    confirmed: true
+    profile: "L1 DC"
+    title: "Contrôleur de domaine : exigence de signature du serveur LDAP"
+    rules: [{id: RMP-PROTO-021, relation: exact}]
+  - id: cis-ws2022-dc:ldap-channel-binding
+    control: "2.3.5.3"
+    confirmed: true
+    profile: "L1 DC"
+    title: "Contrôleur de domaine : jeton de liaison de canal LDAP toujours exigé"
+    rules: [{id: RMP-PROTO-022, relation: exact}]
+  - id: cis-ws2022-dc:lm-auth-level
+    control: "2.3.11.7"
+    confirmed: true
+    profile: "L1 DC+MS"
+    title: "Niveau d'authentification LAN Manager : réponses NTLMv2 seulement, LM et NTLM refusés"
+    rules: [{id: RMP-PROTO-023, relation: related}, {id: RMP-PROTO-026, relation: related}]
+  - id: cis-ws2022-dc:no-lm-hash
+    control: "2.3.11.5"
+    confirmed: true
+    profile: "L1 DC+MS"
+    title: "Ne pas stocker le hachage LAN Manager au prochain changement de mot de passe"
+    rules: [{id: RMP-PROTO-027, relation: exact}]
+  - id: cis-ws2022-dc:smb-server-signing
+    control: "2.3.9.2"
+    confirmed: true
+    profile: "L1 DC+MS"
+    title: "Serveur réseau Microsoft : signature numérique des communications (toujours)"
+    rules: [{id: RMP-PROTO-025, relation: exact}]
+  - id: cis-ws2022-dc:ntlm-session-clients
+    control: "2.3.11.9"
+    confirmed: true
+    profile: "L1 DC+MS"
+    title: "Sécurité de session minimale NTLM SSP, clients : NTLMv2 et chiffrement 128 bits exigés"
+    rules: [{id: RMP-PROTO-028, relation: exact}]
+  - id: cis-ws2022-dc:ntlm-session-servers
+    control: "2.3.11.10"
+    confirmed: true
+    profile: "L1 DC+MS"
+    title: "Sécurité de session minimale NTLM SSP, serveurs : NTLMv2 et chiffrement 128 bits exigés"
+    rules: [{id: RMP-PROTO-028, relation: exact}]
+  - id: cis-ws2022-dc:ntlm-audit-incoming
+    control: "2.3.11.11"
+    confirmed: true
+    profile: "L1 DC+MS"
+    title: "Restriction NTLM : audit du trafic NTLM entrant pour tous les comptes"
+    rules: [{id: RMP-PROTO-029, relation: related}]
+  - id: cis-ws2022-dc:ntlm-audit-domain
+    control: "2.3.11.12"
+    confirmed: true
+    profile: "L1 DC"
+    title: "Restriction NTLM : audit de l'authentification NTLM dans le domaine (tout activer)"
+    rules: [{id: RMP-PROTO-029, relation: exact}]
+  - id: cis-ws2022-dc:print-spooler-dc
+    control: "5.1"
+    confirmed: true
+    profile: "L1 DC"
+    title: "Service Spouleur d'impression désactivé sur les contrôleurs de domaine"
+    rules: [{id: RMP-PROTO-024, relation: exact}]
+  - id: cis-ws2022-dc:reversible-encryption
+    control: "1.1.7"
+    confirmed: true
+    profile: "L1 DC+MS"
+    title: "Stockage des mots de passe avec chiffrement réversible désactivé"
+    rules: [{id: RMP-PROTO-003, relation: exact}, {id: RMP-PROTO-008, relation: related}]
+  - id: cis-ws2022-dc:password-length
+    control: "1.1.4"
+    confirmed: true
+    profile: "L1 DC+MS"
+    title: "Longueur minimale du mot de passe : 14 caractères ou plus"
+    rules: [{id: RMP-PROTO-002, relation: related}, {id: RMP-PROTO-007, relation: related}]
+  - id: cis-ws2022-dc:password-complexity
+    control: "1.1.5"
+    confirmed: true
+    profile: "L1 DC+MS"
+    title: "Mot de passe soumis aux exigences de complexité"
+    rules: [{id: RMP-PROTO-002, relation: related}, {id: RMP-PROTO-007, relation: related}]
+  - id: cis-ws2022-dc:lockout-threshold
+    control: "1.2.2"
+    confirmed: true
+    profile: "L1 DC+MS"
+    title: "Seuil de verrouillage de compte : 5 échecs au plus, jamais 0"
+    rules: [{id: RMP-PROTO-004, relation: related}, {id: RMP-PROTO-009, relation: related}]
+  - id: cis-ws2022-dc:audit-advanced-dc
+    control: "17.1.1, 17.1.2, 17.1.3, 17.2.2, 17.2.4, 17.2.5, 17.2.6, 17.4.1, 17.4.2, 17.5.4, 17.5.6"
+    confirmed: true
+    profile: "L1 DC"
+    title: "Stratégie d'audit avancée des contrôleurs de domaine (11 sous-catégories de comptes, annuaire et ouverture de session)"
+    rules: [{id: RMP-PROTO-034, relation: exact}]
+  - id: cis-ws2022-dc:user-right-debug
+    control: "2.2.19"
+    confirmed: true
+    profile: "L1 DC+MS"
+    title: "Droit « Déboguer les programmes » réservé aux administrateurs"
+    rules: [{id: RMP-PROTO-014, relation: related}, {id: RMP-PROTO-015, relation: related}]
+  - id: cis-ws2022-dc:user-right-tcb
+    control: "2.2.4"
+    confirmed: true
+    profile: "L1 DC+MS"
+    title: "Droit « Agir en tant que partie du système d'exploitation » : aucun compte"
+    rules: [{id: RMP-PROTO-014, relation: related}, {id: RMP-PROTO-015, relation: related}]
+  - id: cis-ws2022-dc:user-right-delegation-dc
+    control: "2.2.27"
+    confirmed: true
+    profile: "L1 DC"
+    title: "Droit « Permettre la délégation » réservé aux administrateurs (contrôleurs de domaine)"
+    rules: [{id: RMP-PROTO-014, relation: related}, {id: RMP-PROTO-015, relation: related}]
+  - id: cis-ws2022-dc:lsa-protection
+    control: "18.9.27.2"
+    confirmed: true
+    profile: "NG DC+MS"
+    title: "LSASS exécuté en processus protégé, avec verrou UEFI"
+    rules: [{id: RMP-PROTO-030, relation: related}, {id: RMP-PROTO-031, relation: related}]
+  - id: cis-ws2022-dc:credential-guard-ms
+    control: "18.9.5.5"
+    confirmed: true
+    profile: "NG MS"
+    title: "Credential Guard activé avec verrou UEFI (serveurs membres)"
+    rules: [{id: RMP-PROTO-032, relation: related}]
+  - id: cis-ws2022-dc:laps-backup-ms
+    control: "18.9.26.1"
+    confirmed: true
+    profile: "L1 MS"
+    title: "Windows LAPS : sauvegarde du mot de passe dans Active Directory (serveurs membres)"
+    rules: [{id: RMP-PROTO-010, relation: related}, {id: RMP-PROTO-011, relation: related}]
+  - id: cis-ws2022-dc:smb-client-encryption
+    control: "18.6.8.2"
+    confirmed: true
+    profile: "L1 DC+MS"
+    title: "Client SMB : chiffrement exigé (Require Encryption)"
+    rules: [{id: RMP-PROTO-037, relation: related}]

@@ -88,6 +88,17 @@ func TestAnalyzeSnapshot(t *testing.T) {
 		!strings.HasPrefix(out, "domaine,date_collecte,regle,") {
 		t.Fatalf("--format csv : %d %s", code, out)
 	}
+	matrixPath := filepath.Join(dir, "matrice.csv")
+	if code, out, _ = analyzeCLI(t, path, "--matrix-csv", matrixPath); code != ExitOK || !strings.Contains(out, "Matrice de conformité : "+matrixPath) {
+		t.Fatalf("--matrix-csv : %d %s", code, out)
+	}
+	if b, err := os.ReadFile(matrixPath); err != nil || !strings.HasPrefix(string(b), "\uFEFFdomaine;date_collecte;referentiel;exigence;") ||
+		!strings.Contains(string(b), "vuln1_spn_priv") || !strings.Contains(string(b), "cis-ws2022-dc:") {
+		t.Fatalf("matrice CSV : %v\n%.400s", err, b)
+	}
+	if code, _, _ := analyzeCLI(t, path, "--csv", matrixPath, "--matrix-csv", matrixPath); code != ExitUsage {
+		t.Errorf("fichiers identiques : code %d", code)
+	}
 	if code, _, _ := analyzeCLI(t, path, "--csv", csvPath, "--sarif", csvPath); code != ExitUsage {
 		t.Errorf("même fichier CSV/SARIF : %d", code)
 	}

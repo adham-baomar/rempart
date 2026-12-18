@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/adham75/rempart/internal/compliance"
 	"github.com/adham75/rempart/internal/scoring"
 )
 
@@ -65,10 +66,14 @@ var htmlFuncs = template.FuncMap{
 		}
 		return id
 	},
-	"pct":      func(f float64) string { return fmt.Sprintf("%.0f %%", f*100) },
-	"add":      func(a, b int) int { return a + b },
-	"join":     strings.Join,
-	"mitreURL": mitreURL,
+	"pct":         func(f float64) string { return fmt.Sprintf("%.0f %%", f*100) },
+	"ratePct":     func(f *float64) string { return fmt.Sprintf("%.0f %%", *f*100) },
+	"compLabel":   func(s string) string { return labelOr(compliance.Labels, s) },
+	"compClass":   func(s string) string { return "st-" + s },
+	"statusClass": func(s string) string { return "st-" + s },
+	"add":         func(a, b int) int { return a + b },
+	"join":        strings.Join,
+	"mitreURL":    mitreURL,
 	// Les dates sont affichées dans le fuseau du poste qui produit le rapport.
 	"fmtTime": func(t time.Time) string {
 		if t.IsZero() {

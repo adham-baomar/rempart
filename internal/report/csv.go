@@ -73,6 +73,11 @@ func (r *Report) WriteCSV(w io.Writer, opt CSVOptions) error {
 
 // newCSVWriter écrit le BOM éventuel et l'en-tête.
 func newCSVWriter(w io.Writer, opt CSVOptions) (*csv.Writer, error) {
+	return newCSVWriterHeader(w, opt, CSVHeader)
+}
+
+// newCSVWriterHeader est newCSVWriter avec un en-tête au choix.
+func newCSVWriterHeader(w io.Writer, opt CSVOptions, header []string) (*csv.Writer, error) {
 	delim := opt.Delimiter
 	if delim == 0 {
 		delim = ';'
@@ -88,7 +93,7 @@ func newCSVWriter(w io.Writer, opt CSVOptions) (*csv.Writer, error) {
 	cw := csv.NewWriter(w)
 	cw.Comma = delim
 	cw.UseCRLF = true
-	if err := cw.Write(CSVHeader); err != nil {
+	if err := cw.Write(header); err != nil {
 		return nil, err
 	}
 	return cw, nil

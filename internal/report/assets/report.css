@@ -40,6 +40,7 @@ svg.bar .fill.lvl4, svg.bar .fill.lvl5 { fill: var(--pass); }
 .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid currentColor; white-space: nowrap; }
 .sev-critical { color: var(--crit); } .sev-high { color: var(--high); } .sev-medium { color: var(--med); }
 .sev-low { color: var(--low); } .sev-info { color: var(--info); }
+.st-non_compliant { color: var(--fail); } .st-compliant { color: var(--pass); } .st-not_applicable { color: var(--na); } .st-accepted { color: var(--accent); }
 .st-fail { color: var(--fail); } .st-pass { color: var(--pass); } .st-not_evaluated { color: var(--na); } .st-error { color: var(--err); }
 .tier0 { color: var(--crit); }
 .counts { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 8px; }
@@ -70,3 +71,5 @@ footer { padding: 28px 20px 40px; font-size: 13px; }
   .panel, details.finding { border-color: #bbb; break-inside: avoid; }
   pre { white-space: pre-wrap; }
 }
+
+details.comp { margin-top: 12px; } details.comp summary { cursor: pointer; padding: 4px 0; } details.comp td { vertical-align: top; }

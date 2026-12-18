@@ -5,6 +5,26 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
+### Ajouté (v2.0-alpha, étape 1 : matrice de conformité)
+
+- Matrice de conformité : pour chaque exigence d'un référentiel, les règles qui la
+  vérifient, leur statut et la preuve (objet, valeur lue, source de collecte). Statuts :
+  conforme, en défaut, non évalué, non applicable (règles sans objet dans leur portée),
+  accepté (réservé à l'étape 2, acceptation de risque). Un défaut l'emporte sur une règle
+  non évaluée. Les points de contrôle ANSSI sont déduits de `references.anssi` des règles ;
+  les contrôles CIS viennent de `requirements/cis-ws2022-dc.yaml` (benchmark Windows
+  Server 2022 v5.1.0, 23 exigences) et `requirements/cis-ws2025-dc.yaml` (Windows Server
+  2025 v2.1.1, 22 exigences). Numéros de section et profils relevés dans les PDF des
+  benchmarks ; une règle plus souple que le CIS (seuil plus bas, périmètre réduit) est liée
+  en « related », donc l'exigence est marquée partielle. Le 2025 n'a plus le contrôle sur le
+  hachage LM et renumérote le niveau d'authentification LAN Manager (2.3.11.6).
+- `analyze --matrix-csv <fichier>` : export CSV (une ligne par exigence, règle et objet en
+  défaut ; mêmes options `--csv-delimiter` et `--csv-no-bom`). Sur une collecte de forêt,
+  toutes les lignes portent le domaine.
+- Rapport HTML : section « Conformité aux référentiels » (synthèse par référentiel et
+  détail par exigence). Rapport JSON : bloc facultatif `compliance` (`report_version` reste
+  1, schéma complété).
+
 ## [1.9.0] - 2026-12-18
 
 111 règles (2 nouvelles). Chiffrement SMB des contrôleurs de domaine et audit avancé

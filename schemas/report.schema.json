@@ -117,6 +117,60 @@
         }
       }
     },
+    "compliance": {
+      "description": "Matrice de conformité par exigence (v2.0) ; absente des rapports antérieurs.",
+      "type": "object",
+      "required": ["frameworks", "requirements"],
+      "properties": {
+        "frameworks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "title", "total", "by_status"],
+            "properties": {
+              "id": { "type": "string" }, "title": { "type": "string" }, "version": { "type": "string" },
+              "total": { "type": "integer" },
+              "by_status": { "type": "object", "additionalProperties": { "type": "integer" } },
+              "rate": { "type": "number", "minimum": 0, "maximum": 1 }
+            }
+          }
+        },
+        "requirements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "framework", "control", "confirmed", "title", "status", "coverage", "rules"],
+            "properties": {
+              "id": { "type": "string" }, "framework": { "type": "string" }, "control": { "type": "string" },
+              "confirmed": { "type": "boolean" }, "profile": { "type": "string" }, "title": { "type": "string" }, "level": { "type": "integer" },
+              "status": { "enum": ["compliant", "non_compliant", "not_evaluated", "not_applicable", "accepted"] },
+              "partial": { "type": "boolean" }, "coverage": { "type": "string" },
+              "rules": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["id", "relation", "title", "status", "checked", "failing", "sources", "evidence"],
+                  "properties": {
+                    "id": { "type": "string" }, "relation": { "enum": ["exact", "related"] }, "title": { "type": "string" },
+                    "status": { "enum": ["pass", "fail", "not_evaluated", "error"] }, "reason": { "type": "string" },
+                    "checked": { "type": "integer" }, "failing": { "type": "integer" },
+                    "sources": { "type": "array", "items": { "type": "string" } },
+                    "evidence": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["object", "value", "message"],
+                        "properties": { "object": { "type": "string" }, "value": { "type": "string" }, "message": { "type": "string" } }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "tiering": {
       "description": "UO de tiering retenues (v1.2) ; absent des rapports antérieurs.",
       "type": "object",

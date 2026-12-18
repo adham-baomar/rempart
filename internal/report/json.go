@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/adham75/rempart/internal/compliance"
 	"github.com/adham75/rempart/internal/enrich"
 	"github.com/adham75/rempart/internal/fsutil"
 	"github.com/adham75/rempart/internal/model"
@@ -41,6 +42,9 @@ type Report struct {
 	// Tiering : arborescence de tiering retenue (absente des rapports
 	// antérieurs à la v1.2).
 	Tiering *Tiering `json:"tiering,omitempty"`
+	// Compliance : matrice de conformité par exigence (absente des rapports
+	// antérieurs à la v2.0).
+	Compliance *compliance.Matrix `json:"compliance,omitempty"`
 }
 
 // Tiering résume les UO de tiering retenues pour l'analyse.
