@@ -5,6 +5,13 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
+## [1.9.0] - 2026-12-18
+
+111 règles (2 nouvelles). Chiffrement SMB des contrôleurs de domaine et audit avancé
+évalué avec les défauts de Windows. Une nouvelle collecte est nécessaire pour les valeurs
+SMB du registre des DC ; le format du snapshot reste en version 1 (champs facultatifs
+`legacy_audit` et `smb_*`). Un ancien snapshot reste lisible.
+
 ### Ajouté
 
 - Chiffrement SMB des contrôleurs de domaine (v1.9, étape 1). Le registre de chaque DC
