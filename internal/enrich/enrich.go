@@ -25,7 +25,11 @@ type Result struct {
 	Groups      []Group
 	Templates   []Template
 	Authorities []Authority
-	Trusts      []Trust
+	// CRLs et NTAuthCertificates : CRL de l'annuaire et certificats de
+	// NTAuthCertificates (vides si AD CS est absent).
+	CRLs               []CRL
+	NTAuthCertificates []NTAuthCertificate
+	Trusts             []Trust
 	// PasswordPolicies : PSO enrichies (vide si aucune ou non collectées).
 	PasswordPolicies []PasswordPolicy
 	// ControlEdges et ControlPaths : contrôle des objets via leurs ACL (vides
@@ -98,6 +102,7 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	r.Domains = enrichDomain(snap)
 	r.Users, r.Computers, r.Groups = enrichAccounts(snap, r.Directory, now)
 	applyAuthN(snap, r.Users, r.Domains)
+	emergencyWarnings := applyEmergency(snap, r.Users, opt.EmergencyAccounts, opt.Forest != nil)
 	r.PasswordPolicies = enrichPSO(snap, r.Directory, r.Users, r.Computers)
 	r.Tiering = detectTiering(snap, opt)
 	r.MemberServers = r.Tiering.applyTiers(snap, r.Users, r.Computers, r.Groups)
@@ -129,6 +134,10 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	r.ScriptSecrets, scripts = enrichScriptSecrets(snap, r.Accounts)
 	r.Trusts = enrichTrusts(snap.Trusts, now)
 	r.Templates, r.Authorities, r.Warnings = enrichADCS(snap.ADCS, r.Directory, now)
+	r.CRLs, r.NTAuthCertificates = enrichCRLs(snap.ADCS, now), enrichNTAuth(snap.ADCS, now)
+	if why := crlsUnavailable(snap); why != "" {
+		r.Unavailable["crls"] = why
+	}
 	var warns []string
 	var examined int
 	r.ControlEdges, examined, warns = r.Directory.ControlEdges(snap, r.Schema)
@@ -138,6 +147,7 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	r.Examined["managed_service_accounts"] = len(r.ManagedServiceAccounts)
 	r.Examined["laps_readers"] = len(r.LAPSReaders)
 	r.Warnings = append(r.Warnings, r.Tiering.Warnings...)
+	r.Warnings = append(r.Warnings, emergencyWarnings...)
 	r.ControlPaths = r.Directory.ControlPaths(r.ControlEdges)
 	if r.ControlPaths == nil {
 		r.ControlPaths = []ControlPath{}

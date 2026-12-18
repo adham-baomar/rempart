@@ -1,0 +1,171 @@
+# rules/adcs/crl/RMP-PKI-015.yaml
+id: RMP-PKI-015
+schema_version: 1
+revision: 1
+status: stable
+title: Liste de révocation de base expirée, non republiée à temps ou expirant dans moins de 48 heures
+description: >
+  Chaque autorité active publie sa CRL de base dans l'annuaire
+  (CN=CDP,CN=Public Key Services) et, souvent, sur un point HTTP interne. Quand
+  cette CRL expire, toute vérification de révocation d'un certificat de la chaîne
+  échoue : ouverture de session par carte à puce et PKINIT, LDAPS avec
+  authentification client, 802.1X, VPN et signature de code sont refusés (échec
+  fermé), ou acceptent des certificats révoqués (échec ouvert). En environnement
+  isolé, l'AC racine hors ligne n'a aucun mécanisme automatique : sa CRL doit être
+  re-signée et republiée à la main. La règle signale une CRL de base expirée, une
+  CRL dont la date « Next CRL Publish » (1.3.6.1.4.1.311.21.4) est dépassée alors
+  qu'elle est encore valide (l'AC aurait dû publier), ou, sans cette extension,
+  une CRL qui expire dans moins de 48 heures. Les dates sont comparées à l'heure
+  de la collecte, pour qu'une analyse différée hors ligne donne le même résultat.
+i18n:
+  en:
+    title: Base CRL expired, overdue for publication or expiring within 48 hours
+    remediation_summary: >
+      Publish a new base CRL from the issuing CA (or re-sign it on the offline root),
+      then republish it to Active Directory and to every internal HTTP CDP.
+category: pki_adcs
+severity: high
+anssi_level: 3
+weight: 5
+saturation: 2
+tiering: any
+tags: [adcs, crl, revocation, air-gapped, availability]
+references:
+  mitre:
+    - T1649
+  links:
+    - https://learn.microsoft.com/windows-server/networking/core-network-guide/cncg/server-certs/configure-the-cdp-and-aia-extensions-on-ca1
+target:
+  # crls : une entrée par CRL (base ou delta) lue dans l'annuaire (source
+  # ldap_cdp, objets cRLDistributionPoint) ; source et location prévoient les
+  # CRL lues par HTTP (étape suivante de la v1.8).
+  collection: crls
+  requires: [ldap, ldap_adcs, ldap_cdp]
+condition:
+  engine: expr
+  # issuerActive : signature de la CRL vérifiée avec un certificat d'autorité de
+  # l'annuaire (autorités d'entreprise, racines, AIA, NTAuth) encore valide.
+  # publishOverdue : « Next CRL Publish » dépassée de plus de 2 heures.
+  # Les CRL delta (validité courte par conception) sont traitées à part.
+  where: |
+    obj.kind == "base" && obj.parsed && obj.issuerActive
+    && (obj.expired || obj.publishOverdue || (!obj.hasNextPublish && obj.hoursRemaining < 48))
+evidence:
+  fields:
+    - issuer
+    - source
+    - location
+    - nextUpdate
+    - hoursRemaining
+    - publishOverdue
+  message: >-
+    CRL de « {{ .issuer }} » ({{ .source }} : {{ .location }}) : prochaine mise à jour {{ .nextUpdate }}{{ if lt .hoursRemaining 0 }}, expirée ({{ .hoursRemaining }} h){{ else }}, {{ .hoursRemaining }} h restantes{{ end }}{{ if .publishOverdue }}, republication en retard{{ end }}.
+remediation:
+  summary: >
+    Autorité en ligne : vérifier le service certsvc et l'accès en écriture aux
+    emplacements de publication, puis publier une nouvelle CRL (certutil -CRL).
+    Racine hors ligne : re-signer la CRL sur la racine (certutil -CRL), la
+    transporter par le circuit d'échange validé, la publier dans l'annuaire
+    (certutil -dspublish) et sur chaque CDP HTTP. Planifier la re-signature avant
+    la date « Next CRL Publish » et allonger le chevauchement (CRLOverlapPeriod)
+    si le circuit d'échange est lent.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PKI-015 - Diagnostic des CRL publiées dans l'annuaire et republication.
+    .DESCRIPTION
+        Sans paramètre : lecture seule. Lit chaque objet cRLDistributionPoint de
+        CN=CDP,CN=Public Key Services et affiche ThisUpdate / NextUpdate de la CRL
+        de base (décodage DER, indépendant de la langue de certutil).
+        -CAHost/-CAName : demande à l'autorité en ligne de publier une nouvelle CRL.
+        -CrlFile        : publie dans l'annuaire une CRL re-signée sur la racine hors
+                          ligne (certutil -dspublish). L'objet existant est sauvegardé.
+        Simulation par défaut (équivalent de -WhatIf) ; -Apply pour exécuter.
+    .EXAMPLE
+        .\RMP-PKI-015.ps1
+        .\RMP-PKI-015.ps1 -CAHost 'ca01.corp.local' -CAName 'CORP-SUBCA' -Apply
+        .\RMP-PKI-015.ps1 -CrlFile 'E:\transfert\CORP-ROOT.crl' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string] $CAHost,
+        [string] $CAName,
+        [string] $CrlFile,
+        [int] $WarningHours = 48,
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true }
+
+    # Lit l'en-tête DER à $pos : renvoie l'étiquette, la longueur et la position du contenu.
+    function Read-Der([byte[]] $b, [int] $pos) {
+        $tag = $b[$pos]; $len = [int]$b[$pos + 1]; $off = $pos + 2
+        if ($len -band 0x80) {
+            $n = $len -band 0x7F; $len = 0
+            for ($i = 0; $i -lt $n; $i++) { $len = ($len -shl 8) -bor $b[$off + $i] }
+            $off += $n
+        }
+        [pscustomobject]@{ Tag = $tag; Length = $len; Content = $off; Next = $off + $len }
+    }
+    function Read-DerTime([byte[]] $b, $h) {
+        $s = [Text.Encoding]::ASCII.GetString($b, $h.Content, $h.Length)
+        $fmt = if ($h.Tag -eq 0x17) { 'yyMMddHHmmssZ' } else { 'yyyyMMddHHmmssZ' }
+        [datetime]::ParseExact($s, $fmt, [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal)
+    }
+    # CertificateList ::= SEQUENCE { tbsCertList SEQUENCE { version?, signature, issuer, thisUpdate, nextUpdate?, ... } }
+    function Get-CrlDates([byte[]] $b) {
+        $outer = Read-Der $b 0
+        $tbs = Read-Der $b $outer.Content
+        $h = Read-Der $b $tbs.Content
+        if ($h.Tag -eq 0x02) { $h = Read-Der $b $h.Next }   # version
+        $h = Read-Der $b $h.Next                             # signature -> issuer
+        $this = Read-Der $b $h.Next
+        $next = Read-Der $b $this.Next
+        [pscustomobject]@{
+            ThisUpdate = Read-DerTime $b $this
+            NextUpdate = if ($next.Tag -in 0x17, 0x18) { Read-DerTime $b $next } else { $null }
+        }
+    }
+
+    $config = (Get-ADRootDSE).configurationNamingContext
+    $cdp = "CN=CDP,CN=Public Key Services,CN=Services,$config"
+    $now = (Get-Date).ToUniversalTime()
+    Get-ADObject -SearchBase $cdp -LDAPFilter '(objectClass=cRLDistributionPoint)' -Properties certificateRevocationList |
+        Where-Object { $_.certificateRevocationList } | ForEach-Object {
+            $d = Get-CrlDates ([byte[]]$_.certificateRevocationList)
+            $left = if ($d.NextUpdate) { [int][math]::Floor(($d.NextUpdate - $now).TotalHours) } else { $null }
+            [pscustomobject]@{
+                Object     = $_.DistinguishedName
+                ThisUpdate = $d.ThisUpdate
+                NextUpdate = $d.NextUpdate
+                HoursLeft  = $left
+                Status     = if ($null -eq $left) { 'sans NextUpdate' } elseif ($left -lt 0) { 'EXPIRÉE' } elseif ($left -lt $WarningHours) { 'À REPUBLIER' } else { 'OK' }
+            }
+        } | Sort-Object HoursLeft | Format-Table -AutoSize
+
+    if ($CAHost -and $CAName) {
+        $cfg = "$CAHost\$CAName"
+        if ($PSCmdlet.ShouldProcess($cfg, 'certutil -CRL (publication d''une nouvelle CRL de base)')) {
+            & certutil.exe -config $cfg -CRL
+            if ($LASTEXITCODE -ne 0) { throw "certutil -CRL a échoué sur $cfg" }
+            Write-Host "Nouvelle CRL publiée par $cfg. Vérifier aussi la copie vers les CDP HTTP."
+        }
+    }
+    if ($CrlFile) {
+        if (-not (Test-Path -LiteralPath $CrlFile)) { throw "Fichier introuvable : $CrlFile" }
+        $backup = Join-Path $BackupDirectory ("RMP-PKI-015-CDP-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.xml')
+        Get-ADObject -SearchBase $cdp -LDAPFilter '(objectClass=cRLDistributionPoint)' -Properties certificateRevocationList, deltaRevocationList |
+            Export-Clixml -Path $backup -WhatIf:$false
+        Write-Host "Sauvegarde des objets CDP : $backup"
+        if ($PSCmdlet.ShouldProcess($CrlFile, 'certutil -dspublish -f (publication dans l''annuaire)')) {
+            & certutil.exe -dspublish -f $CrlFile
+            if ($LASTEXITCODE -ne 0) { throw "certutil -dspublish a échoué pour $CrlFile" }
+            Write-Host "CRL publiée dans l'annuaire. La copier aussi sur chaque CDP HTTP interne."
+        }
+    }

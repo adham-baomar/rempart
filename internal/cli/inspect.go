@@ -21,7 +21,7 @@ import (
 )
 
 func newInspectCommand(a *app) *cobra.Command {
-	var tier0OUs, tier1OUs, tier2OUs []string
+	var tier0OUs, tier1OUs, tier2OUs, emergency []string
 	var domain string
 	cmd := &cobra.Command{
 		Use:   "inspect <snapshot.json>",
@@ -46,7 +46,7 @@ func newInspectCommand(a *app) *cobra.Command {
 				snaps = []*model.Snapshot{snap}
 			}
 			out := cmd.OutOrStdout()
-			eopts := enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs}
+			eopts := enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs, EmergencyAccounts: emergency}
 			if in.Forest != nil {
 				printForestInspect(out, in.Forest)
 				eopts.Forest = enrich.NewForestContext(in.Forest)
@@ -65,6 +65,7 @@ func newInspectCommand(a *app) *cobra.Command {
 	cmd.Flags().StringArrayVar(&tier1OUs, "tier1-ou", nil, "DN d'une UO Tier 1 (répétable) ; remplace la détection automatique")
 	cmd.Flags().StringArrayVar(&tier0OUs, "tier0-ou", nil, "DN d'une UO Tier 0 (répétable) ; remplace la détection automatique")
 	cmd.Flags().StringArrayVar(&tier2OUs, "tier2-ou", nil, "DN d'une UO Tier 2 (répétable) ; remplace la détection automatique")
+	cmd.Flags().StringArrayVar(&emergency, "emergency-account", nil, "compte de secours Tier 0 (répétable) ; le RID 500 l'est toujours")
 	return cmd
 }
 

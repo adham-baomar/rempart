@@ -390,6 +390,17 @@ func printDomainSummary(w io.Writer, s *model.Snapshot, single bool) {
 			}
 			fmt.Fprintf(w, "  AD CS         %d modèles, %d autorités d'entreprise%s, %d certificats NTAuth\n",
 				len(a.Templates), len(a.EnrollmentServices), reg, ntauthCount(a))
+			if a.CDPRead {
+				base, delta := 0, 0
+				for _, c := range a.CRLs {
+					if c.Kind == model.CRLKindDelta {
+						delta++
+					} else {
+						base++
+					}
+				}
+				fmt.Fprintf(w, "  CRL           %d de base, %d delta (annuaire, CN=CDP)\n", base, delta)
+			}
 		} else {
 			fmt.Fprintf(w, "  AD CS         non installé\n")
 		}

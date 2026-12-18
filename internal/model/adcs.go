@@ -49,6 +49,10 @@ type ADCS struct {
 	// leur descripteur : un droit d'écriture sur l'un d'eux suffit à créer un
 	// modèle ou une autorité malveillants (ESC5).
 	Containers []Object `json:"containers"`
+	// CRLs : listes de révocation publiées sous CN=CDP (source ldap_cdp) ;
+	// CDPRead est vrai si ce conteneur a été lu (absent compris).
+	CRLs    []CRL `json:"crls,omitempty"`
+	CDPRead bool  `json:"cdp_read,omitempty"`
 }
 
 // Drapeaux de msPKI-Certificate-Name-Flag ([MS-CRTD] §2.28).
@@ -222,7 +226,21 @@ type CARegistry struct {
 	// EnrollmentAgentRights : restrictions des agents d'inscription (descripteur
 	// à ACE de rappel) ; vide si aucune restriction n'est définie.
 	EnrollmentAgentRights []byte `json:"enrollment_agent_rights,omitempty"`
-	Error                 string `json:"error,omitempty"`
+	// RoleSeparationEnabled : séparation des rôles imposée (certutil -setreg
+	// CA\RoleSeparationEnabled 1) ; 0 si la valeur est absente.
+	RoleSeparationEnabled uint32 `json:"role_separation_enabled"`
+	// AuditFilter : événements d'audit de l'autorité (127 = les sept catégories).
+	AuditFilter uint32 `json:"audit_filter"`
+	// Périodes de publication des CRL (« Weeks », « Days », « Hours »…), 0 si
+	// la valeur est absente.
+	CRLPeriod           string `json:"crl_period,omitempty"`
+	CRLPeriodUnits      uint32 `json:"crl_period_units,omitempty"`
+	CRLDeltaPeriod      string `json:"crl_delta_period,omitempty"`
+	CRLDeltaPeriodUnits uint32 `json:"crl_delta_period_units,omitempty"`
+	// Extended : les valeurs ci-dessus ont été lues (collecte v1.8 ou plus) ;
+	// faux pour un snapshot plus ancien.
+	Extended bool   `json:"extended,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 // Drapeaux du registre de l'autorité (valeurs de certsrv.h, reprises par

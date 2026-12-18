@@ -27,6 +27,7 @@ const (
 	SourceLDAPSD      = "ldap_sd"     // descripteurs de sécurité lus
 	SourceLDAPSchema  = "ldap_schema" // schéma et droits étendus lus
 	SourceLDAPADCS    = "ldap_adcs"   // configuration AD CS lue (même si AD CS est absent)
+	SourceLDAPCDP     = "ldap_cdp"    // CRL publiées dans l'annuaire (CN=CDP) lues
 	SourceSMBSysvol   = "smb_sysvol"
 	SourceRPCCA       = "rpc_ca"
 	SourceRPCRegistry = "rpc_registry"

@@ -51,7 +51,7 @@ condition:
   #   MaxTicketAge du domaine ; 0 = illimitée.
   where: |
     obj.enabled && obj.privileged && !obj.isManagedServiceAccount
-    && obj.rid != 500 && obj.rid != 502
+    && !obj.emergency && obj.rid != 500 && obj.rid != 502
     && (!obj.authnSiloEnforced || !obj.authnPolicyEnforced || !obj.authnPolicyRestrictsFrom
         || obj.tgtLifetimeMinutes == 0 || obj.tgtLifetimeMinutes > 240)
 evidence:
@@ -75,7 +75,8 @@ remediation:
     support des revendications et du blindage Kerberos (FAST) sur les DC et les
     clients, laisser silo et stratégie en mode audit en surveillant le journal
     Microsoft-Windows-Authentication/AuthenticationPolicyFailures-DomainController
-    (événements 105 et 305), puis les appliquer. Garder le compte RID 500 hors silo comme compte de secours.
+    (événements 105 et 305), puis les appliquer. Garder le compte RID 500 et les comptes de secours déclarés par
+    --emergency-account hors silo (RMP-PRIV-015 contrôle leurs protections).
   effort: 4
   powershell: |
     #Requires -Version 5.1

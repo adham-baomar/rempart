@@ -1008,7 +1008,41 @@ func batchCases() []batchCase {
 			dch("DC02$"),
 		), []string{"DC01$"}, "ne prend pas en charge le blindage Kerberos (niveau 0 : non pris en charge, source : registre du DC (non configuré : défaut de Windows))."},
 
-		{"RMP-TIER-001", enrich.Result{Users: users(
+		{"RMP-PKI-015", enrich.Result{CRLs: []enrich.CRL{
+			crl("HIT-EXPIRED", func(c *enrich.CRL) { c.Expired, c.HoursRemaining = true, -5 }),
+			crl("HIT-OVERDUE", func(c *enrich.CRL) { c.PublishOverdue = true }),
+			crl("HIT-ROOT48", func(c *enrich.CRL) { c.HasNextPublish, c.NextPublish, c.HoursRemaining = false, "", 30 }),
+			crl("OK-ROOT", func(c *enrich.CRL) { c.HasNextPublish, c.NextPublish, c.HoursRemaining = false, "", 2000 }),
+			crl("OK-SOON-PLANNED", func(c *enrich.CRL) { c.HoursRemaining = 20 }),
+			crl("OK-DELTA", func(c *enrich.CRL) { c.Kind, c.Expired, c.HoursRemaining = "delta", true, -1 }),
+			crl("OK-OLD-KEY", func(c *enrich.CRL) { c.IssuerActive, c.Expired, c.HoursRemaining = false, true, -900 }),
+			crl("OK-UNPARSED", func(c *enrich.CRL) { c.Parsed, c.IssuerActive, c.Expired = false, false, true }),
+		}}, []string{"HIT-EXPIRED", "HIT-OVERDUE", "HIT-ROOT48"},
+			"CRL de « CN=HIT-EXPIRED » (ldap : ldap:///CN=HIT-EXPIRED,CN=CA01,CN=CDP,CN=Public Key Services,CN=Services,CN=Configuration,DC=corp,DC=local) : prochaine mise à jour 2026-12-18 07:00 UTC, expirée (-5 h)."},
+		{"RMP-PKI-018", enrich.Result{NTAuthCertificates: []enrich.NTAuthCertificate{
+			ntauth("CN=CORP-CA", "autorité d'entreprise CORP-CA", false),
+			ntauth("CN=OLD-CA", "autorité d'entreprise OLD-CA", true),
+			ntauth("CN=ROGUE-CA", "autorité inconnue de l'annuaire", false),
+			ntauth("CN=CORP-ROOT", "autorité racine ou AIA de l'annuaire, sans service d'inscription", false),
+		}}, []string{"CN=CORP-ROOT", "CN=OLD-CA", "CN=ROGUE-CA"}, "CN=CORP-ROOT (SHA1 AA11, expire le 2030-01-01 00:00 UTC) : autorité racine ou AIA de l'annuaire, sans service d'inscription."},
+		{"RMP-PKI-019", enrich.Result{Authorities: []enrich.Authority{
+			ca("HIT-CA", func(a *enrich.Authority) { a.RegistryExtended = true }),
+			ca("OK-SEPARATED", func(a *enrich.Authority) { a.RegistryExtended, a.RoleSeparation = true, true }),
+			ca("OK-OLD-SNAPSHOT", func(*enrich.Authority) {}),
+			ca("OK-NOREG", func(a *enrich.Authority) { a.RegistryRead, a.RegistryExtended = false, true }),
+		}}, []string{"HIT-CA"}, "Autorité « HIT-CA » (hit-ca.corp.local) : RoleSeparationEnabled absent ou à 0."},
+		{"RMP-PKI-020", enrich.Result{Authorities: []enrich.Authority{
+			ca("HIT-CA", func(a *enrich.Authority) {
+				a.RegistryExtended, a.AuditFilter = true, 0
+				a.AuditMissing = []string{"démarrage et arrêt du service", "modification de la configuration"}
+			}),
+			ca("OK-CA", func(a *enrich.Authority) { a.RegistryExtended, a.AuditFilter, a.AuditMissing = true, 127, []string{} }),
+			ca("OK-OLD-SNAPSHOT", func(*enrich.Authority) {}),
+		}}, []string{"HIT-CA"}, "AuditFilter = 0, non audité : démarrage et arrêt du service, modification de la configuration."},
+		{"RMP-PRIV-015", enrich.Result{Users: emergencyUsers()}, []string{"hit_rid500", "hit_used", "hit_weak"},
+			"hit_rid500 (compte de secours, RID 500) : délégation possible."},
+
+		{"RMP-TIER-001", enrich.Result{Users: append(users(
 			acct("hit_adm", priv),
 			acct("hit_svc", priv, withSPN),
 			acct("ok_pu", priv, func(a *enrich.Account) { a.ProtectedUsers = true }),
@@ -1017,8 +1051,8 @@ func batchCases() []batchCase {
 			acct("ok_disabled", priv, disabled),
 			acct("ok_user"),
 			msa(acct("ok_gmsa", priv)),
-		)}, []string{"hit_adm", "hit_svc"}, "hit_adm : Tier 0 via Domain Admins, hors Protected Users."},
-		{"RMP-TIER-002", enrich.Result{Users: tier2Users()}, []string{"hit_audit", "hit_long", "hit_nosilo", "hit_nouser", "hit_open"},
+		), emergencyUser("ok_breakglass"))}, []string{"hit_adm", "hit_svc"}, "hit_adm : Tier 0 via Domain Admins, hors Protected Users."},
+		{"RMP-TIER-002", enrich.Result{Users: append(tier2Users(), emergencyUser("ok_breakglass"))}, []string{"hit_audit", "hit_long", "hit_nosilo", "hit_nouser", "hit_open"},
 			"hit_audit : silo « Silo-T0 » (silo en audit), stratégie « Pol-T0 », TGT de 120 min (stratégie « Pol-T0 »)."},
 
 		{"RMP-PROTO-001", enrich.Result{Domains: []enrich.Domain{domain(func(d *enrich.Domain) { d.MachineAccountQuota = 10 })}},
@@ -1046,7 +1080,7 @@ func TestBatchRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema, model.SourceLDAPForest, model.SourceLDAPAuthN}}}
+	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema, model.SourceLDAPForest, model.SourceLDAPAuthN, model.SourceLDAPCDP}}}
 	for _, tc := range batchCases() {
 		t.Run(tc.id, func(t *testing.T) {
 			c, err := Compile(byID(t, rs, tc.id))
@@ -1110,6 +1144,8 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.ExternalTier0Members = slices.DeleteFunc(slices.Clone(er.ExternalTier0Members), func(m enrich.ForeignMember) bool { return in(m.Name) })
 	er.ForestTier0Members = slices.DeleteFunc(slices.Clone(er.ForestTier0Members), func(m enrich.ForeignMember) bool { return in(m.Name) })
 	er.ForestAdminGroups = slices.DeleteFunc(slices.Clone(er.ForestAdminGroups), func(g enrich.ForestAdminGroup) bool { return in(g.Name) })
+	er.CRLs = slices.DeleteFunc(slices.Clone(er.CRLs), func(c enrich.CRL) bool { return in(c.Name) })
+	er.NTAuthCertificates = slices.DeleteFunc(slices.Clone(er.NTAuthCertificates), func(n enrich.NTAuthCertificate) bool { return in(n.Name) })
 	return er
 }
 
@@ -1128,8 +1164,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 94 {
-		t.Errorf("%d règles intégrées, 94 attendues", len(rs))
+	if len(rs) != 99 {
+		t.Errorf("%d règles intégrées, 99 attendues", len(rs))
 	}
 }
 
@@ -1184,4 +1220,59 @@ func tier2Users() []enrich.User {
 		rid500, gmsa,
 		{Account: acct("ok_user")},
 	}
+}
+
+// crl construit une CRL de base valide, signée par une autorité active, dont
+// la prochaine publication est planifiée.
+func crl(name string, f func(*enrich.CRL)) enrich.CRL {
+	dn := "CN=" + name + ",CN=CA01,CN=CDP,CN=Public Key Services,CN=Services,CN=Configuration,DC=corp,DC=local"
+	c := enrich.CRL{
+		Name: name, DistinguishedName: dn, Host: "CA01", Kind: "base", Issuer: "CN=" + name,
+		Source: "ldap", Location: "ldap:///" + dn, Parsed: true, SignatureVerified: true, IssuerActive: true,
+		ThisUpdate: "2026-12-11 07:00 UTC", NextUpdate: "2026-12-18 07:00 UTC", NextPublish: "2026-12-17 07:00 UTC",
+		HasNextPublish: true, HoursRemaining: 100,
+	}
+	f(&c)
+	return c
+}
+
+func ntauth(subject, origin string, expired bool) enrich.NTAuthCertificate {
+	n := enrich.NTAuthCertificate{Name: subject, Subject: subject, SHA1: "AA11", NotAfter: "2030-01-01 00:00 UTC", Expired: expired, Origin: origin}
+	if ca, ok := strings.CutPrefix(origin, "autorité d'entreprise "); ok {
+		n.EnterpriseCA = ca
+	}
+	return n
+}
+
+// emergencyUsers : comptes pour RMP-PRIV-015.
+func emergencyUsers() []enrich.User {
+	sound := func(name string, opts ...func(*enrich.Account)) enrich.User {
+		u := enrich.User{Account: acct(name, append([]func(*enrich.Account){priv, func(a *enrich.Account) {
+			a.NotDelegated, a.LastLogonDays, a.PasswordAgeDays = true, 200, 100
+		}}, opts...)...)}
+		u.Emergency, u.EmergencySource, u.EmergencyGaps = true, "déclaré (--emergency-account)", []string{}
+		return u
+	}
+	withGaps := func(u enrich.User, gaps ...string) enrich.User {
+		u.EmergencyGaps = gaps
+		return u
+	}
+	rid500 := withGaps(sound("hit_rid500", func(a *enrich.Account) { a.RID = 500 }), "délégation possible")
+	rid500.SAMAccountName, rid500.EmergencySource = "hit_rid500", "RID 500"
+	out := []enrich.User{
+		rid500,
+		withGaps(sound("hit_used"), "utilisé il y a 2 jour(s) sans changement de mot de passe depuis (mot de passe de 40 jour(s))"),
+		withGaps(sound("hit_weak"), "2 SPN (Kerberoasting)", "RC4 ou DES accepté pour Kerberos"),
+		sound("ok_sealed"),
+		withGaps(sound("ok_disabled", disabled), "délégation possible"),
+		{Account: acct("ok_regular", priv)},
+	}
+	return out
+}
+
+// emergencyUser : compte de secours déclaré, privilégié, hors Protected Users et silo.
+func emergencyUser(name string) enrich.User {
+	u := enrich.User{Account: acct(name, priv)}
+	u.Emergency, u.EmergencySource, u.EmergencyGaps = true, "déclaré (--emergency-account)", []string{}
+	return u
 }

@@ -185,6 +185,7 @@ func (s *Session) CollectADCS(context.Context, *ldapc.RootDSE, ldapc.CollectOpti
 			Object: model.Object{DN: "CN=CORP-CA,CN=Enrollment Services," + pks, Name: "CORP-CA"},
 			CAName: "CORP-CA", DNSHostName: "ca01.corp.test", Templates: []string{"User"},
 		}},
+		CDPRead: true, CRLs: []model.CRL{},
 	}, nil, nil
 }
 

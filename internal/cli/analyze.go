@@ -35,7 +35,7 @@ var severityOrder = map[string]int{"critical": 0, "high": 1, "medium": 2, "low":
 
 func newAnalyzeCommand(a *app) *cobra.Command {
 	var rulesDir, format, output, htmlOut, sarifOut, csvOut, csvDelim string
-	var tier0OUs, tier1OUs, tier2OUs []string
+	var tier0OUs, tier1OUs, tier2OUs, emergency []string
 	var csvNoBOM bool
 	var domain string
 	cmd := &cobra.Command{
@@ -85,7 +85,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			eopts := enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs}
+			eopts := enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs, EmergencyAccounts: emergency}
 			if in.Forest != nil {
 				// Résolution des comptes des autres domaines (règles inter-domaines).
 				eopts.Forest = enrich.NewForestContext(in.Forest)
@@ -135,6 +135,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 	fl.StringArrayVar(&tier1OUs, "tier1-ou", nil, "DN d'une UO Tier 1 (répétable) ; remplace la détection automatique des UO nommées T1, Tier 1…")
 	fl.StringArrayVar(&tier0OUs, "tier0-ou", nil, "DN d'une UO Tier 0 (répétable) ; remplace la détection automatique des UO nommées T0, Tier 0…")
 	fl.StringArrayVar(&tier2OUs, "tier2-ou", nil, "DN d'une UO Tier 2, postes de travail (répétable) ; remplace la détection automatique des UO nommées T2, Tier 2…")
+	fl.StringArrayVar(&emergency, "emergency-account", nil, "compte de secours Tier 0 (« compte » ou « DOMAINE\\compte », répétable) : exclu des règles Protected Users et silos, contrôlé par RMP-PRIV-015 ; le RID 500 l'est toujours")
 	fl.StringVar(&csvOut, "csv", "", "écrire aussi l'export CSV des défauts, un objet par ligne, dans ce fichier (droits 0600)")
 	fl.StringVar(&csvDelim, "csv-delimiter", ";", "séparateur CSV : ; (Excel en français), , ou tab")
 	fl.BoolVar(&csvNoBOM, "csv-no-bom", false, "ne pas écrire le BOM UTF-8 en tête du CSV (Excel en a besoin pour les accents)")

@@ -1,0 +1,125 @@
+# rules/adcs/authorities/RMP-PKI-019.yaml
+id: RMP-PKI-019
+schema_version: 1
+revision: 1
+status: stable
+title: Séparation des rôles non imposée sur l'autorité de certification
+description: >
+  Sans RoleSeparationEnabled, un même compte peut cumuler les rôles
+  d'administrateur de l'autorité (ManageCA), de gestionnaire de certificats
+  (ManageCertificates), d'auditeur (droit de gérer le journal d'audit et de
+  sécurité) et d'opérateur de sauvegarde : il peut alors modifier la
+  configuration, émettre des certificats en attente, puis effacer la trace de
+  ces actions. Une fois la valeur à 1, l'autorité refuse toute opération à un
+  compte qui détient plus d'un rôle. Recommandation des profils de protection
+  des autorités (Common Criteria CIMC) et de l'ANSSI pour les PKI sensibles.
+i18n:
+  en:
+    title: Role separation not enforced on the certification authority
+    remediation_summary: >
+      Assign CA administrator, certificate manager and auditor roles to distinct
+      groups, then set RoleSeparationEnabled to 1 and restart the CA service.
+category: pki_adcs
+severity: low
+anssi_level: 4
+weight: 2
+saturation: 2
+tiering: any
+tags: [adcs, certification-authority, role-separation, audit]
+references:
+  mitre:
+    - T1649
+    - T1070
+  links:
+    - https://learn.microsoft.com/previous-versions/windows/it-pro/windows-server-2003/cc773161(v=ws.10)
+    - https://learn.microsoft.com/openspecs/windows_protocols/ms-wcce/cf530f42-00b7-4936-841b-aa5d64b02b68
+target:
+  collection: cert_authorities
+  requires: [ldap, ldap_adcs, rpc_registry]
+condition:
+  engine: expr
+  # registryExtended : registre lu par une collecte v1.8 ou plus récente.
+  where: |
+    obj.registryRead && obj.registryExtended && !obj.roleSeparation
+evidence:
+  fields:
+    - name
+    - dnsHostName
+  message: >-
+    Autorité « {{ .name }} » ({{ .dnsHostName }}) : RoleSeparationEnabled absent ou à 0.
+remediation:
+  summary: >
+    Créer un groupe par rôle (administrateurs de l'autorité, gestionnaires de
+    certificats, auditeurs) sans membre commun, attribuer ManageCA et
+    ManageCertificates à ces groupes et le droit « Gérer le journal d'audit et
+    de sécurité » aux auditeurs, puis activer la séparation des rôles
+    (certutil -setreg CA\RoleSeparationEnabled 1) et redémarrer certsvc.
+    Attention : un compte qui détient plusieurs rôles, y compris
+    Administrateurs locaux, perd alors tout accès à la gestion de l'autorité.
+    Retour arrière : certutil -delreg CA\RoleSeparationEnabled, exécuté en
+    administrateur local.
+  effort: 3
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-PKI-019 - Vérifie les rôles et active la séparation des rôles d'une autorité.
+    .DESCRIPTION
+        À exécuter sur le serveur de l'autorité, en administrateur local.
+        Lecture seule par défaut : affiche RoleSeparationEnabled et les principaux
+        qui détiennent ManageCA et ManageCertificates (certutil -getreg CA\Security).
+        -Apply : sauvegarde la configuration de l'autorité (reg export), écrit
+        RoleSeparationEnabled = 1 et redémarre certsvc, sauf si un même principal
+        détient ManageCA et ManageCertificates (sauf -Force).
+        Simulation par défaut (équivalent de -WhatIf) ; -Apply pour modifier.
+    .EXAMPLE
+        .\RMP-PKI-019.ps1
+        .\RMP-PKI-019.ps1 -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Force,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true }
+
+    $base = 'HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration'
+    $ca = (Get-ItemProperty -Path $base -Name Active).Active
+    $key = Join-Path $base $ca
+    $current = (Get-ItemProperty -Path $key -Name RoleSeparationEnabled -ErrorAction SilentlyContinue).RoleSeparationEnabled
+    Write-Host "Autorité $ca : RoleSeparationEnabled = $(if ($null -eq $current) { 'absent' } else { $current })"
+
+    # Descripteur CA\Security : ManageCA = 0x1, ManageCertificates = 0x2.
+    $raw = (Get-ItemProperty -Path $key -Name Security).Security
+    $sd = [Security.AccessControl.RawSecurityDescriptor]::new([byte[]]$raw, 0)
+    $roles = @{}
+    foreach ($ace in $sd.DiscretionaryAcl) {
+        if ($ace.AceType -ne 'AccessAllowed') { continue }
+        $name = try { $ace.SecurityIdentifier.Translate([Security.Principal.NTAccount]).Value } catch { $ace.SecurityIdentifier.Value }
+        if ($ace.AccessMask -band 0x1) { $roles[$name] = @($roles[$name]) + 'ManageCA' }
+        if ($ace.AccessMask -band 0x2) { $roles[$name] = @($roles[$name]) + 'ManageCertificates' }
+    }
+    $roles.GetEnumerator() | ForEach-Object {
+        [pscustomobject]@{ Principal = $_.Key; Roles = (($_.Value | Where-Object { $_ }) -join ', ') }
+    } | Format-Table -AutoSize
+    $both = @($roles.GetEnumerator() | Where-Object { ($_.Value -contains 'ManageCA') -and ($_.Value -contains 'ManageCertificates') })
+    if ($both.Count -gt 0) {
+        Write-Warning ("Principaux détenant les deux rôles : " + (($both | ForEach-Object Key) -join ', ') + '. Séparer les rôles avant activation.')
+        if (-not $Force) { return }
+    }
+    if ($current -eq 1) { return }
+
+    $backup = Join-Path $BackupDirectory ("RMP-PKI-019-$ca-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.reg')
+    if ($Apply) {
+        & reg.exe export ("HKLM\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration\" + $ca) $backup /y | Out-Null
+        Write-Host "Sauvegarde : $backup"
+    }
+    if ($PSCmdlet.ShouldProcess($ca, 'RoleSeparationEnabled = 1 et redémarrage de certsvc')) {
+        & certutil.exe -setreg CA\RoleSeparationEnabled 1
+        if ($LASTEXITCODE -ne 0) { throw 'certutil -setreg a échoué' }
+        Restart-Service -Name certsvc
+        Write-Host 'Séparation des rôles activée. Retour arrière : certutil -delreg CA\RoleSeparationEnabled puis Restart-Service certsvc.'
+    }

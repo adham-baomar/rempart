@@ -70,6 +70,27 @@ func (winReader) Read(host, caName string) (*model.CARegistry, error) {
 	if v, _, err := cfg.GetBinaryValue("EnrollmentAgentRights"); err == nil {
 		out.EnrollmentAgentRights = v
 	}
+	// Valeurs facultatives : absentes, elles valent leur défaut Windows (0 pour
+	// RoleSeparationEnabled et AuditFilter).
+	if v, _, err := cfg.GetIntegerValue("RoleSeparationEnabled"); err == nil {
+		out.RoleSeparationEnabled = uint32(v)
+	}
+	if v, _, err := cfg.GetIntegerValue("AuditFilter"); err == nil {
+		out.AuditFilter = uint32(v)
+	}
+	if v, _, err := cfg.GetStringValue("CRLPeriod"); err == nil {
+		out.CRLPeriod = v
+	}
+	if v, _, err := cfg.GetIntegerValue("CRLPeriodUnits"); err == nil {
+		out.CRLPeriodUnits = uint32(v)
+	}
+	if v, _, err := cfg.GetStringValue("CRLDeltaPeriod"); err == nil {
+		out.CRLDeltaPeriod = v
+	}
+	if v, _, err := cfg.GetIntegerValue("CRLDeltaPeriodUnits"); err == nil {
+		out.CRLDeltaPeriodUnits = uint32(v)
+	}
+	out.Extended = true
 
 	pm, err := registry.OpenKey(hklm, cfgPath+`\PolicyModules`, registry.QUERY_VALUE)
 	if err != nil {

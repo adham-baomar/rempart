@@ -65,6 +65,9 @@ type Options struct {
 	Tier0OUs []string
 	Tier1OUs []string
 	Tier2OUs []string
+	// EmergencyAccounts : comptes de secours déclarés (« compte » ou
+	// « DOMAINE\compte ») ; le RID 500 l'est toujours.
+	EmergencyAccounts []string
 	// Forest : collecte de forêt dont fait partie le snapshot (nil : snapshot
 	// seul ; les autres domaines ne sont alors connus que par les approbations).
 	Forest *ForestContext

@@ -27,6 +27,13 @@ const testPKS = "CN=Public Key Services,CN=Services," + testConfigDN
 
 func testCACert(t *testing.T) []byte {
 	t.Helper()
+	der, _ := testCAKey(t)
+	return der
+}
+
+// testCAKey crée le certificat autosigné CORP-CA et renvoie aussi sa clé.
+func testCAKey(t *testing.T) ([]byte, *ecdsa.PrivateKey) {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -38,13 +45,13 @@ func testCACert(t *testing.T) []byte {
 		NotAfter:              time.Date(2034, 1, 1, 0, 0, 0, 0, time.UTC),
 		IsCA:                  true,
 		BasicConstraintsValid: true,
-		KeyUsage:              x509.KeyUsageCertSign,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return der
+	return der, key
 }
 
 // period encode une durée au format pKIExpirationPeriod.
@@ -175,6 +182,77 @@ func TestCollectADCS(t *testing.T) {
 	}
 	if p := pki.IssuancePolicies[0]; p.GroupLink == "" || p.OID == "" {
 		t.Errorf("stratégie d'émission : %+v", p)
+	}
+}
+
+// Les CRL de CN=CDP sont décodées et vérifiées avec les certificats d'autorité
+// lus juste avant ; le marqueur d'un octet de deltaRevocationList est ignoré.
+func TestCollectADCSCRLs(t *testing.T) {
+	caDER, key := testCAKey(t)
+	ca, err := x509.ParseCertificate(caDER)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	crlDER, err := x509.CreateRevocationList(rand.Reader, &x509.RevocationList{
+		Number: big.NewInt(3), ThisUpdate: now, NextUpdate: now.Add(7 * 24 * time.Hour),
+	}, ca, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := fakePKI(t, caDER)
+	srv.noSuchObject = func(base string) bool { return strings.HasPrefix(base, "CN=AIA,") }
+	cdp := "CN=CDP," + testPKS
+	prev := srv.handler
+	srv.handler = func(req fakeRequest) ([]fakeEntry, []goldap.Control) {
+		if req.base != cdp {
+			return prev(req)
+		}
+		if goldap.FindControl(req.controls, goldap.ControlTypeMicrosoftSDFlags) != nil {
+			t.Error("descripteurs de sécurité demandés pour CN=CDP")
+		}
+		return []fakeEntry{
+			{dn: "CN=CORP-CA,CN=ca01,CN=CDP," + testPKS, attrs: map[string][]string{
+				"cn": {"CORP-CA"}, "certificateRevocationList": {string(crlDER)}, "deltaRevocationList": {"\x00"},
+			}},
+			{dn: "CN=OLD-CA,CN=ca02,CN=CDP," + testPKS, attrs: map[string][]string{
+				"cn": {"OLD-CA"}, "certificateRevocationList": {"0123456789abcdef-pas une CRL"},
+			}},
+		}, nil
+	}
+	conn := dialFake(t, srv)
+	pki, warnings, err := conn.CollectADCS(context.Background(), testRootDSE(), CollectOptions{SecurityDescriptors: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pki.CDPRead || len(pki.CRLs) != 2 {
+		t.Fatalf("CRL : lues %v, %+v", pki.CDPRead, pki.CRLs)
+	}
+	c := pki.CRLs[0]
+	if c.Name != "CORP-CA" || c.Host != "ca01" || c.Kind != model.CRLKindBase || c.Number != "3" ||
+		c.IssuerCertSHA1 != pki.EnrollmentServices[0].Certificates[0].SHA1 || !c.NextUpdate.Equal(now.Add(7*24*time.Hour)) {
+		t.Errorf("CRL de CORP-CA : %+v", c)
+	}
+	if bad := pki.CRLs[1]; bad.ParseError == "" || bad.Host != "ca02" {
+		t.Errorf("CRL illisible : %+v", bad)
+	}
+	// Deux anomalies de fakePKI + la CRL illisible.
+	if len(warnings) != 3 {
+		t.Errorf("avertissements : %v", warnings)
+	}
+}
+
+func TestCollectADCSCRLFailure(t *testing.T) {
+	srv := fakePKI(t, testCACert(t))
+	srv.noSuchObject = func(base string) bool { return strings.HasPrefix(base, "CN=AIA,") }
+	srv.fail = func(base string) bool { return strings.HasPrefix(base, "CN=CDP,") }
+	conn := dialFake(t, srv)
+	pki, warnings, err := conn.CollectADCS(context.Background(), testRootDSE(), CollectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pki.CDPRead || pki.CRLs != nil || !strings.Contains(strings.Join(warnings, "|"), "CRL de l'annuaire (CN=CDP) non lues") {
+		t.Errorf("échec de CN=CDP : lu %v, avertissements %v", pki.CDPRead, warnings)
 	}
 }
 

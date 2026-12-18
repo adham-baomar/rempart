@@ -98,6 +98,7 @@ type User struct {
 	UserPrincipalName       string `json:"userPrincipalName" expr:"userPrincipalName"`
 	IsManagedServiceAccount bool   `json:"isManagedServiceAccount" expr:"isManagedServiceAccount"`
 	UserAuthN
+	UserEmergency
 }
 
 // Computer est un ordinateur enrichi.

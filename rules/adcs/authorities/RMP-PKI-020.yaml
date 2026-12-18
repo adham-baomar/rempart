@@ -1,0 +1,112 @@
+# rules/adcs/authorities/RMP-PKI-020.yaml
+id: RMP-PKI-020
+schema_version: 1
+revision: 1
+status: stable
+title: Audit de l'autorité de certification incomplet (AuditFilter différent de 127)
+description: >
+  AuditFilter choisit les catégories d'événements que l'autorité écrit dans le
+  journal Sécurité (événements 4868 à 4898) : démarrage et arrêt, sauvegarde,
+  émission et gestion des demandes, révocation et publication des CRL,
+  paramètres de sécurité, archivage de clés et configuration. Sa valeur par
+  défaut est 0 : aucun événement, donc aucune trace d'une demande ESC1, d'une
+  modification d'EditFlags (ESC6) ou d'un changement de droits (ESC7). Il faut
+  les sept catégories (127) et, en plus, la sous-catégorie « Services de
+  certification » de la stratégie d'audit avancée sur le serveur de l'autorité
+  (vérifiée à une étape ultérieure de la collecte).
+i18n:
+  en:
+    title: Incomplete certification authority auditing (AuditFilter is not 127)
+    remediation_summary: >
+      Set AuditFilter to 127 on every CA, restart the CA service and enable the
+      "Audit Certification Services" advanced audit subcategory on CA servers.
+category: pki_adcs
+severity: medium
+anssi_level: 3
+weight: 3
+saturation: 2
+tiering: any
+tags: [adcs, certification-authority, audit, logging, cis-17]
+references:
+  mitre:
+    - T1649
+    - T1562.002
+  links:
+    - https://learn.microsoft.com/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/dn786422(v=ws.11)
+target:
+  collection: cert_authorities
+  requires: [ldap, ldap_adcs, rpc_registry]
+condition:
+  engine: expr
+  where: |
+    obj.registryRead && obj.registryExtended && obj.auditFilter != 127
+evidence:
+  fields:
+    - name
+    - dnsHostName
+    - auditFilter
+    - auditMissing
+  message: >-
+    Autorité « {{ .name }} » ({{ .dnsHostName }}) : AuditFilter = {{ .auditFilter }}{{ if .auditMissing }}, non audité : {{ join .auditMissing ", " }}{{ end }}.
+remediation:
+  summary: >
+    Sur chaque autorité : certutil -setreg CA\AuditFilter 127, redémarrer
+    certsvc, puis activer par GPO la sous-catégorie d'audit avancée « Auditer
+    les services de certification » (succès et échec) sur les serveurs
+    d'autorité, et dimensionner le journal Sécurité en conséquence (la
+    catégorie « émission » est volumineuse sur une autorité très sollicitée).
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-PKI-020 - Active l'audit complet d'une autorité de certification.
+    .DESCRIPTION
+        À exécuter sur le serveur de l'autorité, en administrateur local.
+        Lecture seule par défaut : affiche AuditFilter et l'état de la
+        sous-catégorie « Services de certification » (auditpol, par GUID pour
+        ne pas dépendre de la langue).
+        -Apply : sauvegarde la valeur actuelle, écrit AuditFilter = 127,
+        redémarre certsvc et active la sous-catégorie en succès et échec
+        (à reporter ensuite dans une GPO pour qu'elle ne soit pas écrasée).
+        Simulation par défaut (équivalent de -WhatIf) ; -Apply pour modifier.
+    .EXAMPLE
+        .\RMP-PKI-020.ps1
+        .\RMP-PKI-020.ps1 -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
+    param(
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true }
+
+    # Sous-catégorie « Certification Services » de la stratégie d'audit avancée.
+    $subcategory = '{0CCE9221-69AE-11D9-BED3-505054503030}'
+    $base = 'HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration'
+    $ca = (Get-ItemProperty -Path $base -Name Active).Active
+    $key = Join-Path $base $ca
+    $filter = (Get-ItemProperty -Path $key -Name AuditFilter -ErrorAction SilentlyContinue).AuditFilter
+    if ($null -eq $filter) { $filter = 0 }
+    Write-Host "Autorité $ca : AuditFilter = $filter (attendu : 127)"
+    # Sortie CSV (/r) : la dernière ligne décrit la sous-catégorie ; colonnes
+    # affichées telles quelles pour ne pas dépendre de leur libellé.
+    Write-Host 'Sous-catégorie Services de certification :'
+    & auditpol.exe /get /subcategory:$subcategory /r | ConvertFrom-Csv | Format-List
+
+    if ($filter -ne 127) {
+        $backup = Join-Path $BackupDirectory ("RMP-PKI-020-$ca-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.txt')
+        if ($Apply) { "AuditFilter=$filter" | Set-Content -Path $backup -Encoding UTF8; Write-Host "Sauvegarde : $backup" }
+        if ($PSCmdlet.ShouldProcess($ca, 'AuditFilter = 127 et redémarrage de certsvc')) {
+            & certutil.exe -setreg CA\AuditFilter 127
+            if ($LASTEXITCODE -ne 0) { throw 'certutil -setreg a échoué' }
+            Restart-Service -Name certsvc
+        }
+    }
+    if ($PSCmdlet.ShouldProcess($env:COMPUTERNAME, 'auditpol : Services de certification en succès et échec')) {
+        & auditpol.exe /set /subcategory:$subcategory /success:enable /failure:enable | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'auditpol /set a échoué' }
+        Write-Host 'Audit activé localement. Le reporter dans la GPO des serveurs d''autorité.'
+    }

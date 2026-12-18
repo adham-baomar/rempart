@@ -32,6 +32,7 @@ const (
 	filterCertAuthority     = "(objectClass=certificationAuthority)"
 	filterEnterpriseOID     = "(objectClass=msPKI-Enterprise-Oid)"
 	filterPKIContainer      = "(objectClass=container)"
+	filterCRLDP             = "(objectClass=cRLDistributionPoint)"
 )
 
 // objectAttributes sont les attributs communs lus pour les objets AD CS
@@ -137,7 +138,84 @@ func (c *Conn) CollectADCS(ctx context.Context, rd *RootDSE, opts CollectOptions
 			return nil, warnings, err
 		}
 	}
+	// Les CRL en dernier : leur signature se vérifie avec les certificats
+	// d'autorité lus ci-dessus. Un échec n'invalide pas le reste d'AD CS.
+	crls, w, err := c.collectCRLs(ctx, pks, caCertificates(out), opts)
+	warnings = append(warnings, w...)
+	if err != nil {
+		warnings = append(warnings, "CRL de l'annuaire (CN=CDP) non lues : "+err.Error())
+	} else {
+		out.CRLs, out.CDPRead = crls, true
+	}
 	return out, warnings, nil
+}
+
+// collectCRLs lit les CRL de base et delta publiées sous CN=CDP. Un
+// conteneur absent (aucune publication LDAP) donne une liste vide.
+func (c *Conn) collectCRLs(ctx context.Context, pks string, cas []model.Certificate, opts CollectOptions) ([]model.CRL, []string, error) {
+	// Les descripteurs de sécurité des points de distribution sont inutiles.
+	opts.SecurityDescriptors = false
+	items, w, err := optional(collection[[]model.CRL]{
+		name: "CRL de l'annuaire", baseDN: "CN=CDP," + pks, filter: filterCRLDP,
+		attrs: []string{"cn", "certificateRevocationList", "deltaRevocationList"},
+		convert: func(r *attrReader) []model.CRL {
+			name, dn := r.str("cn"), r.e.DN
+			host := crlHost(dn)
+			var out []model.CRL
+			for _, v := range []struct{ attr, kind string }{
+				{"certificateRevocationList", model.CRLKindBase},
+				{"deltaRevocationList", model.CRLKindDelta},
+			} {
+				for _, der := range r.e.GetEqualFoldRawAttributeValues(v.attr) {
+					if len(der) < model.MinCRLSize {
+						continue
+					}
+					crl := model.ParseCRL(der, v.kind, cas)
+					crl.DN, crl.Name, crl.Host = dn, name, host
+					if crl.ParseError != "" {
+						r.fail(v.attr, errors.New(crl.ParseError))
+					}
+					out = append(out, crl)
+				}
+			}
+			return out
+		},
+	}.run(ctx, c, opts))
+	if err != nil {
+		return nil, w, err
+	}
+	out := []model.CRL{}
+	for _, l := range items {
+		out = append(out, l...)
+	}
+	return out, w, nil
+}
+
+// crlHost renvoie le nom du serveur d'un point de distribution
+// (CN=<autorité>,CN=<hôte>,CN=CDP,…).
+func crlHost(dn string) string {
+	parsed, err := goldap.ParseDN(dn)
+	if err != nil || len(parsed.RDNs) < 2 || len(parsed.RDNs[1].Attributes) == 0 {
+		return ""
+	}
+	return parsed.RDNs[1].Attributes[0].Value
+}
+
+// caCertificates rassemble les certificats d'autorité connus de l'annuaire.
+func caCertificates(pki *model.ADCS) []model.Certificate {
+	var out []model.Certificate
+	for _, es := range pki.EnrollmentServices {
+		out = append(out, es.Certificates...)
+	}
+	for _, list := range [][]model.CAObject{pki.RootCAs, pki.AIACAs} {
+		for _, ca := range list {
+			out = append(out, ca.Certificates...)
+		}
+	}
+	if pki.NTAuth != nil {
+		out = append(out, pki.NTAuth.Certificates...)
+	}
+	return out
 }
 
 func caCollection(name, base string) collection[model.CAObject] {

@@ -1,0 +1,151 @@
+# rules/adcs/ntauth/RMP-PKI-018.yaml
+id: RMP-PKI-018
+schema_version: 1
+revision: 1
+status: stable
+title: Certificat expiré ou d'une autorité hors service d'inscription dans NTAuthCertificates
+description: >
+  Les contrôleurs de domaine n'acceptent l'ouverture de session par certificat
+  (carte à puce, PKINIT, Schannel) que pour des certificats émis par une
+  autorité dont le certificat figure dans NTAuthCertificates. Ce magasin est
+  donc une liste de confiance du Tier 0 : une autorité qui y figure sans être
+  une autorité d'entreprise de la forêt (autorité tierce, ancienne PKI, racine
+  ou autorité ajoutée par un attaquant pour une persistance de type « Golden
+  Certificate ») peut émettre un certificat d'ouverture de session pour
+  n'importe quel compte. Un certificat expiré n'y sert plus à rien et masque
+  la liste réelle. Une autorité d'entreprise est reconnue par son certificat
+  actuel ou par un ancien certificat de même sujet publié sous CN=AIA
+  (renouvellement de clé).
+i18n:
+  en:
+    title: Expired certificate or certificate of a CA without an enrollment service in NTAuthCertificates
+    remediation_summary: >
+      Remove expired certificates and certificates of CAs that are not enterprise
+      CAs of the forest from NTAuthCertificates, or document why each one is needed.
+category: pki_adcs
+severity: medium
+anssi_level: 3
+weight: 4
+saturation: 2
+tiering: any
+tags: [adcs, ntauth, pkinit, smartcard, persistence]
+references:
+  mitre:
+    - T1649
+    - T1556
+  links:
+    - https://learn.microsoft.com/troubleshoot/windows-server/certificates-and-public-key-infrastructure-pki/import-third-party-ca-to-enterprise-ntauth-store
+target:
+  collection: ntauth_certificates
+  requires: [ldap, ldap_adcs]
+condition:
+  engine: expr
+  # enterpriseCa : nom de l'autorité d'entreprise (CN=Enrollment Services) dont
+  # le certificat actuel a la même empreinte, ou dont le sujet est celui d'un
+  # certificat de CN=AIA de même empreinte (ancienne clé).
+  # Une PKI tierce légitime (cartes à puce d'un autre ministère, par exemple)
+  # reste signalée : la justifier, puis la déclarer en exception.
+  where: |
+    obj.expired || obj.enterpriseCa == ""
+evidence:
+  fields:
+    - subject
+    - sha1
+    - notAfter
+    - expired
+    - origin
+  message: >-
+    {{ .subject }} (SHA1 {{ .sha1 }}, expire le {{ .notAfter }}) : {{ if .expired }}certificat expiré, {{ end }}{{ .origin }}.
+remediation:
+  summary: >
+    Lister NTAuthCertificates (certutil -viewstore -enterprise NTAuth),
+    sauvegarder le magasin, puis retirer les certificats expirés et ceux des
+    autorités qui n'ont pas à émettre de certificats d'ouverture de session
+    (certutil -viewdelstore). Documenter chaque autorité tierce conservée.
+    Une suppression erronée bloque l'ouverture de session par carte à puce des
+    comptes concernés : opérer hors période critique, après accord du RSSI.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PKI-018 - Revue et nettoyage de NTAuthCertificates.
+    .DESCRIPTION
+        Sans paramètre : lecture seule. Liste chaque certificat de
+        NTAuthCertificates avec son sujet, son empreinte, sa date de fin et
+        l'autorité d'entreprise correspondante.
+        -Thumbprint : retire ces certificats du magasin (cACertificate de
+        CN=NTAuthCertificates) après sauvegarde de toutes ses valeurs dans un
+        fichier .xml et de chaque certificat retiré en .cer.
+        Simulation par défaut (équivalent de -WhatIf) ; -Apply pour modifier.
+    .EXAMPLE
+        .\RMP-PKI-018.ps1
+        .\RMP-PKI-018.ps1 -Thumbprint 0A1B2C... -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string[]] $Thumbprint,
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true }
+
+    $config = (Get-ADRootDSE).configurationNamingContext
+    $pks = "CN=Public Key Services,CN=Services,$config"
+    $ntauthDn = "CN=NTAuthCertificates,$pks"
+    $enterprise = @{}
+    Get-ADObject -SearchBase "CN=Enrollment Services,$pks" -LDAPFilter '(objectClass=pKIEnrollmentService)' -Properties cACertificate, cn |
+        ForEach-Object {
+            foreach ($raw in $_.cACertificate) {
+                $c = [Security.Cryptography.X509Certificates.X509Certificate2]::new([byte[]]$raw)
+                $enterprise[$c.Thumbprint] = $_.cn
+                $enterprise['S:' + $c.Subject] = $_.cn
+            }
+        }
+    $aia = @{}
+    Get-ADObject -SearchBase "CN=AIA,$pks" -LDAPFilter '(objectClass=certificationAuthority)' -Properties cACertificate |
+        ForEach-Object {
+            foreach ($raw in $_.cACertificate) {
+                $c = [Security.Cryptography.X509Certificates.X509Certificate2]::new([byte[]]$raw)
+                $aia[$c.Thumbprint] = $c.Subject
+            }
+        }
+
+    $store = Get-ADObject -Identity $ntauthDn -Properties cACertificate
+    $now = Get-Date
+    $rows = foreach ($raw in $store.cACertificate) {
+        $c = [Security.Cryptography.X509Certificates.X509Certificate2]::new([byte[]]$raw)
+        $ca = $enterprise[$c.Thumbprint]
+        if (-not $ca -and $aia.ContainsKey($c.Thumbprint)) { $ca = $enterprise['S:' + $c.Subject] }
+        [pscustomobject]@{
+            Thumbprint   = $c.Thumbprint
+            Subject      = $c.Subject
+            NotAfter     = $c.NotAfter
+            Expired      = $c.NotAfter -lt $now
+            EnterpriseCA = $ca
+            Raw          = [byte[]]$raw
+        }
+    }
+    $rows | Format-Table Thumbprint, Subject, NotAfter, Expired, EnterpriseCA -AutoSize
+    if (-not $Thumbprint) { return }
+
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $backup = Join-Path $BackupDirectory "RMP-PKI-018-NTAuth-$stamp.xml"
+    $store | Export-Clixml -Path $backup -WhatIf:$false
+    Write-Host "Sauvegarde de NTAuthCertificates : $backup"
+    foreach ($t in $Thumbprint) {
+        $row = $rows | Where-Object { $_.Thumbprint -eq $t.ToUpper().Replace(' ', '') }
+        if (-not $row) { Write-Warning "Empreinte $t absente de NTAuthCertificates."; continue }
+        if ($row.EnterpriseCA -and -not $row.Expired) {
+            Write-Warning "$t appartient à l'autorité d'entreprise $($row.EnterpriseCA) et n'est pas expiré : ignoré."
+            continue
+        }
+        [IO.File]::WriteAllBytes((Join-Path $BackupDirectory "RMP-PKI-018-$($row.Thumbprint)-$stamp.cer"), $row.Raw)
+        if ($PSCmdlet.ShouldProcess($row.Subject, "Retrait de NTAuthCertificates ($($row.Thumbprint))")) {
+            Set-ADObject -Identity $ntauthDn -Remove @{ cACertificate = $row.Raw } -Confirm:$false
+            Write-Host "$($row.Thumbprint) retiré. Les DC rechargent NTAuth à la réplication suivante (certutil -pulse pour forcer)."
+        }
+    }

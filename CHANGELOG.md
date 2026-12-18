@@ -5,11 +5,14 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
-94 règles. Version 1.8, étape 1 : silos d'authentification et Kerberos du Tier 0. Une
-nouvelle collecte est nécessaire pour les silos (source `ldap_authn`), le blindage
-Kerberos (registre des DC, Registry.pol) et la stratégie Kerberos du domaine ; le
-format du snapshot reste en version 1 (champs facultatifs `authn`,
-`assigned_authn_policy_silo`, `assigned_authn_policy`, `kerberos_policy`).
+99 règles. Version 1.8, étape 1 : silos d'authentification et Kerberos du Tier 0 ;
+étape 2 : PKI en environnement isolé et comptes de secours. Une nouvelle collecte est
+nécessaire pour les silos (source `ldap_authn`), le blindage Kerberos (registre des DC,
+Registry.pol), la stratégie Kerberos du domaine, les CRL de l'annuaire (source
+`ldap_cdp`) et les nouvelles valeurs du registre des autorités ; le format du snapshot
+reste en version 1 (champs facultatifs `authn`, `assigned_authn_policy_silo`,
+`assigned_authn_policy`, `kerberos_policy`, `crls`, `cdp_read`,
+`role_separation_enabled`, `audit_filter`, `crl_period*`, `extended`).
 
 ### Ajouté
 
@@ -33,6 +36,32 @@ format du snapshot reste en version 1 (champs facultatifs `authn`,
 - RMP-KRB-011 contrôleur de domaine sans blindage Kerberos (medium, niveau 4).
 - RMP-KRB-012 stratégie Kerberos du domaine au-delà de 10 h / 600 min / 7 jours, ou
   illimitée (low, niveau 3).
+- **CRL de l'annuaire** (source `ldap_cdp`) : objets `cRLDistributionPoint` de
+  `CN=CDP,CN=Public Key Services`, CRL de base et delta décodées (numéro, dates,
+  extension « Next CRL Publish » 1.3.6.1.4.1.311.21.4, indicateur delta) et signature
+  vérifiée avec les certificats d'autorité de l'annuaire ; seul un résumé est conservé.
+  Collection `crls`, résumé de collecte : ligne « CRL ».
+- **Registre des autorités** : `RoleSeparationEnabled`, `AuditFilter`, `CRLPeriod(Units)`
+  et `CRLDeltaPeriod(Units)` (collection `cert_authorities` : `roleSeparation`,
+  `auditFilter`, `auditMissing`, `crlPeriod`, `deltaCrlPeriod`, `registryExtended`).
+- **Collection `ntauth_certificates`** : chaque certificat de NTAuthCertificates avec
+  l'autorité d'entreprise correspondante (certificat actuel, ou ancien certificat de
+  même sujet publié sous CN=AIA).
+- **Comptes de secours** : `analyze --emergency-account` (et `inspect`), répétable,
+  « compte » ou « DOMAINE\compte ». Le RID 500 l'est toujours. Ces comptes sont exclus
+  de RMP-TIER-001 et RMP-TIER-002 ; un compte déclaré introuvable ou non privilégié
+  est signalé dans les avertissements.
+- RMP-PKI-015 CRL de base expirée, non republiée à la date prévue (plus de 2 h de
+  retard) ou, sans date de publication planifiée, expirant dans moins de 48 h (high,
+  niveau 3).
+- RMP-PKI-018 certificat expiré ou d'une autorité hors service d'inscription dans
+  NTAuthCertificates (medium, niveau 3).
+- RMP-PKI-019 séparation des rôles non imposée sur l'autorité (low, niveau 4).
+- RMP-PKI-020 audit de l'autorité incomplet, `AuditFilter` différent de 127 (medium,
+  niveau 3).
+- RMP-PRIV-015 compte de secours sans protections compensatoires : utilisé depuis le
+  dernier changement de mot de passe, mot de passe de plus d'un an, SPN, délégation
+  possible, RC4/DES, pré-authentification désactivée (medium, niveau 3).
 
 ## [1.7.0] - 2026-12-16
 

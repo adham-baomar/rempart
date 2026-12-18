@@ -69,9 +69,11 @@ type fakeServer struct {
 	handler func(req fakeRequest) ([]fakeEntry, []goldap.Control)
 	// noSuchObject, s'il renvoie vrai pour une base, fait répondre noSuchObject (32).
 	noSuchObject func(base string) bool
-	mu           sync.Mutex
-	requests     []fakeRequest // requêtes de recherche reçues (pour les assertions)
-	wg           sync.WaitGroup
+	// fail, s'il renvoie vrai pour une base, fait répondre insufficientAccessRights (50).
+	fail     func(base string) bool
+	mu       sync.Mutex
+	requests []fakeRequest // requêtes de recherche reçues (pour les assertions)
+	wg       sync.WaitGroup
 }
 
 type fakeRequest struct {
@@ -189,6 +191,12 @@ func (s *fakeServer) serve(c net.Conn) {
 
 			if s.noSuchObject != nil && s.noSuchObject(req.base) {
 				if _, err := c.Write(envelope(id, ldapResult(appSearchDone, 32)).Bytes()); err != nil {
+					return
+				}
+				continue
+			}
+			if s.fail != nil && s.fail(req.base) {
+				if _, err := c.Write(envelope(id, ldapResult(appSearchDone, 50)).Bytes()); err != nil {
 					return
 				}
 				continue

@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-94 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+99 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -36,6 +36,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PRIV-012](#rmp-priv-012) | élevée | Compte d'un autre domaine de la forêt membre d'un groupe Tier 0 |
 | [RMP-PRIV-004](#rmp-priv-004) | moyenne | Comptes privilégiés actifs mais inutilisés depuis plus de 90 jours |
 | [RMP-PRIV-013](#rmp-priv-013) | moyenne | Membres permanents dans Enterprise Admins ou Schema Admins |
+| [RMP-PRIV-015](#rmp-priv-015) | moyenne | Compte de secours Tier 0 sans protections compensatoires |
 | [RMP-TIER-001](#rmp-tier-001) | moyenne | Compte d'administration Tier 0 absent du groupe Protected Users |
 | [RMP-TIER-002](#rmp-tier-002) | moyenne | Compte d'administration Tier 0 sans silo d'authentification appliqué ou avec un TGT de plus de 4 heures |
 | [RMP-PRIV-007](#rmp-priv-007) | faible | Comptes marqués adminCount sans appartenance privilégiée |
@@ -67,7 +68,11 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PKI-009](#rmp-pki-009) | élevée | ESC6 : l'autorité accepte un nom alternatif (SAN) fourni dans la requête |
 | [RMP-PKI-012](#rmp-pki-012) | élevée | ESC16 : extension de sécurité désactivée sur l'autorité |
 | [RMP-PKI-014](#rmp-pki-014) | élevée | ESC8 : inscription web AD CS en HTTPS sans protection étendue (EPA) |
+| [RMP-PKI-015](#rmp-pki-015) | élevée | Liste de révocation de base expirée, non republiée à temps ou expirant dans moins de 48 heures |
 | [RMP-PKI-011](#rmp-pki-011) | moyenne | ESC11 : chiffrement des requêtes RPC non exigé par l'autorité |
+| [RMP-PKI-018](#rmp-pki-018) | moyenne | Certificat expiré ou d'une autorité hors service d'inscription dans NTAuthCertificates |
+| [RMP-PKI-020](#rmp-pki-020) | moyenne | Audit de l'autorité de certification incomplet (AuditFilter différent de 127) |
+| [RMP-PKI-019](#rmp-pki-019) | faible | Séparation des rôles non imposée sur l'autorité de certification |
 | **ACL et délégations** | | |
 | [RMP-ACL-001](#rmp-acl-001) | critique | Délégation basée sur les ressources (RBCD) configurée sur un compte Tier 0 |
 | [RMP-ACL-003](#rmp-acl-003) | critique | Principaux non privilégiés contrôlant directement un objet Tier 0 |
@@ -853,6 +858,115 @@ foreach ($rid in 519, 518) {
 
 </details>
 
+### RMP-PRIV-015
+
+**Compte de secours Tier 0 sans protections compensatoires**
+
+*Tier 0 emergency account without compensating controls*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1078.002, T1558.003 |
+
+Les comptes de secours (« bris de glace » : Administrateur intégré RID 500 et comptes déclarés par --emergency-account) restent volontairement hors de Protected Users et des silos d'authentification pour rester utilisables quand l'authentification du Tier 0 est en panne. Ils doivent alors être protégés autrement : secret sous scellé et jamais utilisé en exploitation courante, mot de passe changé après chaque usage et au moins une fois par an, aucun SPN, délégation interdite (« compte sensible »), AES seulement et pré-authentification Kerberos exigée. La règle signale chaque protection manquante ; un compte déclaré introuvable ou non privilégié est signalé dans les avertissements de l'analyse.
+
+Condition :
+
+```
+obj.enabled && obj.emergency && len(obj.emergencyGaps) > 0
+```
+
+**Correction** (effort 2) : Changer le mot de passe du compte (longue phrase de passe générée, placée sous scellé en deux parties) après chaque usage et au moins une fois par an, retirer ses SPN, cocher « Le compte est sensible et ne peut pas être délégué », limiter msDS-SupportedEncryptionTypes à AES (0x18), exiger la pré-authentification, et surveiller toute ouverture de session de ce compte (événements 4624 et 4768 sur les DC). Le laisser hors de Protected Users et des silos.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-015 - Durcit les comptes de secours Tier 0.
+.DESCRIPTION
+    Lecture seule par défaut : affiche pour chaque compte (RID 500 du domaine
+    et comptes de -Identity) la date du mot de passe, la dernière connexion,
+    les SPN, l'indicateur « sensible », les types de chiffrement et la
+    pré-authentification.
+    -Apply : sauvegarde les attributs en CSV, puis coche « sensible », limite
+    les types de chiffrement à AES et exige la pré-authentification. Les SPN
+    ne sont retirés qu'avec -RemoveSpn. Le mot de passe n'est jamais changé
+    par ce script (procédure de mise sous scellé à suivre).
+    Simulation par défaut (équivalent de -WhatIf) ; -Apply pour modifier.
+.EXAMPLE
+    .\RMP-PRIV-015.ps1 -Identity brk-glass-t0
+    .\RMP-PRIV-015.ps1 -Identity brk-glass-t0 -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string[]] $Identity,
+    [switch] $RemoveSpn,
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true }
+
+$domain = Get-ADDomain
+$ids = @("$($domain.DomainSID.Value)-500") + @($Identity | Where-Object { $_ })
+$props = 'pwdLastSet', 'lastLogonTimestamp', 'servicePrincipalName', 'userAccountControl',
+    'msDS-SupportedEncryptionTypes', 'AccountNotDelegated', 'DoesNotRequirePreAuth', 'Enabled'
+$accounts = foreach ($id in $ids) { Get-ADUser -Identity $id -Properties $props }
+$rows = foreach ($u in $accounts) {
+    $pwd = if ($u.pwdLastSet) { [datetime]::FromFileTimeUtc($u.pwdLastSet) } else { $null }
+    $logon = if ($u.lastLogonTimestamp) { [datetime]::FromFileTimeUtc($u.lastLogonTimestamp) } else { $null }
+    [pscustomobject]@{
+        Account         = $u.SamAccountName
+        Enabled         = $u.Enabled
+        PasswordSet     = $pwd
+        LastLogon       = $logon
+        UsedSinceRotate = [bool]($pwd -and $logon -and $logon -gt $pwd.AddDays(1))
+        Spn             = ($u.servicePrincipalName -join ', ')
+        Sensitive       = $u.AccountNotDelegated
+        EncTypes        = '0x{0:X}' -f [int]$u.'msDS-SupportedEncryptionTypes'
+        NoPreAuth       = $u.DoesNotRequirePreAuth
+    }
+}
+$rows | Format-Table -AutoSize
+$rows | Where-Object UsedSinceRotate | ForEach-Object {
+    Write-Warning "$($_.Account) a été utilisé depuis le dernier changement de mot de passe : appliquer la procédure de renouvellement et de mise sous scellé."
+}
+
+$backup = Join-Path $BackupDirectory ("RMP-PRIV-015-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.csv')
+if ($Apply) {
+    $accounts | Select-Object SamAccountName, DistinguishedName, userAccountControl, 'msDS-SupportedEncryptionTypes', @{ n = 'servicePrincipalName'; e = { $_.servicePrincipalName -join ';' } } |
+        Export-Csv -Path $backup -NoTypeInformation -Encoding UTF8
+    Write-Host "Sauvegarde : $backup"
+}
+foreach ($u in $accounts) {
+    if (-not $u.AccountNotDelegated -and $PSCmdlet.ShouldProcess($u.SamAccountName, 'Compte sensible, ne peut pas être délégué')) {
+        Set-ADAccountControl -Identity $u -AccountNotDelegated $true
+    }
+    if ($u.DoesNotRequirePreAuth -and $PSCmdlet.ShouldProcess($u.SamAccountName, 'Exiger la pré-authentification Kerberos')) {
+        Set-ADAccountControl -Identity $u -DoesNotRequirePreAuth $false
+    }
+    if ([int]$u.'msDS-SupportedEncryptionTypes' -ne 0x18 -and $PSCmdlet.ShouldProcess($u.SamAccountName, 'msDS-SupportedEncryptionTypes = 0x18 (AES)')) {
+        Set-ADUser -Identity $u -Replace @{ 'msDS-SupportedEncryptionTypes' = 0x18 }
+        Write-Host "$($u.SamAccountName) : AES seulement ; changer le mot de passe pour garantir des clés AES."
+    }
+    if ($RemoveSpn -and $u.servicePrincipalName -and $PSCmdlet.ShouldProcess($u.SamAccountName, 'Retrait des SPN')) {
+        Set-ADUser -Identity $u -Clear servicePrincipalName
+    }
+}
+```
+
+</details>
+
 ### RMP-TIER-001
 
 **Compte d'administration Tier 0 absent du groupe Protected Users**
@@ -869,13 +983,13 @@ foreach ($rid in 519, 518) {
 | Sources requises | `ldap` |
 | Références | MITRE ATT&CK T1550.002, T1003.001 ; <https://learn.microsoft.com/windows-server/security/credentials-protection-and-management/protected-users-security-group> |
 
-Le groupe Protected Users (RID 525) impose aux comptes membres des protections que le contrôleur de domaine et les postes appliquent sans configuration : aucune authentification NTLM, Digest ni CredSSP, aucun secret mis en cache (connexion hors ligne impossible), Kerberos limité à AES, aucune délégation, et TGT non renouvelable de 4 heures. Un compte Tier 0 qui n'en est pas membre laisse son empreinte NT réutilisable (pass-the-hash) et ses tickets délégables sur toute machine où il s'est connecté. Le compte Administrateur intégré (RID 500, compte de secours), krbtgt et les comptes de service gérés sont exclus.
+Le groupe Protected Users (RID 525) impose aux comptes membres des protections que le contrôleur de domaine et les postes appliquent sans configuration : aucune authentification NTLM, Digest ni CredSSP, aucun secret mis en cache (connexion hors ligne impossible), Kerberos limité à AES, aucune délégation, et TGT non renouvelable de 4 heures. Un compte Tier 0 qui n'en est pas membre laisse son empreinte NT réutilisable (pass-the-hash) et ses tickets délégables sur toute machine où il s'est connecté. Le compte Administrateur intégré (RID 500), les comptes de secours déclarés par --emergency-account (contrôlés par RMP-PRIV-015), krbtgt et les comptes de service gérés sont exclus.
 
 Condition :
 
 ```
 obj.enabled && obj.privileged && !obj.protectedUsers
-&& !obj.isManagedServiceAccount && obj.rid != 500 && obj.rid != 502
+&& !obj.isManagedServiceAccount && !obj.emergency && obj.rid != 500 && obj.rid != 502
 ```
 
 **Correction** (effort 2) : Ajouter chaque compte d'administration Tier 0 au groupe Protected Users, après avoir vérifié qu'il n'utilise ni NTLM, ni RC4/DES, ni délégation, ni connexion hors ligne (le niveau fonctionnel du domaine doit être au moins 2012 R2). Tester d'abord sur un compte d'administration secondaire et garder le compte RID 500 hors du groupe comme compte de secours.
@@ -893,7 +1007,8 @@ obj.enabled && obj.privileged && !obj.protectedUsers
     Sans -Identity, prend les membres utilisateurs transitifs des groupes Tier 0
     (Admins du domaine, Administrateurs de l'entreprise et du schéma, Key Admins,
     Administrators, opérateurs de comptes, de sauvegarde, de serveur et
-    d'impression). Exclut RID 500, krbtgt, les comptes désactivés et, sauf
+    d'impression). Exclut RID 500, krbtgt, les comptes de secours de
+    -EmergencyAccount, les comptes désactivés et, sauf
     -IncludeServiceAccounts, les comptes portant un SPN.
     Les membres actuels de Protected Users sont sauvegardés en CSV avant tout ajout.
 .EXAMPLE
@@ -903,6 +1018,7 @@ obj.enabled && obj.privileged && !obj.protectedUsers
 [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
 param(
     [string[]] $Identity,
+    [string[]] $EmergencyAccount,
     [switch] $IncludeServiceAccounts,
     [string] $BackupDirectory = $env:TEMP,
     [switch] $Apply
@@ -948,6 +1064,10 @@ foreach ($id in $Identity) {
     $u = Get-ADUser -Identity $id -Properties Enabled, ServicePrincipalName, 'msDS-SupportedEncryptionTypes', TrustedForDelegation, TrustedToAuthForDelegation
     $rid = [int]($u.SID.Value.Split('-')[-1])
     if ($rid -in 500, 502 -or -not $u.Enabled -or $current -contains $u.SID.Value) { continue }
+    if ($EmergencyAccount -contains $u.SamAccountName) {
+        Write-Host "$($u.SamAccountName) : compte de secours, laissé hors de Protected Users."
+        continue
+    }
     if ($u.ServicePrincipalName.Count -gt 0 -and -not $IncludeServiceAccounts) {
         Write-Warning "$($u.SamAccountName) porte un SPN : ignoré (vérifier RMP-KRB-001, utiliser -IncludeServiceAccounts pour forcer)."
         continue
@@ -990,12 +1110,12 @@ Condition :
 
 ```
 obj.enabled && obj.privileged && !obj.isManagedServiceAccount
-&& obj.rid != 500 && obj.rid != 502
+&& !obj.emergency && obj.rid != 500 && obj.rid != 502
 && (!obj.authnSiloEnforced || !obj.authnPolicyEnforced || !obj.authnPolicyRestrictsFrom
     || obj.tgtLifetimeMinutes == 0 || obj.tgtLifetimeMinutes > 240)
 ```
 
-**Correction** (effort 4) : Créer (ou réutiliser) un silo Tier 0 et une stratégie d'authentification dont la condition n'autorise l'émission du TGT que depuis les machines du silo (DC, PAW et serveurs Tier 0), avec UserTGTLifetimeMins de 240 au plus. Activer d'abord le support des revendications et du blindage Kerberos (FAST) sur les DC et les clients, laisser silo et stratégie en mode audit en surveillant le journal Microsoft-Windows-Authentication/AuthenticationPolicyFailures-DomainController (événements 105 et 305), puis les appliquer. Garder le compte RID 500 hors silo comme compte de secours.
+**Correction** (effort 4) : Créer (ou réutiliser) un silo Tier 0 et une stratégie d'authentification dont la condition n'autorise l'émission du TGT que depuis les machines du silo (DC, PAW et serveurs Tier 0), avec UserTGTLifetimeMins de 240 au plus. Activer d'abord le support des revendications et du blindage Kerberos (FAST) sur les DC et les clients, laisser silo et stratégie en mode audit en surveillant le journal Microsoft-Windows-Authentication/AuthenticationPolicyFailures-DomainController (événements 105 et 305), puis les appliquer. Garder le compte RID 500 et les comptes de secours déclarés par --emergency-account hors silo (RMP-PRIV-015 contrôle leurs protections).
 
 <details><summary>Script PowerShell</summary>
 
@@ -3118,6 +3238,138 @@ if (-not $Apply) {
 
 </details>
 
+### RMP-PKI-015
+
+**Liste de révocation de base expirée, non republiée à temps ou expirant dans moins de 48 heures**
+
+*Base CRL expired, overdue for publication or expiring within 48 hours*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 3 |
+| Poids | 5 |
+| Statut | stable (révision 1) |
+| Collection | `crls` |
+| Sources requises | `ldap`, `ldap_adcs`, `ldap_cdp` |
+| Références | MITRE ATT&CK T1649 ; <https://learn.microsoft.com/windows-server/networking/core-network-guide/cncg/server-certs/configure-the-cdp-and-aia-extensions-on-ca1> |
+
+Chaque autorité active publie sa CRL de base dans l'annuaire (CN=CDP,CN=Public Key Services) et, souvent, sur un point HTTP interne. Quand cette CRL expire, toute vérification de révocation d'un certificat de la chaîne échoue : ouverture de session par carte à puce et PKINIT, LDAPS avec authentification client, 802.1X, VPN et signature de code sont refusés (échec fermé), ou acceptent des certificats révoqués (échec ouvert). En environnement isolé, l'AC racine hors ligne n'a aucun mécanisme automatique : sa CRL doit être re-signée et republiée à la main. La règle signale une CRL de base expirée, une CRL dont la date « Next CRL Publish » (1.3.6.1.4.1.311.21.4) est dépassée alors qu'elle est encore valide (l'AC aurait dû publier), ou, sans cette extension, une CRL qui expire dans moins de 48 heures. Les dates sont comparées à l'heure de la collecte, pour qu'une analyse différée hors ligne donne le même résultat.
+
+Condition :
+
+```
+obj.kind == "base" && obj.parsed && obj.issuerActive
+&& (obj.expired || obj.publishOverdue || (!obj.hasNextPublish && obj.hoursRemaining < 48))
+```
+
+**Correction** (effort 2) : Autorité en ligne : vérifier le service certsvc et l'accès en écriture aux emplacements de publication, puis publier une nouvelle CRL (certutil -CRL). Racine hors ligne : re-signer la CRL sur la racine (certutil -CRL), la transporter par le circuit d'échange validé, la publier dans l'annuaire (certutil -dspublish) et sur chaque CDP HTTP. Planifier la re-signature avant la date « Next CRL Publish » et allonger le chevauchement (CRLOverlapPeriod) si le circuit d'échange est lent.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PKI-015 - Diagnostic des CRL publiées dans l'annuaire et republication.
+.DESCRIPTION
+    Sans paramètre : lecture seule. Lit chaque objet cRLDistributionPoint de
+    CN=CDP,CN=Public Key Services et affiche ThisUpdate / NextUpdate de la CRL
+    de base (décodage DER, indépendant de la langue de certutil).
+    -CAHost/-CAName : demande à l'autorité en ligne de publier une nouvelle CRL.
+    -CrlFile        : publie dans l'annuaire une CRL re-signée sur la racine hors
+                      ligne (certutil -dspublish). L'objet existant est sauvegardé.
+    Simulation par défaut (équivalent de -WhatIf) ; -Apply pour exécuter.
+.EXAMPLE
+    .\RMP-PKI-015.ps1
+    .\RMP-PKI-015.ps1 -CAHost 'ca01.corp.local' -CAName 'CORP-SUBCA' -Apply
+    .\RMP-PKI-015.ps1 -CrlFile 'E:\transfert\CORP-ROOT.crl' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string] $CAHost,
+    [string] $CAName,
+    [string] $CrlFile,
+    [int] $WarningHours = 48,
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true }
+
+# Lit l'en-tête DER à $pos : renvoie l'étiquette, la longueur et la position du contenu.
+function Read-Der([byte[]] $b, [int] $pos) {
+    $tag = $b[$pos]; $len = [int]$b[$pos + 1]; $off = $pos + 2
+    if ($len -band 0x80) {
+        $n = $len -band 0x7F; $len = 0
+        for ($i = 0; $i -lt $n; $i++) { $len = ($len -shl 8) -bor $b[$off + $i] }
+        $off += $n
+    }
+    [pscustomobject]@{ Tag = $tag; Length = $len; Content = $off; Next = $off + $len }
+}
+function Read-DerTime([byte[]] $b, $h) {
+    $s = [Text.Encoding]::ASCII.GetString($b, $h.Content, $h.Length)
+    $fmt = if ($h.Tag -eq 0x17) { 'yyMMddHHmmssZ' } else { 'yyyyMMddHHmmssZ' }
+    [datetime]::ParseExact($s, $fmt, [Globalization.CultureInfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal)
+}
+# CertificateList ::= SEQUENCE { tbsCertList SEQUENCE { version?, signature, issuer, thisUpdate, nextUpdate?, ... } }
+function Get-CrlDates([byte[]] $b) {
+    $outer = Read-Der $b 0
+    $tbs = Read-Der $b $outer.Content
+    $h = Read-Der $b $tbs.Content
+    if ($h.Tag -eq 0x02) { $h = Read-Der $b $h.Next }   # version
+    $h = Read-Der $b $h.Next                             # signature -> issuer
+    $this = Read-Der $b $h.Next
+    $next = Read-Der $b $this.Next
+    [pscustomobject]@{
+        ThisUpdate = Read-DerTime $b $this
+        NextUpdate = if ($next.Tag -in 0x17, 0x18) { Read-DerTime $b $next } else { $null }
+    }
+}
+
+$config = (Get-ADRootDSE).configurationNamingContext
+$cdp = "CN=CDP,CN=Public Key Services,CN=Services,$config"
+$now = (Get-Date).ToUniversalTime()
+Get-ADObject -SearchBase $cdp -LDAPFilter '(objectClass=cRLDistributionPoint)' -Properties certificateRevocationList |
+    Where-Object { $_.certificateRevocationList } | ForEach-Object {
+        $d = Get-CrlDates ([byte[]]$_.certificateRevocationList)
+        $left = if ($d.NextUpdate) { [int][math]::Floor(($d.NextUpdate - $now).TotalHours) } else { $null }
+        [pscustomobject]@{
+            Object     = $_.DistinguishedName
+            ThisUpdate = $d.ThisUpdate
+            NextUpdate = $d.NextUpdate
+            HoursLeft  = $left
+            Status     = if ($null -eq $left) { 'sans NextUpdate' } elseif ($left -lt 0) { 'EXPIRÉE' } elseif ($left -lt $WarningHours) { 'À REPUBLIER' } else { 'OK' }
+        }
+    } | Sort-Object HoursLeft | Format-Table -AutoSize
+
+if ($CAHost -and $CAName) {
+    $cfg = "$CAHost\$CAName"
+    if ($PSCmdlet.ShouldProcess($cfg, 'certutil -CRL (publication d''une nouvelle CRL de base)')) {
+        & certutil.exe -config $cfg -CRL
+        if ($LASTEXITCODE -ne 0) { throw "certutil -CRL a échoué sur $cfg" }
+        Write-Host "Nouvelle CRL publiée par $cfg. Vérifier aussi la copie vers les CDP HTTP."
+    }
+}
+if ($CrlFile) {
+    if (-not (Test-Path -LiteralPath $CrlFile)) { throw "Fichier introuvable : $CrlFile" }
+    $backup = Join-Path $BackupDirectory ("RMP-PKI-015-CDP-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.xml')
+    Get-ADObject -SearchBase $cdp -LDAPFilter '(objectClass=cRLDistributionPoint)' -Properties certificateRevocationList, deltaRevocationList |
+        Export-Clixml -Path $backup -WhatIf:$false
+    Write-Host "Sauvegarde des objets CDP : $backup"
+    if ($PSCmdlet.ShouldProcess($CrlFile, 'certutil -dspublish -f (publication dans l''annuaire)')) {
+        & certutil.exe -dspublish -f $CrlFile
+        if ($LASTEXITCODE -ne 0) { throw "certutil -dspublish a échoué pour $CrlFile" }
+        Write-Host "CRL publiée dans l'annuaire. La copier aussi sur chaque CDP HTTP interne."
+    }
+}
+```
+
+</details>
+
 ### RMP-PKI-011
 
 **ESC11 : chiffrement des requêtes RPC non exigé par l'autorité**
@@ -3183,6 +3435,304 @@ if ($PSCmdlet.ShouldProcess($config, "CA\InterfaceFlags +IF_ENFORCEENCRYPTICERTR
     if ($LASTEXITCODE -ne 0) { throw "certutil -setreg a échoué" }
     Get-Service -ComputerName $CAHost -Name certsvc | Restart-Service -Force
     Write-Host "Valeur modifiée et service certsvc redémarré sur $CAHost."
+}
+```
+
+</details>
+
+### RMP-PKI-018
+
+**Certificat expiré ou d'une autorité hors service d'inscription dans NTAuthCertificates**
+
+*Expired certificate or certificate of a CA without an enrollment service in NTAuthCertificates*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `ntauth_certificates` |
+| Sources requises | `ldap`, `ldap_adcs` |
+| Références | MITRE ATT&CK T1649, T1556 ; <https://learn.microsoft.com/troubleshoot/windows-server/certificates-and-public-key-infrastructure-pki/import-third-party-ca-to-enterprise-ntauth-store> |
+
+Les contrôleurs de domaine n'acceptent l'ouverture de session par certificat (carte à puce, PKINIT, Schannel) que pour des certificats émis par une autorité dont le certificat figure dans NTAuthCertificates. Ce magasin est donc une liste de confiance du Tier 0 : une autorité qui y figure sans être une autorité d'entreprise de la forêt (autorité tierce, ancienne PKI, racine ou autorité ajoutée par un attaquant pour une persistance de type « Golden Certificate ») peut émettre un certificat d'ouverture de session pour n'importe quel compte. Un certificat expiré n'y sert plus à rien et masque la liste réelle. Une autorité d'entreprise est reconnue par son certificat actuel ou par un ancien certificat de même sujet publié sous CN=AIA (renouvellement de clé).
+
+Condition :
+
+```
+obj.expired || obj.enterpriseCa == ""
+```
+
+**Correction** (effort 2) : Lister NTAuthCertificates (certutil -viewstore -enterprise NTAuth), sauvegarder le magasin, puis retirer les certificats expirés et ceux des autorités qui n'ont pas à émettre de certificats d'ouverture de session (certutil -viewdelstore). Documenter chaque autorité tierce conservée. Une suppression erronée bloque l'ouverture de session par carte à puce des comptes concernés : opérer hors période critique, après accord du RSSI.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PKI-018 - Revue et nettoyage de NTAuthCertificates.
+.DESCRIPTION
+    Sans paramètre : lecture seule. Liste chaque certificat de
+    NTAuthCertificates avec son sujet, son empreinte, sa date de fin et
+    l'autorité d'entreprise correspondante.
+    -Thumbprint : retire ces certificats du magasin (cACertificate de
+    CN=NTAuthCertificates) après sauvegarde de toutes ses valeurs dans un
+    fichier .xml et de chaque certificat retiré en .cer.
+    Simulation par défaut (équivalent de -WhatIf) ; -Apply pour modifier.
+.EXAMPLE
+    .\RMP-PKI-018.ps1
+    .\RMP-PKI-018.ps1 -Thumbprint 0A1B2C... -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string[]] $Thumbprint,
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true }
+
+$config = (Get-ADRootDSE).configurationNamingContext
+$pks = "CN=Public Key Services,CN=Services,$config"
+$ntauthDn = "CN=NTAuthCertificates,$pks"
+$enterprise = @{}
+Get-ADObject -SearchBase "CN=Enrollment Services,$pks" -LDAPFilter '(objectClass=pKIEnrollmentService)' -Properties cACertificate, cn |
+    ForEach-Object {
+        foreach ($raw in $_.cACertificate) {
+            $c = [Security.Cryptography.X509Certificates.X509Certificate2]::new([byte[]]$raw)
+            $enterprise[$c.Thumbprint] = $_.cn
+            $enterprise['S:' + $c.Subject] = $_.cn
+        }
+    }
+$aia = @{}
+Get-ADObject -SearchBase "CN=AIA,$pks" -LDAPFilter '(objectClass=certificationAuthority)' -Properties cACertificate |
+    ForEach-Object {
+        foreach ($raw in $_.cACertificate) {
+            $c = [Security.Cryptography.X509Certificates.X509Certificate2]::new([byte[]]$raw)
+            $aia[$c.Thumbprint] = $c.Subject
+        }
+    }
+
+$store = Get-ADObject -Identity $ntauthDn -Properties cACertificate
+$now = Get-Date
+$rows = foreach ($raw in $store.cACertificate) {
+    $c = [Security.Cryptography.X509Certificates.X509Certificate2]::new([byte[]]$raw)
+    $ca = $enterprise[$c.Thumbprint]
+    if (-not $ca -and $aia.ContainsKey($c.Thumbprint)) { $ca = $enterprise['S:' + $c.Subject] }
+    [pscustomobject]@{
+        Thumbprint   = $c.Thumbprint
+        Subject      = $c.Subject
+        NotAfter     = $c.NotAfter
+        Expired      = $c.NotAfter -lt $now
+        EnterpriseCA = $ca
+        Raw          = [byte[]]$raw
+    }
+}
+$rows | Format-Table Thumbprint, Subject, NotAfter, Expired, EnterpriseCA -AutoSize
+if (-not $Thumbprint) { return }
+
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$backup = Join-Path $BackupDirectory "RMP-PKI-018-NTAuth-$stamp.xml"
+$store | Export-Clixml -Path $backup -WhatIf:$false
+Write-Host "Sauvegarde de NTAuthCertificates : $backup"
+foreach ($t in $Thumbprint) {
+    $row = $rows | Where-Object { $_.Thumbprint -eq $t.ToUpper().Replace(' ', '') }
+    if (-not $row) { Write-Warning "Empreinte $t absente de NTAuthCertificates."; continue }
+    if ($row.EnterpriseCA -and -not $row.Expired) {
+        Write-Warning "$t appartient à l'autorité d'entreprise $($row.EnterpriseCA) et n'est pas expiré : ignoré."
+        continue
+    }
+    [IO.File]::WriteAllBytes((Join-Path $BackupDirectory "RMP-PKI-018-$($row.Thumbprint)-$stamp.cer"), $row.Raw)
+    if ($PSCmdlet.ShouldProcess($row.Subject, "Retrait de NTAuthCertificates ($($row.Thumbprint))")) {
+        Set-ADObject -Identity $ntauthDn -Remove @{ cACertificate = $row.Raw } -Confirm:$false
+        Write-Host "$($row.Thumbprint) retiré. Les DC rechargent NTAuth à la réplication suivante (certutil -pulse pour forcer)."
+    }
+}
+```
+
+</details>
+
+### RMP-PKI-020
+
+**Audit de l'autorité de certification incomplet (AuditFilter différent de 127)**
+
+*Incomplete certification authority auditing (AuditFilter is not 127)*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 3 |
+| Poids | 3 |
+| Statut | stable (révision 1) |
+| Collection | `cert_authorities` |
+| Sources requises | `ldap`, `ldap_adcs`, `rpc_registry` |
+| Références | MITRE ATT&CK T1649, T1562.002 ; <https://learn.microsoft.com/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/dn786422(v=ws.11)> |
+
+AuditFilter choisit les catégories d'événements que l'autorité écrit dans le journal Sécurité (événements 4868 à 4898) : démarrage et arrêt, sauvegarde, émission et gestion des demandes, révocation et publication des CRL, paramètres de sécurité, archivage de clés et configuration. Sa valeur par défaut est 0 : aucun événement, donc aucune trace d'une demande ESC1, d'une modification d'EditFlags (ESC6) ou d'un changement de droits (ESC7). Il faut les sept catégories (127) et, en plus, la sous-catégorie « Services de certification » de la stratégie d'audit avancée sur le serveur de l'autorité (vérifiée à une étape ultérieure de la collecte).
+
+Condition :
+
+```
+obj.registryRead && obj.registryExtended && obj.auditFilter != 127
+```
+
+**Correction** (effort 1) : Sur chaque autorité : certutil -setreg CA\AuditFilter 127, redémarrer certsvc, puis activer par GPO la sous-catégorie d'audit avancée « Auditer les services de certification » (succès et échec) sur les serveurs d'autorité, et dimensionner le journal Sécurité en conséquence (la catégorie « émission » est volumineuse sur une autorité très sollicitée).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-PKI-020 - Active l'audit complet d'une autorité de certification.
+.DESCRIPTION
+    À exécuter sur le serveur de l'autorité, en administrateur local.
+    Lecture seule par défaut : affiche AuditFilter et l'état de la
+    sous-catégorie « Services de certification » (auditpol, par GUID pour
+    ne pas dépendre de la langue).
+    -Apply : sauvegarde la valeur actuelle, écrit AuditFilter = 127,
+    redémarre certsvc et active la sous-catégorie en succès et échec
+    (à reporter ensuite dans une GPO pour qu'elle ne soit pas écrasée).
+    Simulation par défaut (équivalent de -WhatIf) ; -Apply pour modifier.
+.EXAMPLE
+    .\RMP-PKI-020.ps1
+    .\RMP-PKI-020.ps1 -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Medium')]
+param(
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true }
+
+# Sous-catégorie « Certification Services » de la stratégie d'audit avancée.
+$subcategory = '{0CCE9221-69AE-11D9-BED3-505054503030}'
+$base = 'HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration'
+$ca = (Get-ItemProperty -Path $base -Name Active).Active
+$key = Join-Path $base $ca
+$filter = (Get-ItemProperty -Path $key -Name AuditFilter -ErrorAction SilentlyContinue).AuditFilter
+if ($null -eq $filter) { $filter = 0 }
+Write-Host "Autorité $ca : AuditFilter = $filter (attendu : 127)"
+# Sortie CSV (/r) : la dernière ligne décrit la sous-catégorie ; colonnes
+# affichées telles quelles pour ne pas dépendre de leur libellé.
+Write-Host 'Sous-catégorie Services de certification :'
+& auditpol.exe /get /subcategory:$subcategory /r | ConvertFrom-Csv | Format-List
+
+if ($filter -ne 127) {
+    $backup = Join-Path $BackupDirectory ("RMP-PKI-020-$ca-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.txt')
+    if ($Apply) { "AuditFilter=$filter" | Set-Content -Path $backup -Encoding UTF8; Write-Host "Sauvegarde : $backup" }
+    if ($PSCmdlet.ShouldProcess($ca, 'AuditFilter = 127 et redémarrage de certsvc')) {
+        & certutil.exe -setreg CA\AuditFilter 127
+        if ($LASTEXITCODE -ne 0) { throw 'certutil -setreg a échoué' }
+        Restart-Service -Name certsvc
+    }
+}
+if ($PSCmdlet.ShouldProcess($env:COMPUTERNAME, 'auditpol : Services de certification en succès et échec')) {
+    & auditpol.exe /set /subcategory:$subcategory /success:enable /failure:enable | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'auditpol /set a échoué' }
+    Write-Host 'Audit activé localement. Le reporter dans la GPO des serveurs d''autorité.'
+}
+```
+
+</details>
+
+### RMP-PKI-019
+
+**Séparation des rôles non imposée sur l'autorité de certification**
+
+*Role separation not enforced on the certification authority*
+
+| | |
+|---|---|
+| Sévérité | faible |
+| Niveau ANSSI | 4 |
+| Poids | 2 |
+| Statut | stable (révision 1) |
+| Collection | `cert_authorities` |
+| Sources requises | `ldap`, `ldap_adcs`, `rpc_registry` |
+| Références | MITRE ATT&CK T1649, T1070 ; <https://learn.microsoft.com/previous-versions/windows/it-pro/windows-server-2003/cc773161(v=ws.10)> ; <https://learn.microsoft.com/openspecs/windows_protocols/ms-wcce/cf530f42-00b7-4936-841b-aa5d64b02b68> |
+
+Sans RoleSeparationEnabled, un même compte peut cumuler les rôles d'administrateur de l'autorité (ManageCA), de gestionnaire de certificats (ManageCertificates), d'auditeur (droit de gérer le journal d'audit et de sécurité) et d'opérateur de sauvegarde : il peut alors modifier la configuration, émettre des certificats en attente, puis effacer la trace de ces actions. Une fois la valeur à 1, l'autorité refuse toute opération à un compte qui détient plus d'un rôle. Recommandation des profils de protection des autorités (Common Criteria CIMC) et de l'ANSSI pour les PKI sensibles.
+
+Condition :
+
+```
+obj.registryRead && obj.registryExtended && !obj.roleSeparation
+```
+
+**Correction** (effort 3) : Créer un groupe par rôle (administrateurs de l'autorité, gestionnaires de certificats, auditeurs) sans membre commun, attribuer ManageCA et ManageCertificates à ces groupes et le droit « Gérer le journal d'audit et de sécurité » aux auditeurs, puis activer la séparation des rôles (certutil -setreg CA\RoleSeparationEnabled 1) et redémarrer certsvc. Attention : un compte qui détient plusieurs rôles, y compris Administrateurs locaux, perd alors tout accès à la gestion de l'autorité. Retour arrière : certutil -delreg CA\RoleSeparationEnabled, exécuté en administrateur local.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-PKI-019 - Vérifie les rôles et active la séparation des rôles d'une autorité.
+.DESCRIPTION
+    À exécuter sur le serveur de l'autorité, en administrateur local.
+    Lecture seule par défaut : affiche RoleSeparationEnabled et les principaux
+    qui détiennent ManageCA et ManageCertificates (certutil -getreg CA\Security).
+    -Apply : sauvegarde la configuration de l'autorité (reg export), écrit
+    RoleSeparationEnabled = 1 et redémarre certsvc, sauf si un même principal
+    détient ManageCA et ManageCertificates (sauf -Force).
+    Simulation par défaut (équivalent de -WhatIf) ; -Apply pour modifier.
+.EXAMPLE
+    .\RMP-PKI-019.ps1
+    .\RMP-PKI-019.ps1 -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Force,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true }
+
+$base = 'HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration'
+$ca = (Get-ItemProperty -Path $base -Name Active).Active
+$key = Join-Path $base $ca
+$current = (Get-ItemProperty -Path $key -Name RoleSeparationEnabled -ErrorAction SilentlyContinue).RoleSeparationEnabled
+Write-Host "Autorité $ca : RoleSeparationEnabled = $(if ($null -eq $current) { 'absent' } else { $current })"
+
+# Descripteur CA\Security : ManageCA = 0x1, ManageCertificates = 0x2.
+$raw = (Get-ItemProperty -Path $key -Name Security).Security
+$sd = [Security.AccessControl.RawSecurityDescriptor]::new([byte[]]$raw, 0)
+$roles = @{}
+foreach ($ace in $sd.DiscretionaryAcl) {
+    if ($ace.AceType -ne 'AccessAllowed') { continue }
+    $name = try { $ace.SecurityIdentifier.Translate([Security.Principal.NTAccount]).Value } catch { $ace.SecurityIdentifier.Value }
+    if ($ace.AccessMask -band 0x1) { $roles[$name] = @($roles[$name]) + 'ManageCA' }
+    if ($ace.AccessMask -band 0x2) { $roles[$name] = @($roles[$name]) + 'ManageCertificates' }
+}
+$roles.GetEnumerator() | ForEach-Object {
+    [pscustomobject]@{ Principal = $_.Key; Roles = (($_.Value | Where-Object { $_ }) -join ', ') }
+} | Format-Table -AutoSize
+$both = @($roles.GetEnumerator() | Where-Object { ($_.Value -contains 'ManageCA') -and ($_.Value -contains 'ManageCertificates') })
+if ($both.Count -gt 0) {
+    Write-Warning ("Principaux détenant les deux rôles : " + (($both | ForEach-Object Key) -join ', ') + '. Séparer les rôles avant activation.')
+    if (-not $Force) { return }
+}
+if ($current -eq 1) { return }
+
+$backup = Join-Path $BackupDirectory ("RMP-PKI-019-$ca-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.reg')
+if ($Apply) {
+    & reg.exe export ("HKLM\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration\" + $ca) $backup /y | Out-Null
+    Write-Host "Sauvegarde : $backup"
+}
+if ($PSCmdlet.ShouldProcess($ca, 'RoleSeparationEnabled = 1 et redémarrage de certsvc')) {
+    & certutil.exe -setreg CA\RoleSeparationEnabled 1
+    if ($LASTEXITCODE -ne 0) { throw 'certutil -setreg a échoué' }
+    Restart-Service -Name certsvc
+    Write-Host 'Séparation des rôles activée. Retour arrière : certutil -delreg CA\RoleSeparationEnabled puis Restart-Service certsvc.'
 }
 ```
 

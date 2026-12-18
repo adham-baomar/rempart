@@ -12,7 +12,8 @@ description: >
   TGT non renouvelable de 4 heures. Un compte Tier 0 qui n'en est pas membre
   laisse son empreinte NT réutilisable (pass-the-hash) et ses tickets délégables
   sur toute machine où il s'est connecté. Le compte Administrateur intégré
-  (RID 500, compte de secours), krbtgt et les comptes de service gérés sont exclus.
+  (RID 500), les comptes de secours déclarés par --emergency-account (contrôlés
+  par RMP-PRIV-015), krbtgt et les comptes de service gérés sont exclus.
 i18n:
   en:
     title: Tier 0 administrative account not in Protected Users
@@ -43,7 +44,7 @@ condition:
   # et le script ci-dessous ne les ajoute qu'avec -IncludeServiceAccounts.
   where: |
     obj.enabled && obj.privileged && !obj.protectedUsers
-    && !obj.isManagedServiceAccount && obj.rid != 500 && obj.rid != 502
+    && !obj.isManagedServiceAccount && !obj.emergency && obj.rid != 500 && obj.rid != 502
 evidence:
   fields:
     - sAMAccountName
@@ -70,7 +71,8 @@ remediation:
         Sans -Identity, prend les membres utilisateurs transitifs des groupes Tier 0
         (Admins du domaine, Administrateurs de l'entreprise et du schéma, Key Admins,
         Administrators, opérateurs de comptes, de sauvegarde, de serveur et
-        d'impression). Exclut RID 500, krbtgt, les comptes désactivés et, sauf
+        d'impression). Exclut RID 500, krbtgt, les comptes de secours de
+        -EmergencyAccount, les comptes désactivés et, sauf
         -IncludeServiceAccounts, les comptes portant un SPN.
         Les membres actuels de Protected Users sont sauvegardés en CSV avant tout ajout.
     .EXAMPLE
@@ -80,6 +82,7 @@ remediation:
     [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
     param(
         [string[]] $Identity,
+        [string[]] $EmergencyAccount,
         [switch] $IncludeServiceAccounts,
         [string] $BackupDirectory = $env:TEMP,
         [switch] $Apply
@@ -125,6 +128,10 @@ remediation:
         $u = Get-ADUser -Identity $id -Properties Enabled, ServicePrincipalName, 'msDS-SupportedEncryptionTypes', TrustedForDelegation, TrustedToAuthForDelegation
         $rid = [int]($u.SID.Value.Split('-')[-1])
         if ($rid -in 500, 502 -or -not $u.Enabled -or $current -contains $u.SID.Value) { continue }
+        if ($EmergencyAccount -contains $u.SamAccountName) {
+            Write-Host "$($u.SamAccountName) : compte de secours, laissé hors de Protected Users."
+            continue
+        }
         if ($u.ServicePrincipalName.Count -gt 0 -and -not $IncludeServiceAccounts) {
             Write-Warning "$($u.SamAccountName) porte un SPN : ignoré (vérifier RMP-KRB-001, utiliser -IncludeServiceAccounts pour forcer)."
             continue

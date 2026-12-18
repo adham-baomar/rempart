@@ -125,6 +125,55 @@ type Authority struct {
 	// AgentAbuseBlocked : registre lu, restrictions définies et décodées, et
 	// aucune ne laisse un agent ouvert à tous viser un compte privilégié.
 	AgentAbuseBlocked bool `json:"agentAbuseBlocked" expr:"agentAbuseBlocked"`
+
+	// Valeurs lues depuis la v1.8 (RegistryExtended faux pour un snapshot
+	// plus ancien : les champs suivants valent alors leur valeur nulle).
+	RegistryExtended bool `json:"registryExtended" expr:"registryExtended"`
+	// RoleSeparation : RoleSeparationEnabled = 1 ; un même compte ne peut
+	// alors plus cumuler les rôles d'administrateur d'autorité, de
+	// gestionnaire de certificats et d'auditeur.
+	RoleSeparation bool `json:"roleSeparation" expr:"roleSeparation"`
+	// AuditFilter : catégories d'audit de l'autorité (127 = toutes) ;
+	// AuditMissing nomme les catégories non auditées.
+	AuditFilter  int      `json:"auditFilter" expr:"auditFilter"`
+	AuditMissing []string `json:"auditMissing" expr:"auditMissing"`
+	// Périodes de publication des CRL (« 1 Weeks », « 1 Days »), vides si la
+	// valeur n'est pas définie.
+	CRLPeriod      string `json:"crlPeriod" expr:"crlPeriod"`
+	DeltaCRLPeriod string `json:"deltaCrlPeriod" expr:"deltaCrlPeriod"`
+}
+
+// auditCategories : bits de AuditFilter (certsrv, valeurs documentées par
+// « certutil -setreg CA\AuditFilter »).
+var auditCategories = []struct {
+	bit  int
+	name string
+}{
+	{1, "démarrage et arrêt du service"},
+	{2, "sauvegarde et restauration de la base"},
+	{4, "émission et gestion des certificats"},
+	{8, "révocation et publication des CRL"},
+	{16, "paramètres de sécurité de l'autorité"},
+	{32, "archivage et récupération des clés"},
+	{64, "modification de la configuration"},
+}
+
+// caAudit renvoie les catégories d'audit absentes de AuditFilter.
+func caAudit(filter uint32) []string {
+	missing := []string{}
+	for _, c := range auditCategories {
+		if int(filter)&c.bit == 0 {
+			missing = append(missing, c.name)
+		}
+	}
+	return missing
+}
+
+func crlPeriod(units uint32, period string) string {
+	if units == 0 || period == "" {
+		return ""
+	}
+	return fmt.Sprintf("%d %s", units, period)
 }
 
 // enrichADCS construit les modèles et autorités enrichis.
@@ -171,6 +220,7 @@ func enrichADCS(pki *model.ADCS, d *Directory, now time.Time) ([]Template, []Aut
 		a.LowPrivWriters = lowPrivNames(rights, TrusteeRights.CanModify)
 		a.LowPrivManagers, a.LowPrivOfficers, a.LowPrivEnrollers = []string{}, []string{}, []string{}
 		a.OpenAgentRules = []string{}
+		a.AuditMissing = []string{}
 		if reg := es.Registry; reg != nil && reg.Error == "" {
 			if err := d.caRegistry(&a, reg); err != nil {
 				warnings = append(warnings, fmt.Sprintf("autorité %s, registre : %v", a.Name, err))
@@ -273,6 +323,14 @@ func nonNil(s []string) []string {
 // caRegistry renseigne les champs issus du registre de l'autorité.
 func (d *Directory) caRegistry(a *Authority, reg *model.CARegistry) error {
 	a.ActivePolicy = reg.ActivePolicy
+	if reg.Extended {
+		a.RegistryExtended = true
+		a.RoleSeparation = reg.RoleSeparationEnabled == 1
+		a.AuditFilter = int(reg.AuditFilter)
+		a.AuditMissing = caAudit(reg.AuditFilter)
+		a.CRLPeriod = crlPeriod(reg.CRLPeriodUnits, reg.CRLPeriod)
+		a.DeltaCRLPeriod = crlPeriod(reg.CRLDeltaPeriodUnits, reg.CRLDeltaPeriod)
+	}
 	a.UserSpecifiedSAN = reg.EditFlags&model.EditfAttributeSubjectAltName2 != 0
 	a.AutoIssue = reg.RequestDisposition&model.RequestDispositionPending == 0
 	a.EnforceEncryptRequest = reg.InterfaceFlags&model.InterfaceFlagEnforceEncryptICertRequest != 0

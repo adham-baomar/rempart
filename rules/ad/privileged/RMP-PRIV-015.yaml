@@ -1,0 +1,141 @@
+# rules/ad/privileged/RMP-PRIV-015.yaml
+id: RMP-PRIV-015
+schema_version: 1
+revision: 1
+status: stable
+title: Compte de secours Tier 0 sans protections compensatoires
+description: >
+  Les comptes de secours (« bris de glace » : Administrateur intégré RID 500 et
+  comptes déclarés par --emergency-account) restent volontairement hors de
+  Protected Users et des silos d'authentification pour rester utilisables
+  quand l'authentification du Tier 0 est en panne. Ils doivent alors être
+  protégés autrement : secret sous scellé et jamais utilisé en exploitation
+  courante, mot de passe changé après chaque usage et au moins une fois par an,
+  aucun SPN, délégation interdite (« compte sensible »), AES seulement et
+  pré-authentification Kerberos exigée. La règle signale chaque protection
+  manquante ; un compte déclaré introuvable ou non privilégié est signalé dans
+  les avertissements de l'analyse.
+i18n:
+  en:
+    title: Tier 0 emergency account without compensating controls
+    remediation_summary: >
+      Keep emergency accounts unused, rotate their password after each use and
+      yearly, remove SPNs, mark them sensitive and cannot be delegated, and allow
+      AES only.
+category: privileged_accounts
+severity: medium
+anssi_level: 3
+weight: 4
+saturation: 2
+tiering: tier0_only
+tags: [tier0, break-glass, emergency-account, kerberos]
+references:
+  mitre:
+    - T1078.002
+    - T1558.003
+target:
+  collection: users
+  requires: [ldap]
+condition:
+  engine: expr
+  # emergency : RID 500 privilégié ou compte déclaré par --emergency-account
+  # (enrich/emergency.go). emergencyGaps : protections manquantes, calculées
+  # à la date de la collecte (connexion postérieure au dernier changement de
+  # mot de passe, mot de passe de plus de 365 jours, SPN, délégation possible,
+  # RC4/DES, pré-authentification désactivée).
+  where: |
+    obj.enabled && obj.emergency && len(obj.emergencyGaps) > 0
+evidence:
+  fields:
+    - sAMAccountName
+    - emergencySource
+    - emergencyGaps
+  message: >-
+    {{ .sAMAccountName }} (compte de secours, {{ .emergencySource }}) : {{ join .emergencyGaps " ; " }}.
+remediation:
+  summary: >
+    Changer le mot de passe du compte (longue phrase de passe générée, placée
+    sous scellé en deux parties) après chaque usage et au moins une fois par an,
+    retirer ses SPN, cocher « Le compte est sensible et ne peut pas être
+    délégué », limiter msDS-SupportedEncryptionTypes à AES (0x18), exiger la
+    pré-authentification, et surveiller toute ouverture de session de ce compte
+    (événements 4624 et 4768 sur les DC). Le laisser hors de Protected Users et
+    des silos.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-015 - Durcit les comptes de secours Tier 0.
+    .DESCRIPTION
+        Lecture seule par défaut : affiche pour chaque compte (RID 500 du domaine
+        et comptes de -Identity) la date du mot de passe, la dernière connexion,
+        les SPN, l'indicateur « sensible », les types de chiffrement et la
+        pré-authentification.
+        -Apply : sauvegarde les attributs en CSV, puis coche « sensible », limite
+        les types de chiffrement à AES et exige la pré-authentification. Les SPN
+        ne sont retirés qu'avec -RemoveSpn. Le mot de passe n'est jamais changé
+        par ce script (procédure de mise sous scellé à suivre).
+        Simulation par défaut (équivalent de -WhatIf) ; -Apply pour modifier.
+    .EXAMPLE
+        .\RMP-PRIV-015.ps1 -Identity brk-glass-t0
+        .\RMP-PRIV-015.ps1 -Identity brk-glass-t0 -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string[]] $Identity,
+        [switch] $RemoveSpn,
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true }
+
+    $domain = Get-ADDomain
+    $ids = @("$($domain.DomainSID.Value)-500") + @($Identity | Where-Object { $_ })
+    $props = 'pwdLastSet', 'lastLogonTimestamp', 'servicePrincipalName', 'userAccountControl',
+        'msDS-SupportedEncryptionTypes', 'AccountNotDelegated', 'DoesNotRequirePreAuth', 'Enabled'
+    $accounts = foreach ($id in $ids) { Get-ADUser -Identity $id -Properties $props }
+    $rows = foreach ($u in $accounts) {
+        $pwd = if ($u.pwdLastSet) { [datetime]::FromFileTimeUtc($u.pwdLastSet) } else { $null }
+        $logon = if ($u.lastLogonTimestamp) { [datetime]::FromFileTimeUtc($u.lastLogonTimestamp) } else { $null }
+        [pscustomobject]@{
+            Account         = $u.SamAccountName
+            Enabled         = $u.Enabled
+            PasswordSet     = $pwd
+            LastLogon       = $logon
+            UsedSinceRotate = [bool]($pwd -and $logon -and $logon -gt $pwd.AddDays(1))
+            Spn             = ($u.servicePrincipalName -join ', ')
+            Sensitive       = $u.AccountNotDelegated
+            EncTypes        = '0x{0:X}' -f [int]$u.'msDS-SupportedEncryptionTypes'
+            NoPreAuth       = $u.DoesNotRequirePreAuth
+        }
+    }
+    $rows | Format-Table -AutoSize
+    $rows | Where-Object UsedSinceRotate | ForEach-Object {
+        Write-Warning "$($_.Account) a été utilisé depuis le dernier changement de mot de passe : appliquer la procédure de renouvellement et de mise sous scellé."
+    }
+
+    $backup = Join-Path $BackupDirectory ("RMP-PRIV-015-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.csv')
+    if ($Apply) {
+        $accounts | Select-Object SamAccountName, DistinguishedName, userAccountControl, 'msDS-SupportedEncryptionTypes', @{ n = 'servicePrincipalName'; e = { $_.servicePrincipalName -join ';' } } |
+            Export-Csv -Path $backup -NoTypeInformation -Encoding UTF8
+        Write-Host "Sauvegarde : $backup"
+    }
+    foreach ($u in $accounts) {
+        if (-not $u.AccountNotDelegated -and $PSCmdlet.ShouldProcess($u.SamAccountName, 'Compte sensible, ne peut pas être délégué')) {
+            Set-ADAccountControl -Identity $u -AccountNotDelegated $true
+        }
+        if ($u.DoesNotRequirePreAuth -and $PSCmdlet.ShouldProcess($u.SamAccountName, 'Exiger la pré-authentification Kerberos')) {
+            Set-ADAccountControl -Identity $u -DoesNotRequirePreAuth $false
+        }
+        if ([int]$u.'msDS-SupportedEncryptionTypes' -ne 0x18 -and $PSCmdlet.ShouldProcess($u.SamAccountName, 'msDS-SupportedEncryptionTypes = 0x18 (AES)')) {
+            Set-ADUser -Identity $u -Replace @{ 'msDS-SupportedEncryptionTypes' = 0x18 }
+            Write-Host "$($u.SamAccountName) : AES seulement ; changer le mot de passe pour garantir des clés AES."
+        }
+        if ($RemoveSpn -and $u.servicePrincipalName -and $PSCmdlet.ShouldProcess($u.SamAccountName, 'Retrait des SPN')) {
+            Set-ADUser -Identity $u -Clear servicePrincipalName
+        }
+    }

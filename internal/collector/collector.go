@@ -535,6 +535,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	}
 	if !adcsFailed {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPADCS)
+		if snap.ADCS != nil && (snap.ADCS.CDPRead || !snap.ADCS.Installed) {
+			snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPCDP)
+		}
 	}
 	if !containersFailed {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPContainers)
