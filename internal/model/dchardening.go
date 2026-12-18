@@ -59,6 +59,19 @@ const (
 	RegWindowsNTCurrentVersion = `SOFTWARE\Microsoft\Windows NT\CurrentVersion`
 	ValCurrentBuildNumber      = "CurrentBuildNumber"
 	ValUBR                     = "UBR"
+	// Chiffrement SMB (v1.9). Serveur : EncryptData (chiffrement exigé sur
+	// tous les partages, défaut 0) et RejectUnencryptedAccess (refus des
+	// clients sans chiffrement quand il est exigé, défaut 1), écrits par
+	// Set-SmbServerConfiguration ; une valeur par défaut n'est pas écrite
+	// (relevé du lab, Windows Server 2022). Client : RequireEncryption,
+	// stratégie « Lanman Workstation > Exiger le chiffrement » (Windows
+	// Server 2025, build 26100, et ultérieurs) ou réglage local
+	// (Set-SmbClientConfiguration).
+	RegLanManWorkstation       = `SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters`
+	RegPolicyLanManWorkstation = `SOFTWARE\Policies\Microsoft\Windows\LanmanWorkstation`
+	ValSMBEncryptData          = "EncryptData"
+	ValSMBRejectUnencrypted    = "RejectUnencryptedAccess"
+	ValSMBRequireEncryption    = "RequireEncryption"
 	SpoolerService             = "Spooler"
 	SpoolerStateRunning        = "running"
 	SpoolerStateStopped        = "stopped"
@@ -79,6 +92,13 @@ type DCRegistry struct {
 	LmCompatibilityLevel *uint32 `json:"lm_compatibility_level,omitempty"`
 	// RequireSecuritySignature : signature SMB exigée par le serveur (1).
 	SMBRequireSignature *uint32 `json:"smb_require_signature,omitempty"`
+	// Chiffrement SMB (v1.9, facultatifs) : EncryptData et
+	// RejectUnencryptedAccess (serveur, LanmanServer\Parameters),
+	// RequireEncryption du client SMB (réglage local et stratégie).
+	SMBEncryptData             *uint32 `json:"smb_encrypt_data,omitempty"`
+	SMBRejectUnencrypted       *uint32 `json:"smb_reject_unencrypted_access,omitempty"`
+	SMBClientRequireEncryption *uint32 `json:"smb_client_require_encryption,omitempty"`
+	SMBClientRequireEncPolicy  *uint32 `json:"smb_client_require_encryption_policy,omitempty"`
 	// SpoolerStart : type de démarrage du Spouleur (2 auto, 3 manuel,
 	// 4 désactivé) ; SpoolerState : running, stopped ou vide si l'état n'a
 	// pas pu être lu (SpoolerError).

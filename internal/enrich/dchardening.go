@@ -66,6 +66,20 @@ type DCHardening struct {
 	// Signature SMB exigée par le serveur.
 	SMBSigningRequired bool   `json:"smbSigningRequired" expr:"smbSigningRequired"`
 	SMBSigningOrigin   string `json:"smbSigningOrigin" expr:"smbSigningOrigin"`
+	// Chiffrement SMB du serveur (v1.9) : SMBEncryptionRequired si
+	// EncryptData = 1 et RejectUnencryptedAccess ≠ 0 ; SMBEncryptionLabel
+	// décrit l'état et l'origine des valeurs.
+	SMBEncryptData           int    `json:"smbEncryptData" expr:"smbEncryptData"`
+	SMBRejectUnencrypted     int    `json:"smbRejectUnencrypted" expr:"smbRejectUnencrypted"`
+	SMBEncryptionRequired    bool   `json:"smbEncryptionRequired" expr:"smbEncryptionRequired"`
+	SMBEncryptionLabel       string `json:"smbEncryptionLabel" expr:"smbEncryptionLabel"`
+	SMBEncryptionOrigin      string `json:"smbEncryptionOrigin" expr:"smbEncryptionOrigin"`
+	// Chiffrement exigé par le client SMB du DC (v1.9) : réglage pris en
+	// charge à partir du build 26100 (Windows Server 2025) ; build inconnu
+	// ou antérieur = non pris en charge.
+	SMBClientEncryptionSupported bool   `json:"smbClientEncryptionSupported" expr:"smbClientEncryptionSupported"`
+	SMBClientEncryptionRequired  bool   `json:"smbClientEncryptionRequired" expr:"smbClientEncryptionRequired"`
+	SMBClientEncryptionOrigin    string `json:"smbClientEncryptionOrigin" expr:"smbClientEncryptionOrigin"`
 	// Spouleur : type de démarrage (2 auto, 3 manuel, 4 désactivé), état
 	// (running, stopped ou unknown) ; SpoolerActive : en cours d'exécution, en
 	// démarrage automatique, ou état inconnu et non désactivé.
@@ -401,6 +415,7 @@ func enrichDCHardening(snap *model.Snapshot, computers []Computer) []DCHardening
 		}
 		h.KDCArmorLabel, h.KDCArmorSupported = kdcArmorLabel(h.KDCArmorLevel), h.KDCArmorLevel >= 1
 		applyCertMapping(&h, reg, gpos, osVersions[strings.ToLower(c.SAMAccountName)])
+		applySMBEncryption(&h, reg, gpos)
 		h.CoercionExposed, h.CoercionUntested, h.CoercionFiltered = []string{}, []string{}, []string{}
 		if p := probes[strings.ToLower(c.SAMAccountName)]; p != nil {
 			h.CoercionProbed = true

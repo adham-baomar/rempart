@@ -1,0 +1,125 @@
+# rules/ad/dc/RMP-PROTO-037.yaml
+id: RMP-PROTO-037
+schema_version: 1
+revision: 1
+status: stable
+title: Client SMB d'un contrôleur de domaine sans chiffrement exigé
+description: >
+  Le client SMB du contrôleur de domaine n'exige pas le chiffrement
+  (stratégie « Réseau > Station de travail LanMan > Exiger le chiffrement »,
+  RequireEncryption). Les connexions SMB sortantes du DC (vers un autre DC,
+  un serveur de fichiers, une autorité de certification) peuvent alors
+  circuler en clair, et un serveur malveillant ou usurpé peut négocier une
+  session non chiffrée. Le réglage n'existe qu'à partir de Windows Server 2025
+  (build 26100) : un DC plus ancien n'est pas relevé. La stratégie, lue dans
+  le registre du DC, l'emporte sur le réglage local
+  (Set-SmbClientConfiguration -RequireEncryption) ; une stratégie
+  désactivée retire l'exigence. Une fois exigé, le DC refuse tout serveur
+  qui ne chiffre pas (SMB antérieur à 3.0, certains NAS).
+i18n:
+  en:
+    title: SMB client of a domain controller does not require encryption
+    remediation_summary: >
+      Enable the "Lanman Workstation > Require encryption" policy for
+      Windows Server 2025 domain controllers, after checking that every SMB
+      server they reach supports SMB 3 encryption.
+category: protocols_gpo
+severity: low
+anssi_level: 4
+weight: 1
+saturation: 2
+tiering: any
+tags: [domain-controllers, smb, encryption, hardening, windows-server-2025]
+references:
+  mitre:
+    - T1040
+    - T1557
+  links:
+    - https://learn.microsoft.com/windows-server/storage/file-server/configure-smb-client-require-encryption
+    - https://learn.microsoft.com/windows/client-management/mdm/policy-csp-lanmanworkstation
+target:
+  collection: dc_hardening
+  requires: [ldap, rpc_dc_registry]
+condition:
+  engine: expr
+  where: |
+    obj.registryRead && obj.smbClientEncryptionSupported && !obj.smbClientEncryptionRequired
+evidence:
+  fields:
+    - name
+    - windowsVersion
+    - smbClientEncryptionOrigin
+  message: >-
+    Le client SMB du contrôleur de domaine {{ .name }} (build {{ .windowsVersion }}) n'exige pas le chiffrement (source : {{ .smbClientEncryptionOrigin }}).
+remediation:
+  summary: >
+    Dans la GPO des contrôleurs de domaine, activer « Configuration
+    ordinateur > Modèles d'administration > Réseau > Station de travail
+    LanMan > Exiger le chiffrement » (modèles d'administration Windows 11
+    24H2 ou ultérieurs ; valeur RequireEncryption = 1 sous
+    HKLM\SOFTWARE\Policies\Microsoft\Windows\LanmanWorkstation). Vérifier
+    au préalable que chaque serveur SMB joint par les DC prend en charge le
+    chiffrement SMB 3.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory, GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-PROTO-037 - Chiffrement exigé par le client SMB des contrôleurs de domaine (Windows Server 2025).
+    .DESCRIPTION
+        Lit sur chaque contrôleur de domaine (registre à distance) le build de
+        Windows et RequireEncryption (stratégie, puis réglage local), et
+        indique les DC Windows Server 2025 ou ultérieurs qui ne l'exigent pas.
+        Par défaut, simulation seulement. Avec -Apply, sauvegarde la GPO
+        indiquée (Backup-GPO) puis y écrit la stratégie (Set-GPRegistryValue) ;
+        lier cette GPO à l'UO Domain Controllers si ce n'est pas déjà le cas.
+        Les DC plus anciens ignorent la valeur.
+    .EXAMPLE
+        .\RMP-PROTO-037.ps1
+    .EXAMPLE
+        .\RMP-PROTO-037.ps1 -GpoName 'Default Domain Controllers Policy' -Apply
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Domain = $env:USERDNSDOMAIN,
+        [string] $GpoName = 'Default Domain Controllers Policy',
+        [switch] $Apply,
+        [string] $BackupDirectory = (Join-Path $env:TEMP 'RMP-PROTO-037')
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $polKey = 'SOFTWARE\Policies\Microsoft\Windows\LanmanWorkstation'
+    $locKey = 'SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters'
+    $name = 'RequireEncryption'
+    $bad = 0
+    foreach ($dc in Get-ADDomainController -Filter * -Server $Domain) {
+        try {
+            $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+            $cv = $hklm.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion')
+            $build = [int]$cv.GetValue('CurrentBuildNumber')
+            $p = $hklm.OpenSubKey($polKey); $pv = if ($p) { $p.GetValue($name) } else { $null }
+            $l = $hklm.OpenSubKey($locKey); $lv = if ($l) { $l.GetValue($name) } else { $null }
+            $hklm.Close()
+        } catch { Write-Warning "$($dc.HostName) : registre illisible ($($_.Exception.Message))"; continue }
+        if ($build -lt 26100) {
+            [pscustomobject]@{ DC = $dc.HostName; Build = $build; Valeur = 'non pris en charge'; Conforme = $true }
+            continue
+        }
+        $v = if ($null -ne $pv) { $pv } else { $lv }
+        $ok = $null -ne $v -and [int]$v -eq 1
+        if (-not $ok) { $bad++ }
+        $state = if ($null -ne $pv) { "stratégie = $pv" } elseif ($null -ne $lv) { "local = $lv" } else { 'non configuré' }
+        [pscustomobject]@{ DC = $dc.HostName; Build = $build; Valeur = $state; Conforme = $ok }
+    }
+    if ($bad -eq 0) { Write-Host 'Aucun contrôleur de domaine Windows Server 2025 sans chiffrement client exigé.'; return }
+    if (-not $Apply) {
+        Write-Host "Simulation : $bad DC non conforme(s). Relancer avec -Apply pour écrire $name = 1 dans la GPO « $GpoName »."
+        return
+    }
+    $gpo = Get-GPO -Name $GpoName -Domain $Domain
+    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+    Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant RMP-PROTO-037' | Out-Null
+    Write-Host "GPO sauvegardée dans $BackupDirectory"
+    Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$polKey" -ValueName $name -Type DWord -Value 1 | Out-Null
+    Write-Host "$name = 1 écrit dans la GPO « $GpoName » ; appliqué au prochain rafraîchissement (gpupdate /force sur les DC)."

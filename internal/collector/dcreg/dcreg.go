@@ -15,7 +15,11 @@
 //	HKLM\SYSTEM\CurrentControlSet\Services\Netlogon\Parameters
 //	    AuditNTLMInDomain, RestrictNTLMInDomain
 //	HKLM\SYSTEM\CurrentControlSet\Services\LanManServer\Parameters
-//	    RequireSecuritySignature (signature SMB)
+//	    RequireSecuritySignature (signature SMB), EncryptData et
+//	    RejectUnencryptedAccess (chiffrement SMB, v1.9)
+//	HKLM\SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters
+//	HKLM\SOFTWARE\Policies\Microsoft\Windows\LanmanWorkstation
+//	    RequireEncryption (chiffrement exigé par le client SMB, v1.9)
 //	HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\KDC\Parameters
 //	    EnableCbacAndArmor, CbacAndArmorLevel (blindage Kerberos, v1.8)
 //	HKLM\SYSTEM\CurrentControlSet\Services\Kdc

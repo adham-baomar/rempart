@@ -3,6 +3,22 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+### Ajouté
+
+- Chiffrement SMB des contrôleurs de domaine (v1.9, étape 1). Le registre de chaque DC
+  fournit en plus `EncryptData` et `RejectUnencryptedAccess` (LanmanServer\Parameters)
+  et `RequireEncryption` du client SMB (stratégie LanmanWorkstation, puis réglage local).
+  Windows n'écrit pas une valeur restée au défaut : absente = chiffrement non exigé
+  (vérifié sur Windows Server 2022). Champs facultatifs du snapshot `smb_encrypt_data`,
+  `smb_reject_unencrypted_access`, `smb_client_require_encryption`,
+  `smb_client_require_encryption_policy`.
+- `RMP-PROTO-036` (low) : chiffrement SMB non exigé par un DC, ou exigé en acceptant les
+  clients sans chiffrement.
+- `RMP-PROTO-037` (low) : client SMB d'un DC Windows Server 2025 (build 26100 et plus)
+  sans chiffrement exigé ; les DC plus anciens ne sont pas relevés.
+
 ## [1.8.0] - 2026-12-18
 
 109 règles (19 nouvelles). Environnements isolés et alignement ANSSI/CIS : modèle de
