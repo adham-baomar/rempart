@@ -36,7 +36,7 @@ import (
 var severityOrder = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 func newAnalyzeCommand(a *app) *cobra.Command {
-	var rulesDir, format, output, htmlOut, sarifOut, csvOut, csvDelim, matrixOut, exceptionsPath string
+	var rulesDir, format, output, htmlOut, sarifOut, csvOut, csvDelim, matrixOut, exceptionsPath, baselinePath string
 	var tier0OUs, tier1OUs, tier2OUs, emergency []string
 	var csvNoBOM bool
 	var domain string
@@ -61,6 +61,10 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 				return newUsageError("--csv-delimiter : %v", err)
 			}
 			csvOpt := report.CSVOptions{Delimiter: delim, NoBOM: csvNoBOM}
+			base, err := loadBaseline(baselinePath)
+			if err != nil {
+				return err
+			}
 			f, err := os.Open(args[0])
 			if err != nil {
 				return newUsageError("snapshot illisible : %v", err)
@@ -112,7 +116,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 				if len(tier0OUs)+len(tier1OUs)+len(tier2OUs) > 0 {
 					return newUsageError("--tier0-ou, --tier1-ou et --tier2-ou portent sur un seul domaine : ajouter --domain")
 				}
-				return analyzeForest(out, in.Forest, engine, eopts, files, format, exc)
+				return analyzeForest(out, cmd.ErrOrStderr(), in.Forest, engine, eopts, files, format, exc, base)
 			}
 
 			snap, err := in.Select(domain)
@@ -120,6 +124,12 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 				return newUsageError("%v", err)
 			}
 			a := analyzeOne(snap, engine, eopts, exc, false)
+			var trend *report.Diff
+			if base != nil {
+				if trend, err = attachDomainBaseline(a.rep, base, cmd.ErrOrStderr()); err != nil {
+					return err
+				}
+			}
 			if err := files.write(a.rep, nil); err != nil {
 				return err
 			}
@@ -134,6 +144,10 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 				return a.rep.WriteCSV(out, csvOpt)
 			}
 			printScore(out, a.rep.Score, a.rep.ScoreWithExceptions, a.findings)
+			if trend != nil {
+				printTrend(out, trend)
+				fmt.Fprintln(out)
+			}
 			printTiering(out, a.er.Tiering)
 			printFindings(out, snap, a.findings, a.er.Warnings, a.acc)
 			files.print(out, csvRows(a.rep), report.MatrixRows(a.rep, nil))
@@ -154,6 +168,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 	fl.StringVar(&csvOut, "csv", "", "écrire aussi l'export CSV des défauts, un objet par ligne, dans ce fichier (droits 0600)")
 	fl.StringVar(&matrixOut, "matrix-csv", "", "écrire aussi la matrice de conformité (exigence, règle, preuve, statut) au format CSV dans ce fichier (droits 0600)")
 	fl.StringVar(&exceptionsPath, "exceptions", "", "fichier exceptions.yaml : défauts connus et acceptés (règle + objets nommés, justification, approbateur, date, échéance 12 mois au plus) ; ils sortent du score « avec exceptions » mais restent listés")
+	fl.StringVar(&baselinePath, "baseline", "", "rapport JSON d'un audit précédent (analyze -o) : le rapport HTML affiche la tendance (flèche par règle et par exigence, score avant/après, défauts apparus et corrigés) ; sans cette option, rien ne change")
 	fl.StringVar(&csvDelim, "csv-delimiter", ";", "séparateur CSV : ; (Excel en français), , ou tab")
 	fl.BoolVar(&csvNoBOM, "csv-no-bom", false, "ne pas écrire le BOM UTF-8 en tête du CSV (Excel en a besoin pour les accents)")
 	return cmd

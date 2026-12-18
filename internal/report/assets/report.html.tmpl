@@ -23,6 +23,8 @@
   <h2>Synthèse</h2>
   {{ template "synthesis" .V }}
 
+  {{ template "trend" .V }}
+
   {{ template "plan" .V }}
 
   {{ template "exceptions" .V }}
@@ -168,10 +170,10 @@
       <table>
         <thead><tr><th>Exigence</th><th>Statut</th><th>Règles (évaluées / liées)</th><th>Preuve</th></tr></thead>
         <tbody>
-        {{ range $.R.Compliance.Requirements }}{{ if eq .Framework $fw.ID }}
+        {{ range $.R.Compliance.Requirements }}{{ $req := . }}{{ if eq .Framework $fw.ID }}
           <tr>
             <td><strong>{{ .Control }}</strong>{{ if not .Confirmed }}{{ if ne .Framework "anssi-ad" }} <span class="muted">(à confirmer)</span>{{ end }}{{ end }}{{ with .Profile }} <span class="muted">[{{ . }}]</span>{{ end }}<br>{{ .Title }}{{ if .Partial }} <span class="muted">(partielle)</span>{{ end }}</td>
-            <td class="{{ compClass .Status }}">{{ .Label }}</td>
+            <td class="{{ compClass .Status }}">{{ .Label }}{{ with $.Trend }}{{ $m := .ReqMark $req.Framework $req.ID }}{{ if $m.Label }}<br><span class="trend {{ $m.Class }}">{{ $m.Arrow }} {{ $m.Label }}</span>{{ end }}{{ end }}</td>
             <td>{{ .Coverage }}<br>{{ range .Rules }}<a href="#{{ $prefix }}{{ .ID }}">{{ .ID }}</a> <span class="muted">{{ .Relation }}</span> <span class="{{ statusClass .Status }}">{{ statusLabel .Status }}</span><br>{{ end }}</td>
             <td>{{ range .Rules }}{{ range .Evidence }}<div><strong>{{ .Object }}</strong>{{ with .Exception }} <span class="badge st-accepted">Accepté {{ .ID }}</span>{{ end }} <span class="muted">{{ .Value }}</span></div>{{ end }}{{ if and (ne .Status "pass") (ne .Status "fail") }}<div class="muted">{{ .ID }} : {{ .Reason }}</div>{{ end }}{{ end }}</td>
           </tr>
@@ -193,6 +195,7 @@
       <span class="id">{{ $f.RuleID }}</span>
       <span class="title">{{ $f.Title }}</span>
       {{ if $f.FullyAccepted }}<span class="badge st-accepted">Accepté</span>{{ end }}
+      {{ with $.Trend }}{{ $m := .RuleMark $f.RuleID }}<span class="trend {{ $m.Class }}" title="Depuis la baseline">{{ $m.Arrow }} {{ $m.Label }}</span>{{ end }}
       <span class="muted">{{ catLabel $f.Category }}{{ if eq $f.Status "fail" }} · {{ len $f.Matches }} objet(s) sur {{ $f.Checked }}{{ if $f.Accepted }} dont {{ len $f.Accepted }} accepté(s){{ end }}{{ end }}</span>
     </summary>
     <div class="body">
@@ -269,4 +272,89 @@
     {{ with .R.Collection.Errors }}<h3>Collections en échec</h3><ul>{{ range . }}<li>{{ .Collection }} : {{ .Message }}</li>{{ end }}</ul>{{ end }}
     {{ with .R.Collection.Warnings }}<h3>Avertissements</h3><ul>{{ range . }}<li>{{ . }}</li>{{ end }}</ul>{{ end }}
   </div>
+{{- end }}
+
+{{- define "trend" }}
+  {{ with .Trend }}
+  <h2>Tendance depuis l'audit du {{ fmtDate .Old.CollectedAt }}</h2>
+  <div class="panel trendbox">
+    <table>
+      <thead><tr><th></th><th class="num">Avant</th><th class="num">Après</th><th>Tendance</th></tr></thead>
+      <tbody>
+        {{ $m := scoreMark .ScoreDelta }}
+        <tr><td>Score mesuré (sans exceptions)</td><td class="num">{{ printf "%.1f" .Old.Score }}</td><td class="num">{{ printf "%.1f" .New.Score }}</td><td class="{{ $m.Class }}">{{ $m.Arrow }} {{ $m.Label }}</td></tr>
+        {{ with .ScoreWithExceptionsDelta }}{{ $e := scoreMark . }}
+        <tr><td>Score avec exceptions</td><td class="num">{{ printf "%.1f" (effScore $.Trend.Old) }}</td><td class="num">{{ printf "%.1f" (effScore $.Trend.New) }}</td><td class="{{ $e.Class }}">{{ $e.Arrow }} {{ $e.Label }}</td></tr>{{ end }}
+        <tr><td>Niveau de maturité</td><td class="num">{{ .Old.Level }}/5</td><td class="num">{{ .New.Level }}/5</td><td>{{ if gt .LevelDelta 0 }}<span class="tr-good">▲ +{{ .LevelDelta }}</span>{{ else if lt .LevelDelta 0 }}<span class="tr-bad">▼ {{ .LevelDelta }}</span>{{ else }}<span class="tr-same">=</span>{{ end }}</td></tr>
+        <tr><td>Règles en défaut</td><td class="num">{{ .Old.Failing }}</td><td class="num">{{ .New.Failing }}</td><td>{{ if lt .New.Failing .Old.Failing }}<span class="tr-good">▲ {{ sub2 .Old.Failing .New.Failing }} de moins</span>{{ else if gt .New.Failing .Old.Failing }}<span class="tr-bad">▼ {{ sub2 .New.Failing .Old.Failing }} de plus</span>{{ else }}<span class="tr-same">=</span>{{ end }}</td></tr>
+      </tbody>
+    </table>
+    <p class="muted">Le score mesuré est celui que compare « rempart diff » : les exceptions ne le modifient jamais, donc ne masquent aucune régression. Ancien rapport généré par Rempart {{ .Old.ToolVersion }} ; ce rapport-ci est du {{ fmtDate .New.CollectedAt }}.</p>
+    <div class="counts">
+      <span class="tr-bad">▼ {{ index .Counts "new_failure" }} nouveau(x) défaut(s)</span>
+      <span class="tr-bad">▼ {{ add (index .Counts "worsened") (index .Counts "mixed") }} aggravé(s) ou modifié(s)</span>
+      <span class="tr-good">▲ {{ index .Counts "fixed" }} corrigé(s)</span>
+      <span class="tr-good">▲ {{ index .Counts "improved" }} amélioré(s)</span>
+      <span class="muted">objets : +{{ .NewObjects }} en défaut, −{{ .FixedObjects }} corrigés</span>
+    </div>
+
+    {{ if .Rules }}
+    <details class="comp" open>
+      <summary><strong>Règles qui ont changé</strong> ({{ len .Rules }})</summary>
+      <table>
+        <thead><tr><th>Tendance</th><th>Règle</th><th>Objets apparus (+) et corrigés (−)</th></tr></thead>
+        <tbody>
+        {{ range .Rules }}{{ $m := ruleMarkOf .Change }}
+          <tr>
+            <td class="{{ $m.Class }}">{{ $m.Arrow }} {{ $m.Label }}</td>
+            <td><a href="#{{ $.Prefix }}{{ .RuleID }}">{{ .RuleID }}</a> <span class="badge sev-{{ .Severity }}">{{ sevLabel .Severity }}</span><br><span class="muted">{{ .Title }}</span>{{ if or (eq .Change "status") (eq .Change "added") (eq .Change "removed") }}<br><span class="muted">{{ statusLabel .OldStatus }} → {{ statusLabel .NewStatus }}</span>{{ end }}</td>
+            <td>{{ range .NewObjects }}<div class="tr-bad">+ {{ . }}</div>{{ end }}{{ range .FixedObjects }}<div class="tr-good">− {{ . }}</div>{{ end }}{{ if .StillFailing }}<div class="muted">= {{ len .StillFailing }} objet(s) toujours en défaut</div>{{ end }}</td>
+          </tr>
+        {{ end }}
+        </tbody>
+      </table>
+    </details>
+    {{ else }}<p>Aucun changement de règle.</p>{{ end }}
+
+    {{ if .RequirementsCompared }}
+    <p class="counts">
+      <span class="tr-bad">▼ {{ index .RequirementCounts "new_failure" }} exigence(s) passée(s) en défaut</span>
+      <span class="tr-bad">▼ {{ index .RequirementCounts "expired" }} acceptation(s) perdue(s) (exception expirée ou nouvel objet)</span>
+      <span class="tr-good">▲ {{ index .RequirementCounts "fixed" }} corrigée(s)</span>
+      <span class="tr-acc">● {{ index .RequirementCounts "accepted" }} acceptée(s)</span>
+    </p>
+    {{ if .Requirements }}
+    <details class="comp" open>
+      <summary><strong>Exigences dont le statut a changé</strong> ({{ len .Requirements }})</summary>
+      <table>
+        <thead><tr><th>Tendance</th><th>Exigence</th><th>Statut</th></tr></thead>
+        <tbody>
+        {{ range .Requirements }}{{ $m := reqMarkOf .Change }}
+          <tr>
+            <td class="{{ $m.Class }}">{{ $m.Arrow }} {{ $m.Label }}</td>
+            <td><strong>{{ .Control }}</strong> <span class="muted">{{ .Framework }}</span><br>{{ .Title }}</td>
+            <td>{{ reqStatus .OldStatus }} → {{ reqStatus .NewStatus }}</td>
+          </tr>
+        {{ end }}
+        </tbody>
+      </table>
+    </details>
+    {{ end }}
+    {{ else }}<p class="muted">Exigences non comparées : l'ancien rapport (ou celui-ci) n'a pas de matrice de conformité.</p>{{ end }}
+
+    {{ if .Categories }}
+    <details class="comp">
+      <summary><strong>Score par catégorie</strong></summary>
+      <table>
+        <thead><tr><th>Catégorie</th><th class="num">Avant</th><th class="num">Après</th><th>Tendance</th></tr></thead>
+        <tbody>
+        {{ range .Categories }}{{ $m := scoreMark .Delta }}
+          <tr><td>{{ .Label }}</td><td class="num">{{ printf "%.1f" .OldScore }}</td><td class="num">{{ printf "%.1f" .NewScore }}</td><td class="{{ $m.Class }}">{{ $m.Arrow }} {{ $m.Label }}</td></tr>
+        {{ end }}
+        </tbody>
+      </table>
+    </details>
+    {{ end }}
+  </div>
+  {{ end }}
 {{- end }}

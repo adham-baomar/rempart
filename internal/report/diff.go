@@ -21,7 +21,7 @@ import (
 )
 
 // DiffVersion est la version du format JSON de la comparaison.
-const DiffVersion = 1
+const DiffVersion = 2
 
 // Natures de changement d'une règle.
 const (
@@ -48,9 +48,22 @@ type Diff struct {
 	ScoreDelta  float64   `json:"score_delta"`
 	LevelDelta  int       `json:"level_delta"`
 
+	// ScoreWithExceptionsDelta : écart du score « avec exceptions » (celui de
+	// l'ancien rapport s'il n'en avait pas : son score mesuré). Absent si
+	// aucun des deux rapports n'a de score avec exceptions. Purement
+	// informatif : Regression() ne regarde que le score MESURÉ et les
+	// constats, que les exceptions ne modifient jamais.
+	ScoreWithExceptionsDelta *float64 `json:"score_with_exceptions_delta,omitempty"`
+
 	Categories []CategoryDelta `json:"categories"`
 	Rules      []RuleDelta     `json:"rules"` // règles qui ont changé (ChangeUnchanged exclu)
 	Counts     map[string]int  `json:"counts"`
+
+	// RequirementsCompared : les deux rapports portent une matrice de conformité
+	// (v2.0) ; sinon Requirements est vide et rien n'a été comparé.
+	RequirementsCompared bool               `json:"requirements_compared"`
+	Requirements         []RequirementDelta `json:"requirements"` // exigences dont le statut a changé
+	RequirementCounts    map[string]int     `json:"requirement_counts"`
 
 	// NewObjects / FixedObjects : total d'objets en défaut apparus / corrigés
 	// (hors règles ajoutées depuis l'ancien rapport).
@@ -67,6 +80,8 @@ type ReportRef struct {
 	Level       int       `json:"level"`
 	Indicative  bool      `json:"indicative"`
 	Failing     int       `json:"failing_rules"`
+	// ScoreWithExceptions : score avec exceptions du rapport (absent sans --exceptions).
+	ScoreWithExceptions *float64 `json:"score_with_exceptions,omitempty"`
 }
 
 // CategoryDelta compare une catégorie.
@@ -130,8 +145,20 @@ func Compare(oldR, newR *Report, force bool) (*Diff, error) {
 		DiffVersion: DiffVersion, Domain: newR.Domain.DNSName,
 		Old: ref(oldR), New: ref(newR), Counts: map[string]int{},
 		Categories: []CategoryDelta{}, Rules: []RuleDelta{},
+		Requirements: []RequirementDelta{}, RequirementCounts: map[string]int{},
 	}
 	d.ScoreDelta = round1(newR.Score.Score - oldR.Score.Score)
+	if d.Old.ScoreWithExceptions != nil || d.New.ScoreWithExceptions != nil {
+		oe, ne := oldR.Score.Score, newR.Score.Score
+		if d.Old.ScoreWithExceptions != nil {
+			oe = *d.Old.ScoreWithExceptions
+		}
+		if d.New.ScoreWithExceptions != nil {
+			ne = *d.New.ScoreWithExceptions
+		}
+		v := round1(ne - oe)
+		d.ScoreWithExceptionsDelta = &v
+	}
 	d.LevelDelta = newR.Score.Level - oldR.Score.Level
 
 	oldCats := map[string]int{}
@@ -178,6 +205,7 @@ func Compare(oldR, newR *Report, force bool) (*Diff, error) {
 		d.Counts[ChangeRemoved]++
 		d.Rules = append(d.Rules, rd)
 	}
+	compareRequirements(d, oldR, newR)
 	sort.SliceStable(d.Rules, func(i, j int) bool {
 		a, b := d.Rules[i], d.Rules[j]
 		if changeRank[a.Change] != changeRank[b.Change] {
@@ -280,6 +308,10 @@ func ref(r *Report) ReportRef {
 		GeneratedAt: r.GeneratedAt, CollectedAt: r.Collection.StartedAt, ToolVersion: r.Tool.Version,
 		Score: r.Score.Score, Level: r.Score.Level, Indicative: r.Score.Indicative,
 	}
+	if r.ScoreWithExceptions != nil {
+		v := r.ScoreWithExceptions.Score
+		ref.ScoreWithExceptions = &v
+	}
 	for _, f := range r.Findings {
 		if f.Status == "fail" {
 			ref.Failing++
@@ -324,6 +356,9 @@ func (d *Diff) WriteText(w io.Writer) error {
 		ew.printf(" (score indicatif d'un côté au moins)")
 	}
 	ew.printf("\n")
+	if d.ScoreWithExceptionsDelta != nil {
+		ew.printf("Score avec exceptions %.1f -> %.1f (%s)\n", effectiveScore(d.Old), effectiveScore(d.New), signed(*d.ScoreWithExceptionsDelta))
+	}
 	for _, c := range d.Categories {
 		if c.Delta != 0 || c.OldLevel != c.NewLevel {
 			ew.printf("  %-22s %5.1f -> %5.1f  (%s), niveau %d -> %d\n", c.Label, c.OldScore, c.NewScore, signed(c.Delta), c.OldLevel, c.NewLevel)
@@ -334,6 +369,7 @@ func (d *Diff) WriteText(w io.Writer) error {
 		d.Counts[ChangeImproved], d.NewObjects, d.FixedObjects)
 	if len(d.Rules) == 0 {
 		ew.printf("Aucun changement de règle.\n")
+		d.writeRequirementsText(ew)
 		return ew.err
 	}
 	for _, r := range d.Rules {
@@ -351,7 +387,16 @@ func (d *Diff) WriteText(w io.Writer) error {
 			ew.printf("  = %d objet(s) toujours en défaut\n", len(r.StillFailing))
 		}
 	}
+	d.writeRequirementsText(ew)
 	return ew.err
+}
+
+// effectiveScore : score avec exceptions s'il existe, sinon score mesuré.
+func effectiveScore(r ReportRef) float64 {
+	if r.ScoreWithExceptions != nil {
+		return *r.ScoreWithExceptions
+	}
+	return r.Score
 }
 
 var changeLabels = map[string]string{

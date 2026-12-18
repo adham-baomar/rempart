@@ -49,6 +49,9 @@ type ForestReport struct {
 	ForestWide []SharedFinding `json:"forest_wide"`
 	// Domains : rapport complet de chaque domaine collecté.
 	Domains []*Report `json:"domains"`
+	// Trend : comparaison avec un rapport de forêt antérieur (analyze --baseline),
+	// pour le seul rapport HTML ; absente du JSON.
+	Trend *ForestDiff `json:"-"`
 }
 
 // ForestInfo décrit la forêt et l'état de collecte de chaque domaine.
@@ -320,6 +323,7 @@ func checkReportVersion(v int) error {
 // forestHTMLData est la vue du gabarit forest.html.tmpl.
 type forestHTMLData struct {
 	F             *ForestReport
+	Trend         *ForestDiff
 	CSS           template.CSS
 	JS            template.JS
 	CSP           string
@@ -345,7 +349,7 @@ func (fr *ForestReport) WriteHTML(w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	data := forestHTMLData{F: fr, CSS: template.CSS(reportCSS), JS: template.JS(reportJS), CSP: reportCSP, Severities: severities}
+	data := forestHTMLData{F: fr, Trend: fr.Trend, CSS: template.CSS(reportCSS), JS: template.JS(reportJS), CSP: reportCSP, Severities: severities}
 	anchors := map[string]string{}
 	for i, r := range fr.Domains {
 		prefix := fmt.Sprintf("d%d-", i+1)

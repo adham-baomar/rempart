@@ -83,7 +83,7 @@ func TestDiffCommand(t *testing.T) {
 	jsonPath := filepath.Join(dir, "diff.json")
 	code, out, _ = diffCLI(t, oldPath, newPath, "--format", "json", "-o", jsonPath)
 	var d map[string]any
-	if code != ExitOK || json.Unmarshal([]byte(out), &d) != nil || d["diff_version"] != float64(1) {
+	if code != ExitOK || json.Unmarshal([]byte(out), &d) != nil || d["diff_version"] != float64(2) {
 		t.Fatalf("JSON : %d %s", code, out)
 	}
 	if _, err := os.Stat(jsonPath); err != nil {

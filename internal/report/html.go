@@ -87,6 +87,12 @@ var htmlFuncs = template.FuncMap{
 		return t.Local().Format("2006-01-02")
 	},
 	"fieldValue": fieldValue,
+	"scoreMark":  ScoreMark,
+	"ruleMarkOf": RuleMarkOf,
+	"reqMarkOf":  ReqMarkOf,
+	"reqStatus":  ReqStatusLabel,
+	"effScore":   effectiveScore,
+	"sub2":       func(a, b int) int { return a - b },
 	"excStatusLabel": func(s string) string {
 		return labelOr(map[string]string{"active": "Active", "expired": "Expirée (ignorée)", "stale": "Périmée",
 			"not_checked": "Non vérifiable", "out_of_scope": "Autre domaine"}, s)
@@ -121,10 +127,12 @@ type domainView struct {
 	Prefix     string
 	Severities []string
 	Stats      []statEntry
+	// Trend : tendance depuis la baseline (nil sans --baseline : rien ne change).
+	Trend *Diff
 }
 
 func newDomainView(r *Report, prefix string) domainView {
-	v := domainView{R: r, Prefix: prefix, Severities: severities}
+	v := domainView{R: r, Prefix: prefix, Severities: severities, Trend: r.Trend}
 	for k, n := range r.Collection.Stats {
 		v.Stats = append(v.Stats, statEntry{k, n})
 	}

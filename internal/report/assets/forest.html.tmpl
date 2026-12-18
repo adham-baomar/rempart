@@ -51,6 +51,17 @@
     </section>
   </div>
 
+  {{ with .Trend }}
+  <h2>Tendance de la forêt depuis l'audit du {{ fmtDate .Old.CollectedAt }}</h2>
+  <div class="panel trendbox">
+    {{ $m := scoreMark .ScoreDelta }}
+    <p>Score de la forêt : {{ printf "%.1f" .Old.Score }} → {{ printf "%.1f" .New.Score }} <span class="{{ $m.Class }}">{{ $m.Arrow }} {{ $m.Label }}</span> ; niveau {{ .Old.Level }}/5 → {{ .New.Level }}/5 ; domaine le plus faible : {{ .Old.WeakestDomain }} → {{ .New.WeakestDomain }}.</p>
+    {{ with .AddedDomains }}<p class="tr-new">✚ Domaine(s) analysé(s) en plus : {{ join . ", " }}</p>{{ end }}
+    {{ with .RemovedDomains }}<p class="tr-bad">▼ Domaine(s) qui ne sont plus analysés : {{ join . ", " }}</p>{{ end }}
+    <p class="muted">Le détail de la tendance de chaque domaine figure dans sa section.</p>
+  </div>
+  {{ end }}
+
   {{ with .F.ForestWide }}
   <h2>Constats communs à la forêt (AD CS)</h2>
   <div class="panel">
@@ -92,6 +103,7 @@
       collecté sur {{ .V.R.Collection.DC }} ({{ .V.R.Collection.Transport }}{{ if not .V.R.Collection.TLSVerified }}, certificat non vérifié{{ end }} ; {{ .V.R.Collection.AuthMethod }} ; {{ .V.R.Collection.Identity }})
     </div>
     {{ template "synthesis" .V }}
+    {{ template "trend" .V }}
     {{ template "plan" .V }}
     {{ template "exceptions" .V }}
     {{ template "compliance" .V }}

@@ -19,7 +19,7 @@ import (
 	"github.com/adham75/rempart/internal/rules"
 )
 
-func analyzeForest(out io.Writer, b *model.ForestBundle, engine *rules.Engine, eopts enrich.Options, files analyzeOutputs, format string, exc *excContext) error {
+func analyzeForest(out, warn io.Writer, b *model.ForestBundle, engine *rules.Engine, eopts enrich.Options, files analyzeOutputs, format string, exc *excContext, base *report.AnyReport) error {
 	results := make([]analysis, 0, len(b.Domains))
 	reports := make([]*report.Report, 0, len(b.Domains))
 	for _, snap := range b.Domains {
@@ -37,6 +37,13 @@ func analyzeForest(out io.Writer, b *model.ForestBundle, engine *rules.Engine, e
 		}
 		fr.Forest.Warnings = append(fr.Forest.Warnings, exc.set.ForestWarnings(names, per)...)
 	}
+	var trend *report.ForestDiff
+	if base != nil {
+		var err error
+		if trend, err = attachForestBaseline(fr, base, warn); err != nil {
+			return err
+		}
+	}
 	if err := files.write(nil, fr); err != nil {
 		return err
 	}
@@ -52,6 +59,9 @@ func analyzeForest(out io.Writer, b *model.ForestBundle, engine *rules.Engine, e
 	}
 
 	printForestScore(out, fr)
+	if trend != nil {
+		printForestTrend(out, trend)
+	}
 	for _, a := range results {
 		fmt.Fprintf(out, "\n══════ %s ══════\n\n", a.snap.Domain.DNSName)
 		printScore(out, a.rep.Score, a.rep.ScoreWithExceptions, a.findings)

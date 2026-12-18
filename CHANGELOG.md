@@ -5,6 +5,29 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
+### Ajouté (v2.0-alpha, étape 3 : diff par exigence et tendance)
+
+- `diff` ajoute le delta par EXIGENCE (matrice de conformité) à celui par règle : exigence passée
+  en défaut, corrigée, acceptée par une exception, acceptation perdue (exception expirée ou
+  nouvel objet en défaut), autre changement de statut, ajoutée, retirée. Le JSON de comparaison
+  passe en `diff_version` 2 (champs `requirements`, `requirement_counts`,
+  `requirements_compared`, `score_with_exceptions_delta`, `old/new.score_with_exceptions`, tous
+  additifs). Si un des rapports n'a pas de matrice (avant la v2.0), les exigences ne sont pas
+  comparées et le reste est inchangé.
+- `--fail-on-regression` n'est PAS affaibli par les exceptions : il se fonde sur les constats
+  bruts et le score mesuré, que les exceptions ne modifient jamais ; un défaut apparu reste une
+  régression même s'il est entièrement accepté. Le delta par exigence et le score avec
+  exceptions sont informatifs (ils ne déclenchent ni n'empêchent le code de sortie).
+- `analyze --baseline ancien.json` (rapport JSON d'un audit précédent, `analyze -o`) : le rapport
+  HTML affiche une section « Tendance » (score mesuré et avec exceptions avant/après, niveau,
+  règles en défaut, défauts apparus/aggravés/corrigés, objets, règles et exigences qui ont
+  changé, score par catégorie), une flèche (▲ mieux, ▼ moins bien, ◆ modifié, ● accepté,
+  ✚ nouveau, = inchangé, toujours accompagnée d'un libellé) sur chaque règle et chaque exigence,
+  et la sortie texte une ligne de tendance. Rapport de forêt : tendance de la forêt puis de chaque
+  domaine ; un rapport de domaine peut être comparé au domaine de même nom d'une baseline de
+  forêt. Sans `--baseline`, rien ne change ; le JSON, le SARIF et les CSV ne dépendent jamais de la
+  baseline.
+
 ### Ajouté (v2.0-alpha, étape 2 : exceptions et acceptation de risque)
 
 - `analyze --exceptions <exceptions.yaml>` : acceptation de risque formalisée (format

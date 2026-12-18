@@ -112,7 +112,7 @@ func TestCompare(t *testing.T) {
 		t.Fatal(err)
 	}
 	var back Diff
-	if err := json.Unmarshal(b.Bytes(), &back); err != nil || back.DiffVersion != 1 || len(back.Rules) != len(d.Rules) {
+	if err := json.Unmarshal(b.Bytes(), &back); err != nil || back.DiffVersion != 2 || len(back.Rules) != len(d.Rules) {
 		t.Errorf("JSON : %v", err)
 	}
 }

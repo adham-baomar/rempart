@@ -76,3 +76,8 @@ details.comp { margin-top: 12px; } details.comp summary { cursor: pointer; paddi
 .exc-score { margin-top: 8px; color: var(--accent); }
 .accepted { margin-bottom: 4px; color: var(--accent); }
 .badge.st-accepted { color: var(--accent); border: 1px solid var(--accent); background: transparent; }
+
+.trend { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tr-good { color: var(--pass); } .tr-bad { color: var(--fail); } .tr-mixed { color: var(--med); }
+.tr-new { color: var(--accent); } .tr-acc { color: var(--accent); } .tr-same { color: var(--muted); }
+.trendbox .counts { margin: 10px 0; }

@@ -52,6 +52,10 @@ type Report struct {
 	// score où les défauts acceptés ne comptent pas.
 	Exceptions          *ExceptionsSection `json:"exceptions,omitempty"`
 	ScoreWithExceptions *scoring.Result    `json:"score_with_exceptions,omitempty"`
+	// Trend : comparaison avec un rapport antérieur (analyze --baseline), pour
+	// le seul rapport HTML. Jamais écrite dans le JSON : le rapport reste le
+	// même avec ou sans baseline.
+	Trend *Diff `json:"-"`
 }
 
 // ExceptionsSection résume les exceptions d'un domaine.
