@@ -69,11 +69,11 @@ type DCHardening struct {
 	// Chiffrement SMB du serveur (v1.9) : SMBEncryptionRequired si
 	// EncryptData = 1 et RejectUnencryptedAccess ≠ 0 ; SMBEncryptionLabel
 	// décrit l'état et l'origine des valeurs.
-	SMBEncryptData           int    `json:"smbEncryptData" expr:"smbEncryptData"`
-	SMBRejectUnencrypted     int    `json:"smbRejectUnencrypted" expr:"smbRejectUnencrypted"`
-	SMBEncryptionRequired    bool   `json:"smbEncryptionRequired" expr:"smbEncryptionRequired"`
-	SMBEncryptionLabel       string `json:"smbEncryptionLabel" expr:"smbEncryptionLabel"`
-	SMBEncryptionOrigin      string `json:"smbEncryptionOrigin" expr:"smbEncryptionOrigin"`
+	SMBEncryptData        int    `json:"smbEncryptData" expr:"smbEncryptData"`
+	SMBRejectUnencrypted  int    `json:"smbRejectUnencrypted" expr:"smbRejectUnencrypted"`
+	SMBEncryptionRequired bool   `json:"smbEncryptionRequired" expr:"smbEncryptionRequired"`
+	SMBEncryptionLabel    string `json:"smbEncryptionLabel" expr:"smbEncryptionLabel"`
+	SMBEncryptionOrigin   string `json:"smbEncryptionOrigin" expr:"smbEncryptionOrigin"`
 	// Chiffrement exigé par le client SMB du DC (v1.9) : réglage pris en
 	// charge à partir du build 26100 (Windows Server 2025) ; build inconnu
 	// ou antérieur = non pris en charge.
