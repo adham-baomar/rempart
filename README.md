@@ -19,8 +19,10 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 
 > English summary: Rempart is a read-only Active Directory and AD CS security auditing tool.
 > It collects a JSON snapshot over LDAP (plus SYSVOL ACLs and GPO content, and CA registry on Windows), then
-> evaluates 109 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16 including ESC8 web enrollment relay, control
-> paths to Tier 0 and Tier 1 (OU-based tiering model), trusts, SID history, password policies including PSOs, LAPS, gMSA and LAPS password readers, cross-domain and cross-forest Tier 0 membership in multi-domain forests). It outputs a 0–100 maturity score, JSON, standalone
+> evaluates 109 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16 including ESC8 web enrollment relay and ESC10, control
+> paths to Tier 0 and Tier 1 (OU-based tiering model), trusts, SID history, password policies including PSOs, LAPS, gMSA and LAPS password readers, cross-domain and cross-forest Tier 0 membership in multi-domain forests,
+> authentication policy silos and Kerberos armoring for Tier 0, emergency accounts, offline PKI health (CRL, NTAuth, CDP/AIA/OCSP over HTTP),
+> strong certificate mapping (KB5014754), RPC coercion interfaces on DCs, advanced audit policy of DCs and CAs, AD Recycle Bin and krbtgt rotation). It outputs a 0–100 maturity score, JSON, standalone
 > HTML and SARIF reports, and PowerShell remediation scripts that only simulate unless run
 > with `-Apply`. Apache-2.0 licensed. The user interface is in French.
 
@@ -42,11 +44,11 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 
 | Catégorie | Règles | Exemples |
 |---|---|---|
-| Comptes privilégiés | 10 | mot de passe sans expiration, krbtgt non renouvelé, DnsAdmins, adminCount orphelin, historique de SID, PSO plus faible que le domaine |
-| Kerberos | 10 | Kerberoasting et AS-REP roasting, délégation non contrainte, DES et RC4, délégation de TGT et mot de passe des approbations |
-| PKI / AD CS | 14 | ESC1, ESC2, ESC3, ESC4, ESC6, ESC7, ESC8 (inscription web en HTTP ou sans EPA), ESC9, ESC11, ESC13, ESC16, autorités faibles |
-| ACL et délégations | 20 | RBCD sur le Tier 0, DCSync, chemins de contrôle vers le Tier 0 (UO, GPO, SYSVOL, AdminSDHolder, lecture des mots de passe de gMSA et LAPS) et vers le Tier 1, serveurs hors tiering, filtrage des SID des approbations, lecteurs des mots de passe de gMSA, dMSA et LAPS par tier, chemins vers le Tier 2, délégations helpdesk |
-| Protocoles et GPO | 32 | MachineAccountQuota, politique de mots de passe et PSO, verrouillage, niveau fonctionnel, LAPS, mots de passe des préférences de GPO (cpassword), identifiants en clair dans les scripts de GPO et de NETLOGON, droits d'utilisateur accordés par GPO (SeDebug, SeBackup…, ouverture de session des comptes Tier 0), groupes restreints et groupes locaux des préférences (administrateurs et Bureau à distance des DC, du Tier 0 et du Tier 1), durcissement des DC (signature LDAP et SMB, liaison de canal, NTLMv1, Spouleur), NTLM sur les serveurs membres et les postes (NTLMv1/LM envoyés, hachage LM stocké, sécurité de session NTLMv2, audit NTLM des DC), protection de LSA (RunAsPPL) et Credential Guard |
+| Comptes privilégiés | 16 | mot de passe sans expiration, krbtgt non renouvelé, DnsAdmins, adminCount orphelin, historique de SID, PSO plus faible que le domaine, appartenance au Tier 0 depuis un autre domaine ou une autre forêt, Tier 0 hors Protected Users ou hors silo d'authentification (TIER), comptes de secours sans protections compensatoires |
+| Kerberos | 13 | Kerberoasting et AS-REP roasting, délégation non contrainte, DES et RC4, délégation de TGT et mot de passe des approbations, blindage Kerberos (FAST) des DC, durées de vie des tickets, double rotation de krbtgt |
+| PKI / AD CS | 24 | ESC1, ESC2, ESC3, ESC4, ESC6, ESC7, ESC8 (inscription web en HTTP ou sans EPA), ESC9, ESC10, ESC11, ESC13, ESC16, autorités faibles, mappage fort des certificats non appliqué (KB5014754), PKI isolée (CRL expirée, CDP, AIA et OCSP en HTTP, NTAuthCertificates, séparation des rôles et audit des autorités) |
+| ACL et délégations | 21 | RBCD sur le Tier 0, DCSync, chemins de contrôle vers le Tier 0 (UO, GPO, SYSVOL, AdminSDHolder, lecture des mots de passe de gMSA et LAPS) et vers le Tier 1, serveurs hors tiering, filtrage des SID des approbations, lecteurs des mots de passe de gMSA, dMSA et LAPS par tier, chemins vers le Tier 2, délégations helpdesk |
+| Protocoles et GPO | 35 | MachineAccountQuota, politique de mots de passe et PSO, verrouillage, niveau fonctionnel, LAPS, mots de passe des préférences de GPO (cpassword), identifiants en clair dans les scripts de GPO et de NETLOGON, droits d'utilisateur accordés par GPO (SeDebug, SeBackup…, ouverture de session des comptes Tier 0), groupes restreints et groupes locaux des préférences (administrateurs et Bureau à distance des DC, du Tier 0 et du Tier 1), durcissement des DC (signature LDAP et SMB, liaison de canal, NTLMv1, Spouleur), NTLM sur les serveurs membres et les postes (NTLMv1/LM envoyés, hachage LM stocké, sécurité de session NTLMv2, audit NTLM des DC), protection de LSA (RunAsPPL) et Credential Guard, interfaces RPC de coercition (PetitPotam, DFSCoerce) et filtres RPC, audit avancé des DC, corbeille Active Directory |
 
 La liste complète, avec la condition exacte, les références et le script de correction de
 chaque règle, est dans [docs/RULES.md](docs/RULES.md). Elle est générée par
@@ -91,6 +93,14 @@ read -rs RMP_PASSWORD && export RMP_PASSWORD
 rempart collect --domain corp.example --auth kerberos -u auditeur@CORP.EXAMPLE
 unset RMP_PASSWORD
 rempart analyze rempart-corp.example-*.json -o rapport.json --html rapport.html
+```
+
+Pour une forêt de plusieurs domaines, avec le test des interfaces RPC de coercition et un
+compte de secours déclaré (exclu des règles TIER, contrôlé par RMP-PRIV-015) :
+
+```powershell
+.\rempart.exe collect --domain corp.example --auth sspi --forest --rpc-coercion-probe
+.\rempart.exe analyze .\rempart-foret-corp.example-20261215-101500.json -o rapport.json --html rapport.html --emergency-account brk-glass-t0
 ```
 
 Pour suivre l'évolution entre deux audits :
@@ -147,11 +157,28 @@ session :
   `--no-web-enrollment`.
 - **Registre des contrôleurs de domaine** (signature LDAP, liaison de canal,
   LmCompatibilityLevel, NoLMHash, sécurité de session et audit NTLM, RunAsPPL, signature SMB,
-  type de démarrage du Spouleur) et **état du
+  type de démarrage du Spouleur, blindage Kerberos, mappage des certificats KB5014754 et
+  Schannel, version et UBR de Windows, filtres RPC persistants) et **état du
   Spouleur** (gestionnaire de services) : il faut le service de registre à distance sur les
   DC et un compte administrateur du domaine. Sans cette lecture, les valeurs sont déduites
   des GPO appliquées aux DC, à défaut des valeurs par défaut de Windows. Désactivable avec
   `--no-dc-registry`.
+
+- **Interfaces RPC de coercition** (MS-EFSR, MS-DFSNM), seulement avec
+  `--rpc-coercion-probe` : une requête de liaison DCE/RPC par canal nommé sur chaque DC,
+  sans aucun appel de méthode. Un compte du domaine suffit en principe ; les filtres RPC
+  persistants lus dans le registre des DC sont pris en compte.
+
+Sans droit particulier, la collecte LDAP lit aussi les silos et stratégies
+d'authentification, les CRL publiées dans l'annuaire (`CN=CDP`), NTAuthCertificates, la
+corbeille Active Directory et la version de clé de krbtgt. L'audit avancé des DC et des
+autorités est déduit des fichiers `audit.csv` des GPO qui s'appliquent à eux.
+
+**Points HTTP de la PKI** (CDP, AIA, OCSP) : Rempart envoie des requêtes GET sans
+identifiants ni proxy aux URL publiées dans les certificats d'autorité et dans le registre
+des autorités, puis vérifie les CRL, certificats et réponses OCSP obtenus. Désactivable
+avec `--no-pki-http`, par exemple quand le poste de collecte n'a pas le droit de joindre
+ces serveurs.
 
 Les serveurs membres et les postes de travail ne sont pas interrogés : leur durcissement
 (NTLM, protection de LSA, Credential Guard) est déduit des GPO qui s'appliquent à eux
@@ -169,9 +196,9 @@ comptent pas dans le score. Elles ne sont jamais comptées comme conformes.
 
 | Commande | Rôle |
 |---|---|
-| `rempart collect` | Collecte en lecture seule et écrit un snapshot JSON (droits 0600). `--forest` collecte tous les domaines de la forêt dans un seul fichier `rempart-foret-<racine>-<date>.json` (`--domain-server domaine=DC` pour imposer un DC). |
+| `rempart collect` | Collecte en lecture seule et écrit un snapshot JSON (droits 0600). `--forest` collecte tous les domaines de la forêt dans un seul fichier `rempart-foret-<racine>-<date>.json` (`--domain-server domaine=DC` pour imposer un DC). `--rpc-coercion-probe` teste les interfaces RPC de coercition des DC ; `--no-pki-http`, `--no-web-enrollment`, `--no-ca-registry`, `--no-dc-registry`, `--no-gpo-content`, `--no-sysvol`, `--no-acl` désactivent une collecte. |
 | `rempart inspect <snapshot>` | Affiche les données enrichies : comptes privilégiés, tiering détecté (UO, objets et serveurs Tier 1, chemins vers le Tier 1), autorités, modèles. Sur une collecte de forêt : liste des domaines puis chaque domaine (`--domain` pour n'en afficher qu'un). |
-| `rempart analyze <snapshot>` | Évalue les règles. `-o` rapport JSON, `--html` rapport HTML autonome, `--sarif` export SARIF 2.1.0, `--csv` export CSV des défauts (un objet par ligne, `;` et BOM UTF-8 pour Excel ; `--csv-delimiter`, `--csv-no-bom`), `--tier0-ou` / `--tier1-ou` / `--tier2-ou` UO de tiering imposées (sinon détection des UO nommées T0, T1, T2, Tier 1…), `--rules-dir` règles supplémentaires. Sur une collecte de forêt : rapport de forêt (score du domaine le plus faible, constats AD CS regroupés, une section par domaine), ou `--domain` pour un seul domaine. |
+| `rempart analyze <snapshot>` | Évalue les règles. `-o` rapport JSON, `--html` rapport HTML autonome, `--sarif` export SARIF 2.1.0, `--csv` export CSV des défauts (un objet par ligne, `;` et BOM UTF-8 pour Excel ; `--csv-delimiter`, `--csv-no-bom`), `--tier0-ou` / `--tier1-ou` / `--tier2-ou` UO de tiering imposées (sinon détection des UO nommées T0, T1, T2, Tier 1…), `--rules-dir` règles supplémentaires, `--emergency-account` compte de secours (répétable, « compte » ou « DOMAINE\compte » ; le RID 500 l'est toujours). Sur une collecte de forêt : rapport de forêt (score du domaine le plus faible, constats AD CS regroupés, une section par domaine), ou `--domain` pour un seul domaine. |
 | `rempart diff <ancien> <nouveau>` | Compare deux rapports (de domaine, ou de forêt domaine par domaine) : défauts apparus, aggravés, corrigés. `--fail-on-regression` rend le code 3 en cas de recul. |
 | `rempart rules` | Liste les règles (`--format text`, `markdown` ou `json`) et valide celles de `--rules-dir`. |
 | `rempart version` | Affiche la version, le commit et la date de compilation. |
@@ -269,7 +296,7 @@ Go 1.26 ou plus récent est nécessaire.
 go mod download
 go vet ./...
 go test -race ./...
-go build -trimpath -ldflags "-s -w -X github.com/adham75/rempart/internal/cli.version=v1.1.0" -o rempart ./cmd/rempart
+go build -trimpath -ldflags "-s -w -X github.com/adham75/rempart/internal/cli.version=v1.8.0" -o rempart ./cmd/rempart
 ```
 
 Compilation pour Windows depuis Linux ou macOS :

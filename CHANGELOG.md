@@ -3,51 +3,33 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [1.8.0] - 2026-12-18
 
-109 règles. Version 1.8, étape 1 : silos d'authentification et Kerberos du Tier 0 ;
-étape 2 : PKI en environnement isolé (annuaire, puis points HTTP) et comptes de secours ;
-étape 3 : mappage des certificats et coercition sur les DC ;
-étape 4 : journalisation et reprise (audit avancé, corbeille AD, rotation de krbtgt). Une nouvelle collecte est
-nécessaire pour les silos (source `ldap_authn`), le blindage Kerberos (registre des DC,
-Registry.pol), la stratégie Kerberos du domaine, les CRL de l'annuaire (source
-`ldap_cdp`) et les nouvelles valeurs du registre des autorités ; le format du snapshot
-reste en version 1 (champs facultatifs `authn`, `assigned_authn_policy_silo`,
-`assigned_authn_policy`, `kerberos_policy`, `crls`, `cdp_read`,
-`role_separation_enabled`, `audit_filter`, `crl_period*`, `crl_publication_urls`,
-`cacert_publication_urls`, `extended`, `pki_endpoints`,
+109 règles (19 nouvelles). Environnements isolés et alignement ANSSI/CIS : modèle de
+tiering renforcé (silos d'authentification, Protected Users, blindage Kerberos), PKI hors
+ligne (CRL, NTAuth, registre des autorités, points HTTP de CDP, AIA et OCSP), comptes de
+secours, mappage fort des certificats et coercition RPC sur les DC, journalisation (audit
+avancé des DC et des autorités) et reprise (corbeille AD, rotation de krbtgt).
+
+Nouvelles options : `analyze --emergency-account` (comptes de secours),
+`collect --rpc-coercion-probe` (test facultatif des interfaces RPC de coercition) et
+`collect --no-pki-http` (désactive les requêtes HTTP vers CDP, AIA et OCSP).
+
+Une nouvelle collecte est nécessaire pour les nouvelles sources (`ldap_authn`, `ldap_cdp`,
+`http_pki`, `rpc_coercion`) et les nouvelles valeurs du registre des DC et des autorités ;
+le format du snapshot reste en version 1 (champs facultatifs `authn`,
+`assigned_authn_policy_silo`, `assigned_authn_policy`, `kerberos_policy`, `crls`,
+`cdp_read`, `role_separation_enabled`, `audit_filter`, `crl_period*`,
+`crl_publication_urls`, `cacert_publication_urls`, `extended`, `pki_endpoints`,
 `strong_certificate_binding_enforcement`, `certificate_mapping_methods`, `build_number`,
-`ubr`, `rpc_probes`, `rpc_filters`, `rpc_filters_read`).
+`ubr`, `rpc_probes`, `rpc_filters`, `rpc_filters_read`, `recycle_bin`,
+`key_version_number`). Un ancien snapshot reste lisible : les règles qui dépendent d'une
+source absente sont marquées non évaluées.
 
 ### Ajouté
 
-- **Mappage des certificats sur les DC** (registre des DC) :
-  `StrongCertificateBindingEnforcement` (clé `Services\Kdc`), `CertificateMappingMethods`
-  (Schannel), `CurrentBuildNumber` et `UBR`. Le mode effectif du mappage fort
-  (KB5014754) tient compte des mises à jour de février 2025 (application complète sans
-  la valeur) et de septembre 2025 (valeur ignorée, application complète imposée).
-- **Test facultatif des interfaces RPC de coercition** (`--rpc-coercion-probe`, source
-  `rpc_coercion`, Windows avec `--auth sspi`) : requête de liaison DCE/RPC sans appel de
-  méthode vers MS-EFSR (`\pipe\efsrpc`, `\pipe\lsarpc`) et MS-DFSNM (`\pipe\netdfs`) sur
-  chaque DC. Résumé de collecte : ligne « RPC coercion ».
-- RMP-PKI-023 mappage fort des certificats non appliqué par un DC (high, niveau 2).
-- RMP-PKI-024 ESC10 : mappage UPN accepté par Schannel sur un DC (high, niveau 3).
-- **Filtres RPC persistants** des DC (`netsh rpc filter`) : lus en lecture seule dans
-  `BFE\Parameters\Policy\Persistent\Filter` et décodés (action, condition sur le jeton,
-  interface). Un filtre RPC bloque l'appel de méthode mais pas la liaison : RMP-PROTO-033
-  ne retient plus une interface bloquée ou réservée par filtre (MS-DFSNM aux Admins du
-  domaine). Le résumé de collecte distingue DC testés, joignables et liaisons acceptées.
-- RMP-PROTO-033 interface RPC de coercition joignable sur un DC (medium, niveau 3).
-- **Journalisation et reprise** (étape 4) : audit avancé des GPO (`audit.csv`, par GUID de
-  sous-catégorie) évalué sur chaque DC et chaque serveur d'autorité (collection
-  `audit_policy`) ; corbeille Active Directory (`msDS-EnabledFeatureBL`, lue avec la forêt,
-  champ facultatif `recycle_bin`) ; version de clé de krbtgt (`msDS-KeyVersionNumber`,
-  champ facultatif `key_version_number`).
-- RMP-PROTO-034 audit avancé insuffisant sur un DC (medium, niveau 2).
-- RMP-PKI-025 audit avancé insuffisant sur un serveur d'autorité (medium, niveau 3).
-- RMP-PROTO-035 corbeille Active Directory non activée (low, niveau 3).
-- RMP-KRB-013 krbtgt sans double rotation récente : plus de 180 jours (jusqu'à 365, au-delà
-  RMP-PRIV-003) ou version de clé inférieure à 4 (medium, niveau 2).
+#### Tier 0 : silos d'authentification et Kerberos
+
 - **Préfixe de règle `TIER`** dans le schéma des règles et des rapports. Les règles TIER
   restent rangées dans la catégorie « Comptes privilégiés » du score.
 - **Silos et stratégies d'authentification** (source `ldap_authn`) : objets
@@ -68,6 +50,19 @@ reste en version 1 (champs facultatifs `authn`, `assigned_authn_policy_silo`,
 - RMP-KRB-011 contrôleur de domaine sans blindage Kerberos (medium, niveau 4).
 - RMP-KRB-012 stratégie Kerberos du domaine au-delà de 10 h / 600 min / 7 jours, ou
   illimitée (low, niveau 3).
+
+#### Comptes de secours
+
+- **`analyze --emergency-account`** (et `inspect`), répétable, « compte » ou
+  « DOMAINE\compte ». Le RID 500 l'est toujours. Ces comptes sont exclus de RMP-TIER-001
+  et RMP-TIER-002 ; un compte déclaré introuvable ou non privilégié est signalé dans les
+  avertissements.
+- RMP-PRIV-015 compte de secours sans protections compensatoires : utilisé depuis le
+  dernier changement de mot de passe, mot de passe de plus d'un an, SPN, délégation
+  possible, RC4/DES, pré-authentification désactivée (medium, niveau 3).
+
+#### PKI en environnement isolé
+
 - **CRL de l'annuaire** (source `ldap_cdp`) : objets `cRLDistributionPoint` de
   `CN=CDP,CN=Public Key Services`, CRL de base et delta décodées (numéro, dates,
   extension « Next CRL Publish » 1.3.6.1.4.1.311.21.4, indicateur delta) et signature
@@ -78,19 +73,8 @@ reste en version 1 (champs facultatifs `authn`, `assigned_authn_policy_silo`,
   `auditFilter`, `auditMissing`, `crlPeriod`, `deltaCrlPeriod`, `registryExtended`).
 - **Collection `ntauth_certificates`** : chaque certificat de NTAuthCertificates avec
   l'autorité d'entreprise correspondante (certificat actuel, ou ancien certificat de
-  même sujet publié sous CN=AIA).
-- **Comptes de secours** : `analyze --emergency-account` (et `inspect`), répétable,
-  « compte » ou « DOMAINE\compte ». Le RID 500 l'est toujours. Ces comptes sont exclus
-  de RMP-TIER-001 et RMP-TIER-002 ; un compte déclaré introuvable ou non privilégié
-  est signalé dans les avertissements.
-- RMP-PKI-015 CRL de base expirée, non republiée à la date prévue (plus de 2 h de
-  retard) ou, sans date de publication planifiée, expirant dans moins de 48 h (high,
-  niveau 3).
-- RMP-PKI-018 certificat expiré ou d'une autorité hors service d'inscription dans
-  NTAuthCertificates (medium, niveau 3).
-- RMP-PKI-019 séparation des rôles non imposée sur l'autorité (low, niveau 4).
-- RMP-PKI-020 audit de l'autorité incomplet, `AuditFilter` différent de 127 (medium,
-  niveau 3).
+  même sujet publié sous CN=AIA). Un certificat qui porte le nom (CN) d'une autorité
+  d'entreprise sans être le sien est signalé comme une ancienne installation probable.
 - **Points HTTP de la PKI** (source `http_pki`, `collect --no-pki-http` pour la
   désactiver) : URL CDP, AIA et OCSP des certificats d'autorité de l'annuaire et des
   emplacements `CRLPublicationURLs` / `CACertPublicationURLs` du registre des autorités
@@ -98,19 +82,66 @@ reste en version 1 (champs facultatifs `authn`, `assigned_authn_policy_silo`,
   décodée et vérifiée (ajoutée à `crls` avec la source `http`, comparée au numéro de la
   CRL de l'annuaire), certificat AIA comparé à celui de l'autorité, requête OCSP pour un
   numéro fictif (RFC 6960 §A.1) avec vérification de la signature et du certificat de
-  signature. Collection `pki_endpoints`, résumé de collecte : ligne « PKI HTTP ».
+  signature ; une réponse refusée nomme le signataire et l'autorité qui a émis son
+  certificat. Collection `pki_endpoints`, résumé de collecte : ligne « PKI HTTP ».
+- RMP-PKI-015 CRL de base expirée, non republiée à la date prévue (plus de 2 h de
+  retard) ou, sans date de publication planifiée, expirant dans moins de 48 h (high,
+  niveau 3).
 - RMP-PKI-016 CDP HTTP injoignable, invalide ou plus ancien que l'annuaire (medium,
   niveau 3).
 - RMP-PKI-017 AIA HTTP injoignable ou qui sert un autre certificat (low, niveau 3).
+- RMP-PKI-018 certificat expiré ou d'une autorité hors service d'inscription dans
+  NTAuthCertificates (medium, niveau 3).
+- RMP-PKI-019 séparation des rôles non imposée sur l'autorité (low, niveau 4).
+- RMP-PKI-020 audit de l'autorité incomplet, `AuditFilter` différent de 127 (medium,
+  niveau 3).
 - RMP-PKI-022 répondeur OCSP injoignable, en erreur ou dont le certificat de signature
   expire sous 14 jours (medium, niveau 3).
-- RMP-PKI-018 distingue un certificat qui porte le nom (CN) d'une autorité d'entreprise
-  sans être le sien (ancienne installation probable).
-- RMP-PKI-022 nomme le signataire d'une réponse OCSP refusée et l'autorité qui a émis
-  son certificat.
-- RMP-PRIV-015 compte de secours sans protections compensatoires : utilisé depuis le
-  dernier changement de mot de passe, mot de passe de plus d'un an, SPN, délégation
-  possible, RC4/DES, pré-authentification désactivée (medium, niveau 3).
+
+#### Contrôleurs de domaine : mappage des certificats et coercition
+
+- **Mappage des certificats** (registre des DC) : `StrongCertificateBindingEnforcement`
+  (clé `Services\Kdc`), `CertificateMappingMethods` (Schannel), `CurrentBuildNumber` et
+  `UBR`. Le mode effectif du mappage fort (KB5014754) tient compte des mises à jour de
+  février 2025 (application complète sans la valeur) et de septembre 2025 (valeur
+  ignorée, application complète imposée).
+- **Test facultatif des interfaces RPC de coercition** (`collect --rpc-coercion-probe`,
+  source `rpc_coercion`, Windows avec `--auth sspi`) : requête de liaison DCE/RPC sans
+  appel de méthode vers MS-EFSR (`\pipe\efsrpc`, `\pipe\lsarpc`) et MS-DFSNM
+  (`\pipe\netdfs`) sur chaque DC. Résumé de collecte : ligne « RPC coercion » (DC testés,
+  joignables et liaisons acceptées).
+- **Filtres RPC persistants** des DC (`netsh rpc filter`) : lus en lecture seule dans
+  `BFE\Parameters\Policy\Persistent\Filter` et décodés (action, condition sur le jeton,
+  interface). Un filtre RPC bloque l'appel de méthode mais pas la liaison : une interface
+  bloquée ou réservée par filtre (MS-DFSNM aux Admins du domaine) n'est pas retenue.
+- RMP-PKI-023 mappage fort des certificats non appliqué par un DC (high, niveau 2).
+- RMP-PKI-024 ESC10 : mappage UPN accepté par Schannel sur un DC (high, niveau 3).
+- RMP-PROTO-033 interface RPC de coercition joignable sur un DC (medium, niveau 3).
+
+#### Journalisation et reprise
+
+- **Audit avancé des GPO** (`audit.csv`, par GUID de sous-catégorie, y compris les
+  fichiers localisés : cible « Système », en-têtes traduits) évalué sur chaque DC et
+  chaque serveur d'autorité (collection `audit_policy`) : la GPO la plus prioritaire qui
+  définit une sous-catégorie l'emporte ; une sous-catégorie qu'aucune GPO ne définit est
+  comptée sans audit (valeurs par défaut de Windows et `auditpol` local non lus).
+- **Corbeille Active Directory** (`msDS-EnabledFeatureBL`, lue avec la forêt, champ
+  facultatif `recycle_bin`).
+- **Version de clé de krbtgt** (`msDS-KeyVersionNumber`, champ facultatif
+  `key_version_number`).
+- RMP-PROTO-034 audit avancé insuffisant sur un DC (medium, niveau 2).
+- RMP-PKI-025 audit avancé insuffisant sur un serveur d'autorité (medium, niveau 3).
+- RMP-PROTO-035 corbeille Active Directory non activée (low, niveau 3).
+- RMP-KRB-013 krbtgt sans double rotation récente : plus de 180 jours (jusqu'à 365, au-delà
+  RMP-PRIV-003) ou version de clé inférieure à 4 (medium, niveau 2).
+
+### Modifié
+
+- docs/RULES.md liste toutes les sources de collecte (`rpc_dc_registry`, `rpc_coercion`,
+  `ldap_forest`, `ldap_authn`, `ldap_cdp`, `http_ca`, `http_pki`) et l'option qui
+  désactive chacune.
+- README : nombre de règles par catégorie, nouvelles collectes, droits nécessaires et
+  options de la v1.8.
 
 ## [1.7.0] - 2026-12-16
 
@@ -424,6 +455,7 @@ Kerberos, NTLM), ACL SYSVOL et registre des autorités sous Windows, 38 règles,
 maturité, rapports JSON, HTML et SARIF, comparaison de rapports, scripts de remédiation
 PowerShell.
 
+[1.8.0]: https://github.com/adham75/rempart/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/adham75/rempart/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/adham75/rempart/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/adham75/rempart/compare/v1.4.0...v1.5.0
