@@ -4104,12 +4104,12 @@ if ($PSCmdlet.ShouldProcess($env:COMPUTERNAME, 'certutil -pulse puis redémarrag
 | Sévérité | moyenne |
 | Niveau ANSSI | 3 |
 | Poids | 3 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `audit_policy` |
 | Sources requises | `ldap`, `smb_gpo_content` |
 | Références | MITRE ATT&CK T1562.002 ; <https://learn.microsoft.com/windows-server/identity/ad-cs/active-directory-certificate-services-overview> |
 
-RMP-PKI-020 vérifie le filtre d'audit de l'autorité elle-même (AuditFilter). Il ne produit toutefois aucun événement tant que la sous-catégorie d'audit avancé « Services de certification » n'est pas activée sur le serveur, et l'émission frauduleuse d'un certificat (ESC1 à ESC8) n'est alors visible nulle part. Rempart lit l'audit.csv des GPO qui s'appliquent au serveur de chaque autorité d'entreprise et le compare au minimum attendu : Services de certification (réussite et échec), ouverture de session, gestion des comptes et des groupes, modification de la stratégie d'audit et création de processus. Une sous-catégorie qu'aucune GPO ne définit est comptée sans audit ; l'audit local (auditpol) n'est pas lisible à distance.
+RMP-PKI-020 vérifie le filtre d'audit de l'autorité elle-même (AuditFilter). Il ne produit toutefois aucun événement tant que la sous-catégorie d'audit avancé « Services de certification » n'est pas activée sur le serveur, et l'émission frauduleuse d'un certificat (ESC1 à ESC8) n'est alors visible nulle part. Rempart lit l'audit.csv des GPO qui s'appliquent au serveur de chaque autorité d'entreprise et le compare au minimum attendu : Services de certification (réussite et échec), ouverture de session, gestion des comptes et des groupes, modification de la stratégie d'audit et création de processus. Une sous-catégorie qu'aucune stratégie avancée ne définit prend la valeur de la stratégie d'audit de base ([Event Audit] de GptTmpl.inf) quand Windows l'applique, sinon la valeur par défaut de Windows Server (ouverture de session, ouverture de session spéciale, gestion des groupes et modification de la stratégie d'audit sont auditées d'origine ; services de certification et création de processus ne le sont pas). L'audit local (auditpol /set, ou activé à la configuration de l'autorité) n'est pas lisible à distance : la preuve indique « défaut de Windows », et la correction recommandée reste une GPO, seule configuration contrôlable et durable.
 
 Condition :
 
@@ -8640,12 +8640,12 @@ if (-not $Apply) {
 | Sévérité | moyenne |
 | Niveau ANSSI | 2 |
 | Poids | 4 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `audit_policy` |
 | Sources requises | `ldap`, `smb_gpo_content` |
 | Références | MITRE ATT&CK T1562.002 ; <https://learn.microsoft.com/windows-server/identity/ad-ds/plan/security-best-practices/audit-policy-recommendations> |
 
-Un contrôleur de domaine dont la stratégie d'audit avancé n'enregistre pas l'authentification Kerberos, la gestion des comptes et des groupes, les modifications de l'annuaire, les ouvertures de session ni les changements de la stratégie d'audit ne permet ni de détecter les attaques courantes (Kerberoasting, DCSync, ajout à un groupe privilégié, Golden Ticket) ni de reconstituer un incident. Rempart lit l'audit.csv des GPO qui s'appliquent au DC (Default Domain Controllers Policy comprise) et compare, par sous-catégorie (identifiée par son GUID, donc indépendante de la langue), le réglage effectif à l'audit recommandé par Microsoft et l'ANSSI. Une sous-catégorie qu'aucune GPO ne définit est comptée sans audit : les défauts de Windows ne sont pas évalués. L'audit posé localement (auditpol) n'est pas lisible à distance, et l'audit hérité (GptTmpl.inf) n'est pas évalué.
+Un contrôleur de domaine dont la stratégie d'audit avancé n'enregistre pas l'authentification Kerberos, la gestion des comptes et des groupes, les modifications de l'annuaire, les ouvertures de session ni les changements de la stratégie d'audit ne permet ni de détecter les attaques courantes (Kerberoasting, DCSync, ajout à un groupe privilégié, Golden Ticket) ni de reconstituer un incident. Rempart lit l'audit.csv des GPO qui s'appliquent au DC (Default Domain Controllers Policy comprise) et compare, par sous-catégorie (identifiée par son GUID, donc indépendante de la langue), le réglage effectif à l'audit recommandé par Microsoft et l'ANSSI. Une sous-catégorie qu'aucune stratégie avancée ne définit prend la valeur de la stratégie d'audit de base ([Event Audit] de GptTmpl.inf) quand Windows l'applique (aucune stratégie avancée sur le DC, ou forçage des sous-catégories désactivé), sinon la valeur par défaut de Windows Server (relevée avec auditpol sur Windows Server 2022). L'audit posé localement (auditpol /set) n'est pas lisible à distance : l'origine « défaut de Windows » de la preuve le signale.
 
 Condition :
 

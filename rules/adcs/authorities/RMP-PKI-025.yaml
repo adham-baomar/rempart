@@ -1,7 +1,7 @@
 # rules/adcs/authorities/RMP-PKI-025.yaml
 id: RMP-PKI-025
 schema_version: 1
-revision: 1
+revision: 2
 status: stable
 title: Audit avancé insuffisant sur un serveur d'autorité de certification
 description: >
@@ -13,8 +13,16 @@ description: >
   chaque autorité d'entreprise et le compare au minimum attendu :
   Services de certification (réussite et échec), ouverture de session,
   gestion des comptes et des groupes, modification de la stratégie d'audit et
-  création de processus. Une sous-catégorie qu'aucune GPO ne définit est
-  comptée sans audit ; l'audit local (auditpol) n'est pas lisible à distance.
+  création de processus. Une sous-catégorie qu'aucune stratégie avancée ne
+  définit prend la valeur de la stratégie d'audit de base ([Event Audit] de
+  GptTmpl.inf) quand Windows l'applique, sinon la valeur par défaut de
+  Windows Server (ouverture de session, ouverture de session spéciale,
+  gestion des groupes et modification de la stratégie d'audit sont auditées
+  d'origine ; services de certification et création de processus ne le sont
+  pas). L'audit local (auditpol /set, ou activé à la configuration de
+  l'autorité) n'est pas lisible à distance : la preuve indique « défaut de
+  Windows », et la correction recommandée reste une GPO, seule configuration
+  contrôlable et durable.
 i18n:
   en:
     title: Insufficient advanced audit policy on a certification authority server

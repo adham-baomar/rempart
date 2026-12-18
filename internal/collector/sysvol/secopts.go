@@ -121,3 +121,37 @@ func parseKerberosPolicy(text string) *model.KerberosPolicy {
 	}
 	return &kp
 }
+
+// legacyAuditCategories : clés de la section [Event Audit] (stratégie
+// d'audit de base, une valeur par catégorie).
+var legacyAuditCategories = map[string]bool{
+	"auditsystemevents": true, "auditlogonevents": true, "auditobjectaccess": true,
+	"auditprivilegeuse": true, "auditpolicychange": true, "auditaccountmanage": true,
+	"auditprocesstracking": true, "auditdsaccess": true, "auditaccountlogon": true,
+}
+
+// parseEventAudit lit la section [Event Audit] :
+//
+//	AuditLogonEvents = 3
+//
+// 0 pas d'audit, 1 réussite, 2 échec, 3 réussite et échec. Renvoie nil si la
+// section est absente ou ne définit aucune catégorie connue.
+func parseEventAudit(text string) map[string]int {
+	var out map[string]int
+	for _, line := range iniSections(text)["event audit"] {
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k := strings.ToLower(strings.TrimSpace(key))
+		n, err := strconv.Atoi(strings.TrimSpace(val))
+		if !legacyAuditCategories[k] || err != nil || n < 0 || n > 3 {
+			continue
+		}
+		if out == nil {
+			out = map[string]int{}
+		}
+		out[k] = n
+	}
+	return out
+}

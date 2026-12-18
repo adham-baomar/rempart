@@ -48,6 +48,11 @@ type GPOContent struct {
 	// fichier existe (même vide).
 	AuditPolicy []AuditSetting `json:"audit_policy,omitempty"`
 	AuditFile   bool           `json:"audit_file,omitempty"`
+	// LegacyAudit : stratégie d'audit de base (section [Event Audit] du
+	// modèle de sécurité, v1.9), par catégorie en minuscules
+	// (« auditlogonevents ») ; valeur : combinaison de AuditSuccess et
+	// AuditFailure. Nil si la section est absente.
+	LegacyAudit map[string]int `json:"legacy_audit,omitempty"`
 	// Truncated : une limite (nombre ou taille de fichiers) a été atteinte.
 	Truncated bool `json:"truncated,omitempty"`
 	// Error : lecture impossible ou partielle de la GPO.
