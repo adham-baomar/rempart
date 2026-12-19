@@ -1,0 +1,54 @@
+# rules/ad/hybrid/RMP-HYB-004.yaml
+id: RMP-HYB-004
+schema_version: 1
+revision: 1
+status: stable
+title: Compte de service AD FS qui n'est pas un compte de service géré
+description: >
+  Un compte dont un SPN désigne le service AD FS (hôte commençant par « adfs » ou « sts ») est un compte utilisateur au
+  lieu d'un gMSA. Son mot de passe, choisi par un humain, peut être récupéré hors ligne (Kerberoasting) et donne la clé
+  de signature des jetons de la fédération (attaque « Golden SAML »). Reconnaissance par heuristique : un service AD FS
+  dont le SPN porte un autre nom n'est pas vu.
+i18n:
+  en:
+    title: AD FS service account is not a managed service account
+category: kerberos
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 1
+tiering: any
+tags: [hybrid, adfs, golden-saml]
+references:
+  mitre:
+    - T1556.007
+  links:
+    - https://learn.microsoft.com/entra/identity/hybrid/connect/plan-connect-design-concepts
+target:
+  collection: hybrid_assets
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.role == "adfs" && obj.enabled && obj.accountKind == "user"
+evidence:
+  fields:
+    - name
+    - spn
+  message: >-
+    Le compte {{ .name }} porte le SPN {{ .spn }} (service AD FS) et n'est pas un gMSA.
+remediation:
+  summary: >
+    Migrer le service AD FS vers un gMSA (Update-AdfsServiceAccount ou installation avec -GroupServiceAccountIdentifier) et supprimer le compte utilisateur.
+  effort: 4
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-HYB-004 - Diagnostic : compte du service AD FS et SPN associés.
+    .DESCRIPTION
+        Lecture seule : la migration vers un gMSA touche la ferme AD FS et se planifie.
+    #>
+    Set-StrictMode -Version Latest
+    Get-ADUser -LDAPFilter '(servicePrincipalName=*/adfs*)' -Properties ServicePrincipalName, PasswordLastSet |
+        Select-Object SamAccountName, PasswordLastSet, ServicePrincipalName

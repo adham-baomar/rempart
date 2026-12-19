@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-120 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+124 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -34,6 +34,8 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 |---|---|---|
 | **Comptes privilégiés** | | |
 | [RMP-PRIV-011](#rmp-priv-011) | critique | Principal d'une autre forêt membre d'un groupe Tier 0 |
+| [RMP-HYB-001](#rmp-hyb-001) | élevée | Compte de synchronisation Entra Connect hors du Tier 0 |
+| [RMP-HYB-003](#rmp-hyb-003) | élevée | Serveur Entra Connect hors du Tier 0 |
 | [RMP-PRIV-001](#rmp-priv-001) | élevée | Comptes privilégiés dont le mot de passe n'expire jamais |
 | [RMP-PRIV-002](#rmp-priv-002) | élevée | Comptes privilégiés dont le mot de passe a plus de trois ans |
 | [RMP-PRIV-003](#rmp-priv-003) | élevée | Mot de passe du compte krbtgt non renouvelé depuis plus d'un an |
@@ -54,6 +56,8 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-KRB-002](#rmp-krb-002) | critique | Comptes privilégiés sans pré-authentification Kerberos (AS-REP roasting) |
 | [RMP-KRB-004](#rmp-krb-004) | critique | Délégation Kerberos non contrainte hors contrôleurs de domaine |
 | [RMP-KRB-006](#rmp-krb-006) | critique | Délégation contrainte vers un service d'un contrôleur de domaine |
+| [RMP-HYB-002](#rmp-hyb-002) | élevée | Clé du compte de connexion unique fluide (AZUREADSSOACC$) non renouvelée |
+| [RMP-HYB-004](#rmp-hyb-004) | élevée | Compte de service AD FS qui n'est pas un compte de service géré |
 | [RMP-KRB-003](#rmp-krb-003) | élevée | Comptes sans pré-authentification Kerberos (AS-REP roasting) |
 | [RMP-KRB-005](#rmp-krb-005) | élevée | Comptes autorisant le chiffrement DES pour Kerberos |
 | [RMP-KRB-009](#rmp-krb-009) | élevée | Approbation dont le mot de passe n'est plus renouvelé depuis plus d'un an |
@@ -231,6 +235,115 @@ foreach ($f in @($found | Where-Object { $_.Membre -eq $Sid })) {
         Set-ADGroup -Identity $f.GroupeDN -Remove @{ member = $f.DN } -Server $Server
         Write-Host "$Sid retiré de $($f.Groupe) (sauvegarde : $backup)"
     }
+}
+```
+
+</details>
+
+### RMP-HYB-001
+
+**Compte de synchronisation Entra Connect hors du Tier 0**
+
+*Entra Connect synchronisation account outside Tier 0*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 1 |
+| Poids | 8 |
+| Statut | stable (révision 1) |
+| Collection | `hybrid_assets` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1556.007 ; <https://learn.microsoft.com/entra/identity/hybrid/connect/plan-connect-design-concepts> |
+
+Un compte de synchronisation d'Entra Connect ou d'Entra Cloud Sync (MSOL_, AAD_, Sync_) lit l'annuaire pour le locataire Entra ID et, avec la synchronisation des hachages de mot de passe, détient les droits de réplication (équivalents à DCSync). Qui compromet ce compte, ou le serveur qui le porte, obtient les secrets du domaine. Il est donc un actif Tier 0 ; ranger son compte hors d'une UO Tier 0 le soumet aux règles d'administration d'un niveau plus bas. Le constat n'existe que si une UO Tier 0 est détectée (sinon le tier d'un compte est inconnu).
+
+Condition :
+
+```
+obj.role == "sync" && obj.enabled && obj.tierKnown && !obj.inTier0
+```
+
+**Correction** (effort 2) : Déplacer le compte de synchronisation dans une UO Tier 0 et appliquer les restrictions d'ouverture de session du Tier 0. Le serveur Entra Connect suit la même règle (RMP-HYB-003).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-HYB-001 - Déplace un compte de synchronisation Entra vers une UO Tier 0.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour déplacer. Le déplacement n'efface aucun droit : à vérifier
+    avec l'équipe qui administre Entra Connect (le compte peut être ciblé par une stratégie d'UO).
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $AccountDN,
+    [Parameter(Mandatory = $true)] [string] $Tier0OU,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+if ($PSCmdlet.ShouldProcess($AccountDN, "Déplacer vers $Tier0OU")) {
+    Move-ADObject -Identity $AccountDN -TargetPath $Tier0OU
+}
+```
+
+</details>
+
+### RMP-HYB-003
+
+**Serveur Entra Connect hors du Tier 0**
+
+*Entra Connect server outside Tier 0*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 1 |
+| Poids | 7 |
+| Statut | stable (révision 1) |
+| Collection | `hybrid_assets` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1556.007 ; <https://learn.microsoft.com/entra/identity/hybrid/connect/plan-connect-design-concepts> |
+
+La description du compte de synchronisation nomme le serveur qui l'héberge (« running on computer ... »). Ce serveur détient les secrets de synchronisation : le compromettre équivaut à compromettre le domaine. S'il n'est ni un contrôleur de domaine ni rangé dans une UO Tier 0, il suit des règles d'administration trop faibles. Le constat n'existe que si une UO Tier 0 est détectée et que le serveur nommé existe dans l'annuaire.
+
+Condition :
+
+```
+obj.role == "sync" && obj.tierKnown && obj.host != "" && obj.hostFound && !obj.hostInTier0
+```
+
+**Correction** (effort 3) : Ranger le serveur Entra Connect dans une UO Tier 0 : mêmes administrateurs, mêmes restrictions d'ouverture de session, mêmes protections (Credential Guard, protection de LSA) que les contrôleurs de domaine.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-HYB-003 - Déplace un serveur Entra Connect vers une UO Tier 0.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour déplacer. Les stratégies de l'UO de destination s'appliquent
+    au prochain cycle : vérifier d'abord qu'elles n'empêchent pas la synchronisation.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $Server,
+    [Parameter(Mandatory = $true)] [string] $Tier0OU,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$c = Get-ADComputer -Identity $Server
+if ($PSCmdlet.ShouldProcess($c.DistinguishedName, "Déplacer vers $Tier0OU")) {
+    Move-ADObject -Identity $c.DistinguishedName -TargetPath $Tier0OU
 }
 ```
 
@@ -1609,6 +1722,93 @@ if ($toDc.Count -gt 0 -and $PSCmdlet.ShouldProcess($a.DistinguishedName, "Retire
 if ($DisableProtocolTransition -and $PSCmdlet.ShouldProcess($a.DistinguishedName, 'Retirer la transition de protocole')) {
     Set-ADAccountControl -Identity $a.DistinguishedName -Server $Server -TrustedToAuthForDelegation $false
 }
+```
+
+</details>
+
+### RMP-HYB-002
+
+**Clé du compte de connexion unique fluide (AZUREADSSOACC$) non renouvelée**
+
+*Seamless SSO account key not rotated*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `hybrid_assets` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1556.007 ; <https://learn.microsoft.com/entra/identity/hybrid/connect/plan-connect-design-concepts> |
+
+Le compte ordinateur AZUREADSSOACC$ porte la clé Kerberos de la connexion unique fluide d'Entra ID : qui la connaît peut forger des tickets pour les utilisateurs du locataire. Microsoft recommande de la renouveler tous les 30 jours (Update-AzureADSSOForest) ; la règle signale une clé plus ancienne que 90 jours.
+
+Condition :
+
+```
+obj.role == "sso" && obj.enabled && obj.passwordAgeDays > 90
+```
+
+**Correction** (effort 1) : Renouveler la clé Kerberos du compte (Update-AzureADSSOForest, module AzureADSSO sur le serveur Entra Connect) puis planifier le renouvellement tous les 30 jours.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-HYB-002 - Diagnostic : ancienneté de la clé du compte AZUREADSSOACC$.
+.DESCRIPTION
+    Lecture seule : le renouvellement exige un compte administrateur d'identité hybride et se fait
+    avec Update-AzureADSSOForest depuis le serveur Entra Connect (module AzureADSSO).
+#>
+Set-StrictMode -Version Latest
+$c = Get-ADComputer -Identity 'AZUREADSSOACC' -Properties PasswordLastSet
+'{0} : mot de passe défini le {1} ({2} jour(s))' -f $c.Name, $c.PasswordLastSet, [int]((Get-Date) - $c.PasswordLastSet).TotalDays
+```
+
+</details>
+
+### RMP-HYB-004
+
+**Compte de service AD FS qui n'est pas un compte de service géré**
+
+*AD FS service account is not a managed service account*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `hybrid_assets` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1556.007 ; <https://learn.microsoft.com/entra/identity/hybrid/connect/plan-connect-design-concepts> |
+
+Un compte dont un SPN désigne le service AD FS (hôte commençant par « adfs » ou « sts ») est un compte utilisateur au lieu d'un gMSA. Son mot de passe, choisi par un humain, peut être récupéré hors ligne (Kerberoasting) et donne la clé de signature des jetons de la fédération (attaque « Golden SAML »). Reconnaissance par heuristique : un service AD FS dont le SPN porte un autre nom n'est pas vu.
+
+Condition :
+
+```
+obj.role == "adfs" && obj.enabled && obj.accountKind == "user"
+```
+
+**Correction** (effort 4) : Migrer le service AD FS vers un gMSA (Update-AdfsServiceAccount ou installation avec -GroupServiceAccountIdentifier) et supprimer le compte utilisateur.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-HYB-004 - Diagnostic : compte du service AD FS et SPN associés.
+.DESCRIPTION
+    Lecture seule : la migration vers un gMSA touche la ferme AD FS et se planifie.
+#>
+Set-StrictMode -Version Latest
+Get-ADUser -LDAPFilter '(servicePrincipalName=*/adfs*)' -Properties ServicePrincipalName, PasswordLastSet |
+    Select-Object SamAccountName, PasswordLastSet, ServicePrincipalName
 ```
 
 </details>

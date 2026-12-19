@@ -1040,6 +1040,32 @@ func batchCases() []batchCase {
 			sacl("SubCA02", "ca", func(c *enrich.SACLCheck) {}),
 			sacl("Domain Admins", "group_domain_admins", func(c *enrich.SACLCheck) { c.Missing = []string{"x"} }),
 		), []string{"SubCA01"}, "La SACL de l'objet de l'autorité SubCA01 n'audite pas : écriture de propriétés"},
+		{"RMP-HYB-001", hybrid(
+			hyb("MSOL_a1b2", "sync", func(h *enrich.HybridAsset) { h.TierKnown = true }),
+			hyb("MSOL_ok", "sync", func(h *enrich.HybridAsset) { h.TierKnown, h.InTier0 = true, true }),
+			hyb("MSOL_unknown", "sync", func(h *enrich.HybridAsset) {}),
+			hyb("AAD_off", "sync", func(h *enrich.HybridAsset) { h.TierKnown, h.Enabled = true, false }),
+			hyb("AZUREADSSOACC$", "sso", func(h *enrich.HybridAsset) { h.TierKnown = true }),
+		), []string{"MSOL_a1b2"}, "Le compte de synchronisation MSOL_a1b2 (CN=MSOL_a1b2,OU=Users) n'est pas rangé dans une UO Tier 0."},
+		{"RMP-HYB-002", hybrid(
+			hyb("AZUREADSSOACC$", "sso", func(h *enrich.HybridAsset) { h.PasswordAgeDays = 200 }),
+			hyb("SSO-recent", "sso", func(h *enrich.HybridAsset) { h.PasswordAgeDays = 20 }),
+			hyb("MSOL_old", "sync", func(h *enrich.HybridAsset) { h.PasswordAgeDays = 900 }),
+		), []string{"AZUREADSSOACC$"}, "La clé de AZUREADSSOACC$ a 200 jour(s)"},
+		{"RMP-HYB-003", hybrid(
+			hyb("MSOL_srv", "sync", func(h *enrich.HybridAsset) { h.TierKnown, h.Host, h.HostFound = true, "AADC01", true }),
+			hyb("MSOL_t0", "sync", func(h *enrich.HybridAsset) {
+				h.TierKnown, h.Host, h.HostFound, h.HostInTier0 = true, "AADC02", true, true
+			}),
+			hyb("MSOL_nohost", "sync", func(h *enrich.HybridAsset) { h.TierKnown = true }),
+			hyb("MSOL_gone", "sync", func(h *enrich.HybridAsset) { h.TierKnown, h.Host = true, "OLD01" }),
+			hyb("MSOL_notier", "sync", func(h *enrich.HybridAsset) { h.Host, h.HostFound = "AADC03", true }),
+		), []string{"MSOL_srv"}, "Le serveur AADC01, hôte du compte de synchronisation MSOL_srv, n'est pas dans une UO Tier 0."},
+		{"RMP-HYB-004", hybrid(
+			hyb("svc-adfs", "adfs", func(h *enrich.HybridAsset) { h.AccountKind, h.SPN = "user", "host/adfs.corp.local" }),
+			hyb("gmsa-adfs$", "adfs", func(h *enrich.HybridAsset) { h.AccountKind, h.SPN = "msa", "host/adfs.corp.local" }),
+			hyb("svc-off", "adfs", func(h *enrich.HybridAsset) { h.AccountKind, h.Enabled = "user", false }),
+		), []string{"svc-adfs"}, "Le compte svc-adfs porte le SPN host/adfs.corp.local (service AD FS) et n'est pas un gMSA."},
 		{"RMP-ACL-022", attackPaths(
 			path("hit_rbcd", func(p *enrich.ControlPath) { p.Techniques, p.ViaKerberos = []string{"rbcd"}, true }),
 			path("ok_conditional", func(p *enrich.ControlPath) {
@@ -1303,6 +1329,14 @@ func TestBatchRules(t *testing.T) {
 	}
 }
 
+func hyb(name, role string, mod func(*enrich.HybridAsset)) enrich.HybridAsset {
+	h := enrich.HybridAsset{Name: name, Role: role, DN: "CN=" + name + ",OU=Users", AccountKind: "user", Enabled: true, PasswordAgeDays: 10}
+	mod(&h)
+	return h
+}
+
+func hybrid(h ...enrich.HybridAsset) enrich.Result { return enrich.Result{HybridAssets: h} }
+
 // removeHits retire des collections les objets dont le nom figure dans hits.
 func removeHits(er enrich.Result, hits []string) enrich.Result {
 	in := func(n string) bool { return slices.Contains(hits, n) }
@@ -1316,6 +1350,7 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.ControlPaths = slices.DeleteFunc(slices.Clone(er.ControlPaths), func(p enrich.ControlPath) bool { return in(p.Name) })
 	er.AttackPaths = slices.DeleteFunc(slices.Clone(er.AttackPaths), func(p enrich.ControlPath) bool { return in(p.Name) })
 	er.DCEventLogs = slices.DeleteFunc(slices.Clone(er.DCEventLogs), func(e enrich.DCEventLog) bool { return in(e.Name) })
+	er.HybridAssets = slices.DeleteFunc(slices.Clone(er.HybridAssets), func(h enrich.HybridAsset) bool { return in(h.Name) })
 	er.SACLChecks = slices.DeleteFunc(slices.Clone(er.SACLChecks), func(c enrich.SACLCheck) bool { return in(c.Name) })
 	er.Trusts = slices.DeleteFunc(slices.Clone(er.Trusts), func(t enrich.Trust) bool { return in(t.Partner) })
 	er.Tier1Paths = slices.DeleteFunc(slices.Clone(er.Tier1Paths), func(p enrich.ControlPath) bool { return in(p.Name) })
@@ -1357,8 +1392,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 120 {
-		t.Errorf("%d règles intégrées, 120 attendues", len(rs))
+	if len(rs) != 124 {
+		t.Errorf("%d règles intégrées, 124 attendues", len(rs))
 	}
 }
 

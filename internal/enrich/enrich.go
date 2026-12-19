@@ -63,6 +63,8 @@ type Result struct {
 	DCEventLogs []DCEventLog
 	// SACLChecks : audit des accès sur les objets sensibles (sacl.go).
 	SACLChecks []SACLCheck
+	// HybridAssets : comptes liés à Entra ID (hybrid.go).
+	HybridAssets []HybridAsset
 	// AuditPolicy : audit avancé des DC et des serveurs d'autorité (v1.8).
 	AuditPolicy []AuditPolicy
 	// HostHardening : NTLM (et, plus tard, protection de LSA) sur chaque
@@ -177,6 +179,7 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	r.Warnings = append(r.Warnings, r.Tiering.Warnings...)
 	r.Warnings = append(r.Warnings, emergencyWarnings...)
 	r.ControlPaths = r.Directory.ControlPaths(r.ControlEdges)
+	r.HybridAssets = enrichHybrid(snap, r)
 	if r.ControlPaths == nil {
 		r.ControlPaths = []ControlPath{}
 	}

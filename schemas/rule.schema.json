@@ -25,7 +25,7 @@
   "properties": {
     "id": {
       "type": "string",
-      "pattern": "^RMP-(PRIV|KRB|PKI|ACL|PROTO|TIER|AUDIT)-[0-9]{3}$"
+      "pattern": "^RMP-(PRIV|KRB|PKI|ACL|PROTO|TIER|AUDIT|HYB)-[0-9]{3}$"
     },
     "schema_version": {
       "const": 1
@@ -215,6 +215,7 @@
             "dc_hardening",
             "dc_event_logs",
             "sacl_audit",
+            "hybrid_assets",
             "audit_policy",
             "host_hardening",
             "web_enrollment",

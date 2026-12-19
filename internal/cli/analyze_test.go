@@ -35,7 +35,7 @@ func TestAnalyzeSnapshot(t *testing.T) {
 	// Domaine simulé : politique de mots de passe vide (longueur 0, pas de
 	// verrouillage) et quota de comptes ordinateurs par défaut absent.
 	for _, want := range []string{"Score ", "niveau de maturité", "Comptes privilégiés", "Protocoles et GPO",
-		"Domaine corp.test", "120 règles", "RMP-KRB-001", "RMP-PKI-001", "conforme",
+		"Domaine corp.test", "124 règles", "RMP-KRB-001", "RMP-PKI-001", "conforme",
 		"[DÉFAUT] RMP-PROTO-002", "[DÉFAUT] RMP-PROTO-004", "Gains rapides",
 		"Tiering détecté", "Tier 1 non analysé : aucune UO Tier 1", "[non évaluée] RMP-ACL-009", "[non évaluée] RMP-ACL-011"} {
 		if !strings.Contains(out, want) {

@@ -1,0 +1,54 @@
+# rules/ad/hybrid/RMP-HYB-002.yaml
+id: RMP-HYB-002
+schema_version: 1
+revision: 1
+status: stable
+title: Clé du compte de connexion unique fluide (AZUREADSSOACC$) non renouvelée
+description: >
+  Le compte ordinateur AZUREADSSOACC$ porte la clé Kerberos de la connexion unique fluide d'Entra ID : qui la connaît peut
+  forger des tickets pour les utilisateurs du locataire. Microsoft recommande de la renouveler tous les 30 jours
+  (Update-AzureADSSOForest) ; la règle signale une clé plus ancienne que 90 jours.
+i18n:
+  en:
+    title: Seamless SSO account key not rotated
+category: kerberos
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 1
+tiering: any
+tags: [hybrid, seamless-sso, kerberos]
+references:
+  mitre:
+    - T1556.007
+  links:
+    - https://learn.microsoft.com/entra/identity/hybrid/connect/plan-connect-design-concepts
+target:
+  collection: hybrid_assets
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.role == "sso" && obj.enabled && obj.passwordAgeDays > 90
+evidence:
+  fields:
+    - name
+    - passwordAgeDays
+  message: >-
+    La clé de {{ .name }} a {{ .passwordAgeDays }} jour(s) (renouvellement recommandé : 30 jours au plus).
+remediation:
+  summary: >
+    Renouveler la clé Kerberos du compte (Update-AzureADSSOForest, module AzureADSSO sur le serveur Entra Connect) puis planifier le renouvellement tous les 30 jours.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-HYB-002 - Diagnostic : ancienneté de la clé du compte AZUREADSSOACC$.
+    .DESCRIPTION
+        Lecture seule : le renouvellement exige un compte administrateur d'identité hybride et se fait
+        avec Update-AzureADSSOForest depuis le serveur Entra Connect (module AzureADSSO).
+    #>
+    Set-StrictMode -Version Latest
+    $c = Get-ADComputer -Identity 'AZUREADSSOACC' -Properties PasswordLastSet
+    '{0} : mot de passe défini le {1} ({2} jour(s))' -f $c.Name, $c.PasswordLastSet, [int]((Get-Date) - $c.PasswordLastSet).TotalDays

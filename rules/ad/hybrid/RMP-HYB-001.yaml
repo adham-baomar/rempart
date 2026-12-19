@@ -1,0 +1,67 @@
+# rules/ad/hybrid/RMP-HYB-001.yaml
+id: RMP-HYB-001
+schema_version: 1
+revision: 1
+status: stable
+title: Compte de synchronisation Entra Connect hors du Tier 0
+description: >
+  Un compte de synchronisation d'Entra Connect ou d'Entra Cloud Sync (MSOL_, AAD_, Sync_) lit l'annuaire pour le
+  locataire Entra ID et, avec la synchronisation des hachages de mot de passe, détient les droits de réplication
+  (équivalents à DCSync). Qui compromet ce compte, ou le serveur qui le porte, obtient les secrets du domaine. Il est donc
+  un actif Tier 0 ; ranger son compte hors d'une UO Tier 0 le soumet aux règles d'administration d'un niveau plus bas.
+  Le constat n'existe que si une UO Tier 0 est détectée (sinon le tier d'un compte est inconnu).
+i18n:
+  en:
+    title: Entra Connect synchronisation account outside Tier 0
+category: privileged_accounts
+severity: high
+anssi_level: 1
+weight: 8
+saturation: 1
+tiering: any
+tags: [hybrid, entra-connect, tier0]
+references:
+  mitre:
+    - T1556.007
+  links:
+    - https://learn.microsoft.com/entra/identity/hybrid/connect/plan-connect-design-concepts
+target:
+  collection: hybrid_assets
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.role == "sync" && obj.enabled && obj.tierKnown && !obj.inTier0
+evidence:
+  fields:
+    - name
+    - dn
+    - dcsync
+  message: >-
+    Le compte de synchronisation {{ .name }} ({{ .dn }}) n'est pas rangé dans une UO Tier 0.
+remediation:
+  summary: >
+    Déplacer le compte de synchronisation dans une UO Tier 0 et appliquer les restrictions d'ouverture de session du Tier 0. Le serveur Entra Connect suit la même règle (RMP-HYB-003).
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-HYB-001 - Déplace un compte de synchronisation Entra vers une UO Tier 0.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour déplacer. Le déplacement n'efface aucun droit : à vérifier
+        avec l'équipe qui administre Entra Connect (le compte peut être ciblé par une stratégie d'UO).
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $AccountDN,
+        [Parameter(Mandatory = $true)] [string] $Tier0OU,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    if ($PSCmdlet.ShouldProcess($AccountDN, "Déplacer vers $Tier0OU")) {
+        Move-ADObject -Identity $AccountDN -TargetPath $Tier0OU
+    }

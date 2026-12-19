@@ -85,6 +85,7 @@ func collections(r *enrich.Result) map[string]any {
 		"dc_hardening":             r.DCHardening,
 		"dc_event_logs":            r.DCEventLogs,
 		"sacl_audit":               r.SACLChecks,
+		"hybrid_assets":            r.HybridAssets,
 		"audit_policy":             r.AuditPolicy,
 		"host_hardening":           r.HostHardening,
 		"web_enrollment":           r.WebEnrollment,

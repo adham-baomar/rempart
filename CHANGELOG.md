@@ -3,6 +3,25 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.0.0-beta.6] - 2026-12-19
+
+Étape 3 (partie B) de la v2.0-beta : traces d'un environnement hybride (Microsoft Entra ID)
+lisibles dans l'annuaire. 124 règles (120 + 4). Aucune collecte supplémentaire et aucun appel au
+cloud : un snapshot existant suffit, et sans compte hybride les règles sont conformes.
+
+### Ajouté (v2.0-beta, étape 3B : hybride)
+
+- Collection `hybrid_assets` : comptes de synchronisation d'Entra Connect et d'Entra Cloud Sync
+  (`MSOL_*`, `AAD_*`, `Sync_*`), compte `AZUREADSSOACC$` de la connexion unique fluide, compte de
+  service d'AD FS (SPN d'hôte `adfs*` ou `sts*`, heuristique). Le serveur Entra Connect est lu dans la
+  description du compte (« running on computer »).
+- **RMP-HYB-001** (haute) compte de synchronisation hors d'une UO Tier 0 ; **RMP-HYB-002** (haute) clé
+  de `AZUREADSSOACC$` non renouvelée depuis plus de 90 jours (30 recommandés) ; **RMP-HYB-003** (haute)
+  serveur Entra Connect hors du Tier 0 ; **RMP-HYB-004** (haute) service AD FS porté par un compte
+  utilisateur et non par un gMSA. HYB-001 et HYB-003 exigent une UO Tier 0 détectée.
+- Nouveau préfixe d'identifiant `HYB` (schémas de règle et de rapport).
+- Limite : l'état du locataire (jonction, authentification directe, fédération, rôles Entra) n'est pas lu.
+
 ## [2.0.0-beta.5] - 2026-12-19
 
 Étape 3 (partie A) de la v2.0-beta : vue d'entreprise multi-forêts. Aucune règle ajoutée
