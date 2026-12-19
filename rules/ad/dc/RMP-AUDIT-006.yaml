@@ -1,0 +1,76 @@
+# rules/ad/dc/RMP-AUDIT-006.yaml
+id: RMP-AUDIT-006
+schema_version: 1
+revision: 1
+status: stable
+title: SACL d'AdminSDHolder, des groupes privilégiés ou de krbtgt sans audit des modifications
+description: >
+  La SACL d'AdminSDHolder, d'un groupe privilégié (Domain Admins, Enterprise Admins, Schema Admins,
+  Administrators) ou de krbtgt n'audite pas, pour Everyone (ou Authenticated Users, Domain Users), la réussite de la
+  modification des permissions (WriteDacl), du changement de propriétaire (WriteOwner) ou de l'écriture de
+  propriétés (ajout d'un membre, changement de clé). Une persistance classique (ajout à Domain Admins, ACE sur
+  AdminSDHolder, réinitialisation de krbtgt) ne laisse alors aucune trace dans l'événement 5136. Le constat
+  n'existe qu'avec --collect-sacl (compte détenant SeSecurityPrivilege).
+i18n:
+  en:
+    title: AdminSDHolder, privileged group or krbtgt SACL missing modification auditing
+category: protocols_gpo
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 3
+tiering: any
+tags: [audit, sacl, detection, adminsdholder, privileged-groups]
+references:
+  mitre:
+    - T1098
+  links:
+    - https://learn.microsoft.com/windows-server/identity/ad-ds/plan/security-best-practices/audit-policy-recommendations
+target:
+  collection: sacl_audit
+  requires: [ldap, ldap_sacl]
+condition:
+  engine: expr
+  where: |
+    obj.readable && obj.role in ["adminsdholder", "group_domain_admins", "group_enterprise_admins", "group_schema_admins", "group_administrators", "user_krbtgt"] && len(obj.missing) > 0
+evidence:
+  fields:
+    - name
+    - missing
+  message: >-
+    La SACL de {{ .name }} n'audite pas : {{ join .missing ", " }}.
+remediation:
+  summary: >
+    Ajouter à la SACL de l'objet l'audit des réussites, pour Everyone, de WriteDacl, WriteOwner et WriteProperty (toutes
+    les propriétés). Pour un groupe, l'écriture de propriétés couvre l'ajout de membres.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-AUDIT-006 - Ajoute l'audit des modifications à la SACL d'un objet privilégié.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Exige SeSecurityPrivilege. Ajoute à la SACL
+        de l'objet une ACE d'audit des réussites pour Everyone ; les ACE existantes sont conservées.
+        La sous-catégorie d'audit « Modification du service d'annuaire » doit aussi être activée sur les contrôleurs de domaine
+        (RMP-PROTO-034), sinon la SACL ne produit aucun événement.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $TargetDN,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $acl = Get-Acl -Path "AD:\$TargetDN" -Audit
+    $everyone = New-Object System.Security.Principal.SecurityIdentifier('S-1-1-0')
+    $flags = [System.Security.AccessControl.AuditFlags]::Success
+    $rules = @(
+        New-Object System.DirectoryServices.ActiveDirectoryAuditRule($everyone, [System.DirectoryServices.ActiveDirectoryRights]'WriteDacl,WriteOwner,WriteProperty', $flags)
+    )
+    foreach ($r in $rules) { $acl.AddAuditRule($r) }
+    if ($PSCmdlet.ShouldProcess($TargetDN, 'Ajouter la SACL d''audit (réussites, Everyone)')) {
+        Set-Acl -Path "AD:\$TargetDN" -AclObject $acl
+    }

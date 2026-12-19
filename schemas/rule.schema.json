@@ -214,6 +214,7 @@
             "gpo_local_groups",
             "dc_hardening",
             "dc_event_logs",
+            "sacl_audit",
             "audit_policy",
             "host_hardening",
             "web_enrollment",
@@ -252,7 +253,8 @@
               "ldap_cdp",
               "http_pki",
               "rpc_dc_registry",
-              "rpc_coercion"
+              "rpc_coercion",
+              "ldap_sacl"
             ]
           }
         }

@@ -63,6 +63,9 @@ type Snapshot struct {
 	// DCRegistry : durcissement lu dans le registre de chaque contrôleur de
 	// domaine (source rpc_dc_registry). Nil s'il n'a pas été lu.
 	DCRegistry []DCRegistry `json:"dc_registry,omitempty"`
+	// SACL : SACL des objets sensibles (collect --collect-sacl, v2.0-beta.4) ;
+	// nil si non demandée ou illisible.
+	SACL *SACLAudit `json:"sacl,omitempty"`
 	// RPCProbes : interfaces RPC de coercition testées sur chaque DC
 	// (source rpc_coercion, v1.8).
 	RPCProbes []RPCProbe `json:"rpc_probes,omitempty"`

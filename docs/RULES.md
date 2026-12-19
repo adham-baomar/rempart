@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-117 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+120 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -16,6 +16,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | `ldap_trusts` | relations d'approbation | toujours |
 | `ldap_msa` | lecteurs des mots de passe de gMSA et dMSA (msDS-GroupMSAMembership) | toujours (v1.6 et suivantes) |
 | `ldap_pso` | stratégies de mot de passe affinées (PSO) | toujours (lecture réservée par défaut aux Admins du domaine) |
+| `ldap_sacl` | SACL (audit des accès) des objets sensibles | `--collect-sacl`, compte avec SeSecurityPrivilege (v2.0-beta.4) |
 | `smb_sysvol` | ACL des dossiers de GPO dans SYSVOL | Windows, `--auth sspi` |
 | `smb_gpo_content` | contenu des GPO dans SYSVOL (préférences…) | Windows, `--auth sspi`, sauf `--no-gpo-content` |
 | `rpc_registry` | registre des autorités de certification | Windows, `--auth sspi`, sauf `--no-ca-registry` |
@@ -115,6 +116,8 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-012](#rmp-proto-012) | critique | Mots de passe dans les préférences de GPO (cpassword) |
 | [RMP-PROTO-014](#rmp-proto-014) | critique | Privilège sensible accordé hors Tier 0 sur des contrôleurs de domaine ou des serveurs Tier 0 |
 | [RMP-PROTO-017](#rmp-proto-017) | critique | Groupe d'administration de contrôleurs de domaine ou de serveurs Tier 0 rempli hors Tier 0 par GPO |
+| [RMP-AUDIT-005](#rmp-audit-005) | élevée | SACL de la racine du domaine sans audit des accès critiques |
+| [RMP-AUDIT-006](#rmp-audit-006) | élevée | SACL d'AdminSDHolder, des groupes privilégiés ou de krbtgt sans audit des modifications |
 | [RMP-PROTO-003](#rmp-proto-003) | élevée | Stockage des mots de passe avec chiffrement réversible |
 | [RMP-PROTO-006](#rmp-proto-006) | élevée | Accès anonyme via le groupe « Accès compatible pré-Windows 2000 » |
 | [RMP-PROTO-008](#rmp-proto-008) | élevée | Stratégie de mot de passe affinée (PSO) avec chiffrement réversible |
@@ -133,6 +136,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-AUDIT-001](#rmp-audit-001) | moyenne | Journal Sécurité d'un contrôleur de domaine trop petit |
 | [RMP-AUDIT-002](#rmp-audit-002) | moyenne | Ligne de commande des processus non journalisée sur un contrôleur de domaine |
 | [RMP-AUDIT-003](#rmp-audit-003) | moyenne | Journalisation des blocs de script PowerShell absente sur un contrôleur de domaine |
+| [RMP-AUDIT-007](#rmp-audit-007) | moyenne | SACL d'une autorité de certification sans audit des modifications |
 | [RMP-PROTO-001](#rmp-proto-001) | moyenne | Tout utilisateur peut joindre des ordinateurs au domaine (MachineAccountQuota) |
 | [RMP-PROTO-002](#rmp-proto-002) | moyenne | Politique de mots de passe du domaine trop faible |
 | [RMP-PROTO-004](#rmp-proto-004) | moyenne | Aucun verrouillage de compte après échecs d'authentification |
@@ -6465,6 +6469,136 @@ if ($Backup) {
 
 </details>
 
+### RMP-AUDIT-005
+
+**SACL de la racine du domaine sans audit des accès critiques**
+
+*Domain root SACL missing critical access auditing*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `sacl_audit` |
+| Sources requises | `ldap`, `ldap_sacl` |
+| Références | MITRE ATT&CK T1003.006 ; <https://learn.microsoft.com/windows-server/identity/ad-ds/plan/security-best-practices/audit-policy-recommendations> |
+
+La SACL de la racine du domaine n'audite pas, pour Everyone (ou Authenticated Users, Domain Users), la réussite de la modification des permissions (WriteDacl), du changement de propriétaire (WriteOwner) ou de la réplication de l'annuaire (droit étendu DS-Replication-Get-Changes-All, utilisé par le DCSync). Ce sont les trois gestes qui donnent le contrôle du domaine : sans SACL, aucun événement 4662 ni 5136 ne permet de les retrouver après coup. Une ACE d'audit héritée compte ; une ACE limitée à un attribut ou aux seuls objets enfants ne compte pas. Le constat n'existe qu'avec --collect-sacl (compte détenant SeSecurityPrivilege).
+
+Condition :
+
+```
+obj.readable && obj.role == "domain_root" && len(obj.missing) > 0
+```
+
+**Correction** (effort 2) : Ajouter à la SACL de la racine du domaine l'audit des réussites, pour Everyone, de WriteDacl, WriteOwner, WriteProperty et du droit étendu DS-Replication-Get-Changes-All, puis activer l'audit « Accès au service d'annuaire » et « Modification du service d'annuaire » sur les contrôleurs de domaine.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-AUDIT-005 - Ajoute l'audit des accès critiques à la SACL d'un objet.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Exige SeSecurityPrivilege. Ajoute à la SACL
+    de l'objet une ACE d'audit des réussites pour Everyone ; les ACE existantes sont conservées.
+    La sous-catégorie d'audit « Modification du service d'annuaire » (et « Accès au service
+    d'annuaire » pour le DCSync) doit aussi être activée sur les contrôleurs de domaine
+    (RMP-PROTO-034), sinon la SACL ne produit aucun événement.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $TargetDN,
+    [switch] $IncludeDCSync,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$acl = Get-Acl -Path "AD:\$TargetDN" -Audit
+$everyone = New-Object System.Security.Principal.SecurityIdentifier('S-1-1-0')
+$flags = [System.Security.AccessControl.AuditFlags]::Success
+$rules = @(
+    New-Object System.DirectoryServices.ActiveDirectoryAuditRule($everyone, [System.DirectoryServices.ActiveDirectoryRights]'WriteDacl,WriteOwner,WriteProperty', $flags)
+)
+if ($IncludeDCSync) {
+    # DS-Replication-Get-Changes-All : détection du DCSync (événement 4662).
+    $rules += New-Object System.DirectoryServices.ActiveDirectoryAuditRule($everyone, [System.DirectoryServices.ActiveDirectoryRights]'ExtendedRight', $flags, [Guid]'1131f6ad-9c07-11d1-f79f-00c04fc2dcd2')
+}
+foreach ($r in $rules) { $acl.AddAuditRule($r) }
+if ($PSCmdlet.ShouldProcess($TargetDN, 'Ajouter la SACL d''audit (réussites, Everyone)')) {
+    Set-Acl -Path "AD:\$TargetDN" -AclObject $acl
+}
+```
+
+</details>
+
+### RMP-AUDIT-006
+
+**SACL d'AdminSDHolder, des groupes privilégiés ou de krbtgt sans audit des modifications**
+
+*AdminSDHolder, privileged group or krbtgt SACL missing modification auditing*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `sacl_audit` |
+| Sources requises | `ldap`, `ldap_sacl` |
+| Références | MITRE ATT&CK T1098 ; <https://learn.microsoft.com/windows-server/identity/ad-ds/plan/security-best-practices/audit-policy-recommendations> |
+
+La SACL d'AdminSDHolder, d'un groupe privilégié (Domain Admins, Enterprise Admins, Schema Admins, Administrators) ou de krbtgt n'audite pas, pour Everyone (ou Authenticated Users, Domain Users), la réussite de la modification des permissions (WriteDacl), du changement de propriétaire (WriteOwner) ou de l'écriture de propriétés (ajout d'un membre, changement de clé). Une persistance classique (ajout à Domain Admins, ACE sur AdminSDHolder, réinitialisation de krbtgt) ne laisse alors aucune trace dans l'événement 5136. Le constat n'existe qu'avec --collect-sacl (compte détenant SeSecurityPrivilege).
+
+Condition :
+
+```
+obj.readable && obj.role in ["adminsdholder", "group_domain_admins", "group_enterprise_admins", "group_schema_admins", "group_administrators", "user_krbtgt"] && len(obj.missing) > 0
+```
+
+**Correction** (effort 2) : Ajouter à la SACL de l'objet l'audit des réussites, pour Everyone, de WriteDacl, WriteOwner et WriteProperty (toutes les propriétés). Pour un groupe, l'écriture de propriétés couvre l'ajout de membres.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-AUDIT-006 - Ajoute l'audit des modifications à la SACL d'un objet privilégié.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Exige SeSecurityPrivilege. Ajoute à la SACL
+    de l'objet une ACE d'audit des réussites pour Everyone ; les ACE existantes sont conservées.
+    La sous-catégorie d'audit « Modification du service d'annuaire » doit aussi être activée sur les contrôleurs de domaine
+    (RMP-PROTO-034), sinon la SACL ne produit aucun événement.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $TargetDN,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$acl = Get-Acl -Path "AD:\$TargetDN" -Audit
+$everyone = New-Object System.Security.Principal.SecurityIdentifier('S-1-1-0')
+$flags = [System.Security.AccessControl.AuditFlags]::Success
+$rules = @(
+    New-Object System.DirectoryServices.ActiveDirectoryAuditRule($everyone, [System.DirectoryServices.ActiveDirectoryRights]'WriteDacl,WriteOwner,WriteProperty', $flags)
+)
+foreach ($r in $rules) { $acl.AddAuditRule($r) }
+if ($PSCmdlet.ShouldProcess($TargetDN, 'Ajouter la SACL d''audit (réussites, Everyone)')) {
+    Set-Acl -Path "AD:\$TargetDN" -AclObject $acl
+}
+```
+
+</details>
+
 ### RMP-PROTO-003
 
 **Stockage des mots de passe avec chiffrement réversible**
@@ -7925,6 +8059,68 @@ $ErrorActionPreference = 'Stop'
 if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
 if ($PSCmdlet.ShouldProcess($GpoName, 'EnableScriptBlockLogging = 1')) {
     Set-GPRegistryValue -Name $GpoName -Key 'HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging' -ValueName 'EnableScriptBlockLogging' -Type DWord -Value 1 -WhatIf:$false | Out-Null
+}
+```
+
+</details>
+
+### RMP-AUDIT-007
+
+**SACL d'une autorité de certification sans audit des modifications**
+
+*Certification authority object SACL missing modification auditing*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 2 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `sacl_audit` |
+| Sources requises | `ldap`, `ldap_sacl` |
+| Références | MITRE ATT&CK T1649 ; <https://learn.microsoft.com/windows-server/identity/ad-ds/plan/security-best-practices/audit-policy-recommendations> |
+
+La SACL de l'objet d'une autorité de certification d'entreprise (pKIEnrollmentService) n'audite pas, pour Everyone (ou Authenticated Users, Domain Users), la réussite de la modification des permissions (WriteDacl), du changement de propriétaire (WriteOwner) ou de l'écriture de propriétés (modèles publiés, ESC5). Un attaquant qui publie un modèle vulnérable ou change les droits de l'autorité ne laisse alors aucune trace dans l'événement 5136. Le constat n'existe qu'avec --collect-sacl (compte détenant SeSecurityPrivilege).
+
+Condition :
+
+```
+obj.readable && obj.role == "ca" && len(obj.missing) > 0
+```
+
+**Correction** (effort 2) : Ajouter à la SACL de l'objet de l'autorité (CN=Enrollment Services) l'audit des réussites, pour Everyone, de WriteDacl, WriteOwner et WriteProperty ; activer aussi AuditFilter = 127 sur l'autorité (RMP-PKI-020).
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-AUDIT-007 - Ajoute l'audit des modifications à la SACL d'un objet d'autorité.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Exige SeSecurityPrivilege. Ajoute à la SACL
+    de l'objet une ACE d'audit des réussites pour Everyone ; les ACE existantes sont conservées.
+    La sous-catégorie d'audit « Modification du service d'annuaire » doit aussi être activée sur les contrôleurs de domaine
+    (RMP-PROTO-034), sinon la SACL ne produit aucun événement.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $TargetDN,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$acl = Get-Acl -Path "AD:\$TargetDN" -Audit
+$everyone = New-Object System.Security.Principal.SecurityIdentifier('S-1-1-0')
+$flags = [System.Security.AccessControl.AuditFlags]::Success
+$rules = @(
+    New-Object System.DirectoryServices.ActiveDirectoryAuditRule($everyone, [System.DirectoryServices.ActiveDirectoryRights]'WriteDacl,WriteOwner,WriteProperty', $flags)
+)
+foreach ($r in $rules) { $acl.AddAuditRule($r) }
+if ($PSCmdlet.ShouldProcess($TargetDN, 'Ajouter la SACL d''audit (réussites, Everyone)')) {
+    Set-Acl -Path "AD:\$TargetDN" -AclObject $acl
 }
 ```
 
