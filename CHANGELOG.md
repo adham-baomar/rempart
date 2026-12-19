@@ -3,7 +3,7 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
-## [2.0.0-beta.1] - 2026-12-19
+## [2.0.0-beta.2] - 2026-12-19
 
 Étape 1 de la v2.0-beta : graphe multi-sauts vers le Tier 0. 113 règles (111 + 2) ; formats de
 snapshot inchangés (aucune nouvelle collecte), rapport JSON enrichi d'un champ additif.
@@ -34,6 +34,8 @@ snapshot inchangés (aucune nouvelle collecte), rapport JSON enrichi d'un champ 
   certain, ACL ou non ; absent s'il n'y a aucun chemin.
 - Charge : 60 000 utilisateurs, 20 000 ordinateurs et 3 000 groupes imbriqués sont enrichis en
   1,4 s environ (test `TestAttackPathsScale`) ; le calcul reste linéaire (deux parcours en largeur).
+- Les comptes machine des autorités de certification ne sont pas des sources ESC4/ESC5/ESC7 : ils
+  contrôlent leur propre autorité par conception (faux positif vu au premier test lab).
 - Limites : un compromis d'hôte ne donne pas les comptes qui s'y connectent (sessions) ; Protected
   Users et « compte sensible » ne sont pas pris en compte pour les arêtes de délégation.
 

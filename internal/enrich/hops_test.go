@@ -252,3 +252,24 @@ func TestAttackPathsScale(t *testing.T) {
 }
 
 func itoa(i int) string { return strconv.Itoa(i) }
+
+// Le compte machine d'une autorité contrôle sa propre autorité par conception :
+// pas de chemin ESC5 ; un autre compte avec le même droit en a un.
+func TestAttackPathESC5IgnoresCAHost(t *testing.T) {
+	snap := testSnapshot(t)
+	sidCA := dom.WithRID(1400)
+	snap.Computers = []model.Computer{{
+		Principal:   model.Principal{Object: model.Object{DN: "CN=CA01"}, SID: sidCA, SAMAccountName: "CA01$"},
+		Account:     model.Account{PrimaryGroupID: 515, Enabled: true},
+		DNSHostName: "ca01.corp.test",
+	}}
+	es := &snap.ADCS.EnrollmentServices[0]
+	es.SecurityDescriptor = sd(t, sidBA, allow(sidBA, winsec.DSGenericAll), allow(sidCA, winsec.DSGenericAll), allow(sidAlice, winsec.DSGenericAll))
+	r := Build(snap, collectNow)
+	if p := findPath(r, "CA01$"); p != nil {
+		t.Errorf("CA01$ ne doit pas avoir de chemin : %+v", p)
+	}
+	if p := findPath(r, "alice"); p == nil || !strings.Contains(p.Steps[0], "ESC5") {
+		t.Errorf("alice : %+v", p)
+	}
+}

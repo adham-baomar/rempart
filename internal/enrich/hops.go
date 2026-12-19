@@ -228,7 +228,7 @@ func (d *Directory) rbcdTrustees(raw []byte) []*Principal {
 	return out
 }
 
-func (d *Directory) adcsEdges(snap *model.Snapshot, templates []Template, authorities []Authority, dch []DCHardening, add func(ControlEdge)) {
+func (d *Directory) adcsEdges(snap *model.Snapshot, templates []Template, authorities []Authority, dch []DCHardening, addEdge func(ControlEdge)) {
 	if len(templates) == 0 && len(authorities) == 0 {
 		return
 	}
@@ -273,6 +273,23 @@ func (d *Directory) adcsEdges(snap *model.Snapshot, templates []Template, author
 		return ps
 	}
 	byName := d.principalsByName()
+	add := func(e ControlEdge) {} // remplacé après la définition de isCAHost
+	// Le compte machine d'une autorité contrôle normalement sa propre
+	// autorité (c'est un compte Tier 0) : ce n'est pas un chemin d'attaque.
+	caHost := map[string]bool{}
+	for _, a := range authorities {
+		if h, _, _ := strings.Cut(strings.ToLower(a.DNSHostName), "."); h != "" {
+			caHost[h] = true
+		}
+	}
+	isCAHost := func(p *Principal) bool {
+		return p != nil && caHost[strings.ToLower(strings.TrimSuffix(p.Name, "$"))] && strings.HasSuffix(p.Name, "$")
+	}
+	add = func(e ControlEdge) {
+		if !isCAHost(e.Trustee) {
+			addEdge(e)
+		}
+	}
 	userSAN := false
 	for _, a := range authorities {
 		userSAN = userSAN || a.UserSpecifiedSAN
