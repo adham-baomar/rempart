@@ -3,6 +3,24 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.0.0-beta.4] - 2026-12-19
+
+Étape 2 (partie B) de la v2.0-beta : audit des SACL des objets sensibles. 120 règles (117 + 3).
+Facultatif : `collect --collect-sacl` (compte détenant `SeSecurityPrivilege`). Sans l'option, ou
+sans le privilège, la source `ldap_sacl` est absente et les règles sont « non évaluées », jamais
+en défaut.
+
+### Ajouté (v2.0-beta, étape 2B : SACL)
+
+- Collecte LDAP des SACL (contrôle SD_FLAGS 0x8) de la racine du domaine, d'AdminSDHolder, des
+  groupes Domain Admins, Enterprise Admins, Schema Admins et Administrators, de krbtgt et des
+  objets des autorités d'entreprise. Un objet illisible est signalé, sans bloquer la collecte.
+- Collection `sacl_audit` ; **RMP-AUDIT-005** (haute) racine du domaine sans audit de
+  WriteDacl, WriteOwner et DCSync ; **RMP-AUDIT-006** (haute) AdminSDHolder, groupes
+  privilégiés et krbtgt sans audit des modifications ; **RMP-AUDIT-007** (moyenne) objets des
+  autorités sans audit.
+- Snapshot : champ facultatif `sacl`.
+
 ## [2.0.0-beta.3] - 2026-12-19
 
 Étape 2 (partie A) de la v2.0-beta : journaux et traçabilité des contrôleurs de domaine.

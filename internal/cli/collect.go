@@ -52,6 +52,7 @@ type collectFlags struct {
 
 	noCARegistry bool
 	noDCRegistry bool
+	collectSACL  bool
 	rpcProbe     bool
 	noWebEnroll  bool
 	noPKIHTTP    bool
@@ -118,6 +119,7 @@ saisie masquée.`,
 	fl.BoolVar(&f.noPKIHTTP, "no-pki-http", false, "ne pas sonder les points HTTP de CDP, AIA et OCSP (requêtes GET sans authentification vers les URL des certificats d'autorité et du registre des autorités)")
 	fl.BoolVar(&f.noWebEnroll, "no-web-enrollment", false, "ne pas sonder les points d'inscription web AD CS (ESC8 : /certsrv/ et CES en HTTP et HTTPS ; protection étendue testée seulement sous Windows avec --auth sspi)")
 	fl.BoolVar(&f.rpcProbe, "rpc-coercion-probe", false, "tester sur chaque contrôleur de domaine si les interfaces RPC de coercition EFSRPC (PetitPotam) et MS-DFSNM (DFSCoerce) acceptent une liaison (bind DCE/RPC sans appel de méthode ; Windows avec --auth sspi seulement)")
+	fl.BoolVar(&f.collectSACL, "collect-sacl", false, "lire aussi la SACL (audit des accès) d'objets sensibles : racine du domaine, AdminSDHolder, groupes privilégiés, krbtgt, autorités de certification ; exige un compte qui détient SeSecurityPrivilege (« Gérer le journal d'audit et de sécurité »), évalué par RMP-AUDIT-005 à 007")
 	fl.BoolVar(&f.noDCRegistry, "no-dc-registry", false, "ne pas lire le registre ni l'état du Spouleur des contrôleurs de domaine (lus seulement sous Windows avec --auth sspi)")
 
 	fl.BoolVar(&f.forest, "forest", false, "collecter tous les domaines de la forêt (liste lue dans la partition de configuration) dans un seul fichier")
@@ -174,6 +176,7 @@ func (f collectFlags) toOptions() (collector.Options, error) {
 		GPOContent:    collector.SysvolOptions{Enabled: method == ldapc.AuthSSPI && !f.noSysvol && !f.noGPOContent},
 		CARegistry:    collector.CARegistryOptions{Enabled: method == ldapc.AuthSSPI && !f.noCARegistry},
 		DCRegistry:    collector.DCRegistryOptions{Enabled: method == ldapc.AuthSSPI && !f.noDCRegistry},
+		SACL:          collector.SACLOptions{Enabled: f.collectSACL},
 		RPCCoercion:   collector.RPCCoercionOptions{Enabled: method == ldapc.AuthSSPI && f.rpcProbe},
 		WebEnrollment: collector.WebEnrollmentOptions{Enabled: !f.noWebEnroll, EPA: method == ldapc.AuthSSPI},
 		PKIHTTP:       collector.PKIHTTPOptions{Enabled: !f.noPKIHTTP},
@@ -435,6 +438,9 @@ func printDomainSummary(w io.Writer, s *model.Snapshot, single bool) {
 	}
 	if s.DCRegistry != nil {
 		fmt.Fprintf(w, "  registre DC   lu pour %d contrôleur(s) de domaine sur %d\n", s.Meta.Stats["dc_registry"], len(s.DCRegistry))
+	}
+	if s.SACL != nil {
+		fmt.Fprintf(w, "  SACL          %d objet(s) sensible(s) lu(s) sur %d demandé(s)\n", s.Meta.Stats["sacl_objects"], len(s.SACL.Objects))
 	}
 	if s.RPCProbes != nil {
 		fmt.Fprintf(w, "  RPC coercion  %d contrôleur(s) de domaine testé(s), %d joignable(s), %d liaison(s) acceptée(s) (EFSRPC, MS-DFSNM ; filtres RPC pris en compte à l'analyse)\n", len(s.RPCProbes), s.Meta.Stats["rpc_reachable"], s.Meta.Stats["rpc_exposed"])

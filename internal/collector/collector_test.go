@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -393,5 +394,56 @@ func TestRunAuthNFailure(t *testing.T) {
 	sess.AuthN = &model.AuthNConfig{Policies: []model.AuthNPolicy{{Object: model.Object{Name: "P"}}}, Silos: []model.AuthNPolicySilo{}}
 	if snap, err = runWith(t, sess, nil); err != nil || snap.Meta.Stats["authn_policies"] != 1 || !snap.Meta.HasSource(model.SourceLDAPAuthN) {
 		t.Errorf("%v %v", snap.Meta.Stats, err)
+	}
+}
+
+// SACL : lecture facultative. Sans --collect-sacl rien n'est demandé ; avec,
+// la source n'est déclarée que si une SACL au moins a été lue.
+func TestRunSACL(t *testing.T) {
+	snap, err := runWith(t, collectortest.New(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.SACL != nil || snap.Meta.HasSource(model.SourceLDAPSACL) {
+		t.Errorf("SACL lue sans demande : %+v", snap.SACL)
+	}
+
+	// Compte sans SeSecurityPrivilege : rien de lisible, source absente, avertissements.
+	snap, err = runWith(t, collectortest.New(), func(o *Options) { o.SACL.Enabled = true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.SACL == nil || len(snap.SACL.Objects) < 2 || snap.Meta.HasSource(model.SourceLDAPSACL) || snap.Meta.Stats["sacl_objects"] != 0 {
+		t.Fatalf("sans privilège : %+v", snap.SACL)
+	}
+	if !slices.ContainsFunc(snap.Meta.Warnings, func(w string) bool { return strings.Contains(w, "SeSecurityPrivilege") }) {
+		t.Errorf("avertissements : %v", snap.Meta.Warnings)
+	}
+
+	// Avec le privilège : la racine du domaine et les objets demandés sont lus.
+	sess := collectortest.New()
+	sess.SACLs = map[string][]byte{"DC=corp,DC=test": {1, 2, 3}}
+	snap, err = runWith(t, sess, func(o *Options) { o.SACL.Enabled = true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles := map[string]bool{}
+	for _, o := range snap.SACL.Objects {
+		roles[o.Role] = o.Readable
+	}
+	if !snap.Meta.HasSource(model.SourceLDAPSACL) || snap.Meta.Stats["sacl_objects"] != 1 || !roles[model.SACLRoleDomainRoot] ||
+		roles[model.SACLRoleAdminSDHold] {
+		t.Errorf("avec privilège : sources %v, stats %v, rôles %v", snap.Meta.Sources, snap.Meta.Stats, roles)
+	}
+	if _, ok := roles[model.SACLRoleCA]; !ok {
+		t.Errorf("l'autorité de certification n'est pas demandée : %v", roles)
+	}
+
+	// Erreur de connexion : non bloquante, enregistrée.
+	sess = collectortest.New()
+	sess.SACLErr = errors.New("boom")
+	snap, err = runWith(t, sess, func(o *Options) { o.SACL.Enabled = true })
+	if err != nil || snap.SACL != nil || snap.Meta.HasSource(model.SourceLDAPSACL) || len(snap.Meta.Errors) != 1 {
+		t.Errorf("erreur : %v %+v %v", err, snap.SACL, snap.Meta.Errors)
 	}
 }

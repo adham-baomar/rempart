@@ -1,0 +1,83 @@
+# rules/ad/dc/RMP-AUDIT-005.yaml
+id: RMP-AUDIT-005
+schema_version: 1
+revision: 1
+status: stable
+title: SACL de la racine du domaine sans audit des accès critiques
+description: >
+  La SACL de la racine du domaine n'audite pas, pour Everyone (ou Authenticated Users, Domain Users),
+  la réussite de la modification des permissions (WriteDacl), du changement de propriétaire (WriteOwner) ou de
+  la réplication de l'annuaire (droit étendu DS-Replication-Get-Changes-All, utilisé par le DCSync). Ce sont les
+  trois gestes qui donnent le contrôle du domaine : sans SACL, aucun événement 4662 ni 5136 ne permet de les
+  retrouver après coup. Une ACE d'audit héritée compte ; une ACE limitée à un attribut ou aux seuls objets
+  enfants ne compte pas. Le constat n'existe qu'avec --collect-sacl (compte détenant SeSecurityPrivilege).
+i18n:
+  en:
+    title: Domain root SACL missing critical access auditing
+category: protocols_gpo
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 2
+tiering: any
+tags: [audit, sacl, detection, dcsync, domain-root]
+references:
+  mitre:
+    - T1003.006
+  links:
+    - https://learn.microsoft.com/windows-server/identity/ad-ds/plan/security-best-practices/audit-policy-recommendations
+target:
+  collection: sacl_audit
+  requires: [ldap, ldap_sacl]
+condition:
+  engine: expr
+  where: |
+    obj.readable && obj.role == "domain_root" && len(obj.missing) > 0
+evidence:
+  fields:
+    - name
+    - missing
+  message: >-
+    La SACL de {{ .name }} n'audite pas : {{ join .missing ", " }}.
+remediation:
+  summary: >
+    Ajouter à la SACL de la racine du domaine l'audit des réussites, pour Everyone, de WriteDacl, WriteOwner,
+    WriteProperty et du droit étendu DS-Replication-Get-Changes-All, puis activer l'audit « Accès au service
+    d'annuaire » et « Modification du service d'annuaire » sur les contrôleurs de domaine.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-AUDIT-005 - Ajoute l'audit des accès critiques à la SACL d'un objet.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Exige SeSecurityPrivilege. Ajoute à la SACL
+        de l'objet une ACE d'audit des réussites pour Everyone ; les ACE existantes sont conservées.
+        La sous-catégorie d'audit « Modification du service d'annuaire » (et « Accès au service
+        d'annuaire » pour le DCSync) doit aussi être activée sur les contrôleurs de domaine
+        (RMP-PROTO-034), sinon la SACL ne produit aucun événement.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $TargetDN,
+        [switch] $IncludeDCSync,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $acl = Get-Acl -Path "AD:\$TargetDN" -Audit
+    $everyone = New-Object System.Security.Principal.SecurityIdentifier('S-1-1-0')
+    $flags = [System.Security.AccessControl.AuditFlags]::Success
+    $rules = @(
+        New-Object System.DirectoryServices.ActiveDirectoryAuditRule($everyone, [System.DirectoryServices.ActiveDirectoryRights]'WriteDacl,WriteOwner,WriteProperty', $flags)
+    )
+    if ($IncludeDCSync) {
+        # DS-Replication-Get-Changes-All : détection du DCSync (événement 4662).
+        $rules += New-Object System.DirectoryServices.ActiveDirectoryAuditRule($everyone, [System.DirectoryServices.ActiveDirectoryRights]'ExtendedRight', $flags, [Guid]'1131f6ad-9c07-11d1-f79f-00c04fc2dcd2')
+    }
+    foreach ($r in $rules) { $acl.AddAuditRule($r) }
+    if ($PSCmdlet.ShouldProcess($TargetDN, 'Ajouter la SACL d''audit (réussites, Everyone)')) {
+        Set-Acl -Path "AD:\$TargetDN" -AclObject $acl
+    }

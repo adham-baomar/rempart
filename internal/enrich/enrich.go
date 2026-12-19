@@ -61,6 +61,8 @@ type Result struct {
 	DCHardening []DCHardening
 	// DCEventLogs : journaux et traçabilité des DC (eventlogs.go).
 	DCEventLogs []DCEventLog
+	// SACLChecks : audit des accès sur les objets sensibles (sacl.go).
+	SACLChecks []SACLCheck
 	// AuditPolicy : audit avancé des DC et des serveurs d'autorité (v1.8).
 	AuditPolicy []AuditPolicy
 	// HostHardening : NTLM (et, plus tard, protection de LSA) sur chaque
@@ -134,6 +136,10 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	r.DCEventLogs = enrichDCEventLogs(snap, r.Computers)
 	if why := dcEventLogsUnavailable(snap); why != "" {
 		r.Unavailable["dc_event_logs"] = why
+	}
+	r.SACLChecks = enrichSACL(snap, r.Directory)
+	if why := saclUnavailable(snap); why != "" {
+		r.Unavailable["sacl_audit"] = why
 	}
 	r.AuditPolicy = enrichAudit(snap, r.Computers)
 	if why := auditUnavailable(snap); why != "" {

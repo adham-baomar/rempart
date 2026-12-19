@@ -33,6 +33,10 @@ type Session struct {
 	PSOErr     error
 	ForestErr  error
 	AuthNErr   error
+	// SACLs : objets renvoyés par ReadSACLs (défaut : tous illisibles) ;
+	// SACLErr : erreur injectée.
+	SACLs   map[string][]byte
+	SACLErr error
 	// AuthN : configuration renvoyée par CollectAuthN (défaut : vide).
 	AuthN *model.AuthNConfig
 	// Forest : forêt renvoyée par CollectForest (défaut : corp.test seul).
@@ -252,6 +256,26 @@ func (s *Session) CollectPSO(context.Context, *ldapc.RootDSE, ldapc.CollectOptio
 }
 
 // CollectForest renvoie Forest, ou une forêt réduite à corp.test.
+// ReadSACLs renvoie, pour chaque objet demandé, la SACL de SACLs[dn] ou une
+// erreur de droits (SeSecurityPrivilege manquant).
+func (s *Session) ReadSACLs(_ context.Context, objs []model.SACLObject) ([]model.SACLObject, []string, error) {
+	if s.SACLErr != nil {
+		return nil, nil, s.SACLErr
+	}
+	var w []string
+	out := make([]model.SACLObject, 0, len(objs))
+	for _, o := range objs {
+		if sd, ok := s.SACLs[o.DN]; ok {
+			o.SecurityDescriptor, o.Readable = sd, true
+		} else {
+			o.Error = "SACL non renvoyée : le compte doit détenir SeSecurityPrivilege"
+			w = append(w, "SACL de "+o.Name+" illisible : "+o.Error)
+		}
+		out = append(out, o)
+	}
+	return out, w, nil
+}
+
 // CollectAuthN renvoie AuthN, sinon aucune stratégie ni silo.
 func (s *Session) CollectAuthN(context.Context, *ldapc.RootDSE, ldapc.CollectOptions) (*model.AuthNConfig, []string, error) {
 	if s.AuthNErr != nil {

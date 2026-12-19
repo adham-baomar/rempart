@@ -362,6 +362,13 @@ func batchCases() []batchCase {
 		return e
 	}
 	eventLogs := func(es ...enrich.DCEventLog) enrich.Result { return enrich.Result{DCEventLogs: es} }
+	// SACL des objets sensibles : par défaut lisible et complète.
+	sacl := func(name, role string, f func(*enrich.SACLCheck)) enrich.SACLCheck {
+		c := enrich.SACLCheck{Name: name, Role: role, Readable: true, Entries: 3, Missing: []string{}}
+		f(&c)
+		return c
+	}
+	saclChecks := func(cs ...enrich.SACLCheck) enrich.Result { return enrich.Result{SACLChecks: cs} }
 	attackPaths := func(ps ...enrich.ControlPath) enrich.Result {
 		return enrich.Result{AttackPaths: ps}
 	}
@@ -1015,6 +1022,24 @@ func batchCases() []batchCase {
 			evlog("DC-OK$", func(e *enrich.DCEventLog) {}),
 			evlog("DC-UNREAD$", func(e *enrich.DCEventLog) { e.EventForwarding, e.RegistryRead = false, false }),
 		), []string{"DC-NOWEF$"}, "DC-NOWEF$ n'a aucun abonnement"},
+		{"RMP-AUDIT-005", saclChecks(
+			sacl("corp.local", "domain_root", func(c *enrich.SACLCheck) { c.Missing = []string{"modification des permissions (WriteDacl)"} }),
+			sacl("ok.local", "domain_root", func(c *enrich.SACLCheck) {}),
+			sacl("unread.local", "domain_root", func(c *enrich.SACLCheck) { c.Readable, c.Missing = false, []string{"x"} }),
+			sacl("AdminSDHolder", "adminsdholder", func(c *enrich.SACLCheck) { c.Missing = []string{"x"} }),
+		), []string{"corp.local"}, "La SACL de corp.local n'audite pas : modification des permissions (WriteDacl)"},
+		{"RMP-AUDIT-006", saclChecks(
+			sacl("AdminSDHolder", "adminsdholder", func(c *enrich.SACLCheck) { c.Missing = []string{"changement de propriétaire (WriteOwner)"} }),
+			sacl("Domain Admins", "group_domain_admins", func(c *enrich.SACLCheck) { c.Missing = []string{"x", "y"} }),
+			sacl("krbtgt", "user_krbtgt", func(c *enrich.SACLCheck) {}),
+			sacl("corp.local", "domain_root", func(c *enrich.SACLCheck) { c.Missing = []string{"x"} }),
+			sacl("unread", "group_schema_admins", func(c *enrich.SACLCheck) { c.Readable, c.Missing = false, []string{"x"} }),
+		), []string{"AdminSDHolder", "Domain Admins"}, "La SACL de AdminSDHolder n'audite pas : changement de propriétaire (WriteOwner)"},
+		{"RMP-AUDIT-007", saclChecks(
+			sacl("SubCA01", "ca", func(c *enrich.SACLCheck) { c.Missing = []string{"écriture de propriétés"} }),
+			sacl("SubCA02", "ca", func(c *enrich.SACLCheck) {}),
+			sacl("Domain Admins", "group_domain_admins", func(c *enrich.SACLCheck) { c.Missing = []string{"x"} }),
+		), []string{"SubCA01"}, "La SACL de l'objet de l'autorité SubCA01 n'audite pas : écriture de propriétés"},
 		{"RMP-ACL-022", attackPaths(
 			path("hit_rbcd", func(p *enrich.ControlPath) { p.Techniques, p.ViaKerberos = []string{"rbcd"}, true }),
 			path("ok_conditional", func(p *enrich.ControlPath) {
@@ -1243,7 +1268,7 @@ func TestBatchRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema, model.SourceLDAPForest, model.SourceLDAPAuthN, model.SourceLDAPCDP, model.SourceHTTPPKI, model.SourceRPCDCRegistry, model.SourceRPCCoercion}}}
+	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema, model.SourceLDAPForest, model.SourceLDAPAuthN, model.SourceLDAPCDP, model.SourceHTTPPKI, model.SourceRPCDCRegistry, model.SourceRPCCoercion, model.SourceLDAPSACL}}}
 	for _, tc := range batchCases() {
 		t.Run(tc.id, func(t *testing.T) {
 			c, err := Compile(byID(t, rs, tc.id))
@@ -1291,6 +1316,7 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.ControlPaths = slices.DeleteFunc(slices.Clone(er.ControlPaths), func(p enrich.ControlPath) bool { return in(p.Name) })
 	er.AttackPaths = slices.DeleteFunc(slices.Clone(er.AttackPaths), func(p enrich.ControlPath) bool { return in(p.Name) })
 	er.DCEventLogs = slices.DeleteFunc(slices.Clone(er.DCEventLogs), func(e enrich.DCEventLog) bool { return in(e.Name) })
+	er.SACLChecks = slices.DeleteFunc(slices.Clone(er.SACLChecks), func(c enrich.SACLCheck) bool { return in(c.Name) })
 	er.Trusts = slices.DeleteFunc(slices.Clone(er.Trusts), func(t enrich.Trust) bool { return in(t.Partner) })
 	er.Tier1Paths = slices.DeleteFunc(slices.Clone(er.Tier1Paths), func(p enrich.ControlPath) bool { return in(p.Name) })
 	er.MemberServers = slices.DeleteFunc(slices.Clone(er.MemberServers), func(m enrich.MemberServer) bool { return in(m.SAMAccountName) })
@@ -1331,8 +1357,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 117 {
-		t.Errorf("%d règles intégrées, 117 attendues", len(rs))
+	if len(rs) != 120 {
+		t.Errorf("%d règles intégrées, 120 attendues", len(rs))
 	}
 }
 

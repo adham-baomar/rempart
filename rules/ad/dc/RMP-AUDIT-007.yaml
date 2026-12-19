@@ -1,0 +1,75 @@
+# rules/ad/dc/RMP-AUDIT-007.yaml
+id: RMP-AUDIT-007
+schema_version: 1
+revision: 1
+status: stable
+title: SACL d'une autorité de certification sans audit des modifications
+description: >
+  La SACL de l'objet d'une autorité de certification d'entreprise (pKIEnrollmentService) n'audite pas, pour Everyone
+  (ou Authenticated Users, Domain Users), la réussite de la modification des permissions (WriteDacl), du changement
+  de propriétaire (WriteOwner) ou de l'écriture de propriétés (modèles publiés, ESC5). Un attaquant qui publie un modèle
+  vulnérable ou change les droits de l'autorité ne laisse alors aucune trace dans l'événement 5136. Le constat
+  n'existe qu'avec --collect-sacl (compte détenant SeSecurityPrivilege).
+i18n:
+  en:
+    title: Certification authority object SACL missing modification auditing
+category: protocols_gpo
+severity: medium
+anssi_level: 2
+weight: 4
+saturation: 2
+tiering: any
+tags: [audit, sacl, detection, adcs]
+references:
+  mitre:
+    - T1649
+  links:
+    - https://learn.microsoft.com/windows-server/identity/ad-ds/plan/security-best-practices/audit-policy-recommendations
+target:
+  collection: sacl_audit
+  requires: [ldap, ldap_sacl]
+condition:
+  engine: expr
+  where: |
+    obj.readable && obj.role == "ca" && len(obj.missing) > 0
+evidence:
+  fields:
+    - name
+    - missing
+  message: >-
+    La SACL de l'objet de l'autorité {{ .name }} n'audite pas : {{ join .missing ", " }}.
+remediation:
+  summary: >
+    Ajouter à la SACL de l'objet de l'autorité (CN=Enrollment Services) l'audit des réussites, pour Everyone, de WriteDacl,
+    WriteOwner et WriteProperty ; activer aussi AuditFilter = 127 sur l'autorité (RMP-PKI-020).
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-AUDIT-007 - Ajoute l'audit des modifications à la SACL d'un objet d'autorité.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Exige SeSecurityPrivilege. Ajoute à la SACL
+        de l'objet une ACE d'audit des réussites pour Everyone ; les ACE existantes sont conservées.
+        La sous-catégorie d'audit « Modification du service d'annuaire » doit aussi être activée sur les contrôleurs de domaine
+        (RMP-PROTO-034), sinon la SACL ne produit aucun événement.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $TargetDN,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $acl = Get-Acl -Path "AD:\$TargetDN" -Audit
+    $everyone = New-Object System.Security.Principal.SecurityIdentifier('S-1-1-0')
+    $flags = [System.Security.AccessControl.AuditFlags]::Success
+    $rules = @(
+        New-Object System.DirectoryServices.ActiveDirectoryAuditRule($everyone, [System.DirectoryServices.ActiveDirectoryRights]'WriteDacl,WriteOwner,WriteProperty', $flags)
+    )
+    foreach ($r in $rules) { $acl.AddAuditRule($r) }
+    if ($PSCmdlet.ShouldProcess($TargetDN, 'Ajouter la SACL d''audit (réussites, Everyone)')) {
+        Set-Acl -Path "AD:\$TargetDN" -AclObject $acl
+    }

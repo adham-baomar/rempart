@@ -46,6 +46,7 @@ type Session interface {
 	CollectPSO(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) ([]model.PasswordSettings, []string, error)
 	CollectForest(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.Forest, []string, error)
 	CollectAuthN(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.AuthNConfig, []string, error)
+	ReadSACLs(ctx context.Context, objs []model.SACLObject) ([]model.SACLObject, []string, error)
 	Close() error
 }
 
@@ -78,6 +79,8 @@ type Options struct {
 	// DCRegistry : lecture du registre et de l'état du Spouleur sur chaque
 	// contrôleur de domaine. Reader nil : lecteur natif (Windows uniquement).
 	DCRegistry DCRegistryOptions
+	// SACL : lecture facultative des SACL d'objets sensibles (v2.0-beta.4).
+	SACL SACLOptions
 	// RPCCoercion : test facultatif des interfaces RPC de coercition (EFSRPC,
 	// MS-DFSNM) sur chaque DC. Transport nil : transport natif (Windows).
 	RPCCoercion RPCCoercionOptions
@@ -101,6 +104,12 @@ type SysvolOptions struct {
 type CARegistryOptions struct {
 	Enabled bool
 	Reader  careg.Reader
+}
+
+// SACLOptions règle la lecture des SACL des objets sensibles (--collect-sacl) ;
+// elle exige un compte qui détient SeSecurityPrivilege.
+type SACLOptions struct {
+	Enabled bool
 }
 
 // DCRegistryOptions règle la lecture du registre des contrôleurs de domaine.
@@ -532,6 +541,30 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		}
 	}
 
+	// SACL des objets sensibles (facultatif, exige SeSecurityPrivilege). Non
+	// bloquant : la source n'est déclarée que si une SACL au moins a été lue.
+	saclOK := false
+	if opts.SACL.Enabled {
+		targets := SACLTargets(snap)
+		objs, w, err := sess.ReadSACLs(ctx, targets)
+		failed, err := optionalFailed("sacl", w, err)
+		if err != nil {
+			return nil, err
+		}
+		if !failed {
+			n := 0
+			for _, o := range objs {
+				if o.Readable {
+					n++
+				}
+			}
+			snap.Meta.Stats["sacl_objects"] = n
+			snap.SACL = &model.SACLAudit{Objects: objs}
+			saclOK = n > 0
+			log.Info("collection terminée", "collection", "SACL", "objets", n, "demandés", len(objs), "avertissements", len(w))
+		}
+	}
+
 	// Registre des contrôleurs de domaine. Non bloquant.
 	dcregOK := false
 	if opts.DCRegistry.Enabled && !computersFailed(snap) {
@@ -638,6 +671,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	}
 	if psoReadable {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPPSO)
+	}
+	if saclOK {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPSACL)
 	}
 	if sysvolOK {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceSMBSysvol)
