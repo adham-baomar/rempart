@@ -1,0 +1,69 @@
+# rules/ad/dc/RMP-AUDIT-004.yaml
+id: RMP-AUDIT-004
+schema_version: 1
+revision: 1
+status: stable
+title: Aucun transfert d'événements natif configuré sur un contrôleur de domaine
+description: >
+  Aucun abonnement au transfert d'événements Windows (WEF, SubscriptionManager) n'est
+  configuré sur le contrôleur de domaine. Si les journaux ne sont envoyés nulle part,
+  un attaquant qui obtient l'administration du DC peut les effacer ou les modifier, et
+  l'incident n'est plus reconstituable. Rempart ne voit que le transfert natif : un
+  agent tiers (Splunk, Elastic, Wazuh, Sentinel…) n'est pas détectable ; dans ce cas
+  le constat est à écarter par une exception documentée (exceptions.yaml).
+i18n:
+  en:
+    title: No native event forwarding configured on a domain controller
+category: protocols_gpo
+severity: low
+anssi_level: 3
+weight: 3
+saturation: 2
+tiering: any
+tags: [audit, logging, detection, domain-controllers, forwarding]
+references:
+  mitre:
+    - T1070.001
+target:
+  collection: dc_event_logs
+  requires: [rpc_dc_registry]
+condition:
+  engine: expr
+  where: |
+    obj.registryRead && !obj.eventForwarding
+evidence:
+  fields:
+    - name
+  message: >-
+    {{ .name }} n'a aucun abonnement de transfert d'événements (WEF) ; un agent tiers n'est pas détectable.
+remediation:
+  summary: >
+    Centraliser les journaux des contrôleurs de domaine sur un collecteur hors du
+    Tier 0 d'administration : abonnement WEF (stratégie « Configurer le gestionnaire
+    d'abonnements cible ») ou agent de collecte. Si un agent est déjà déployé, accepter
+    le constat par une exception documentée.
+  effort: 3
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-AUDIT-004 - Configure le serveur d'abonnement WEF d'une GPO.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Écrit la valeur « 1 » du gestionnaire
+        d'abonnements (Server=http://<collecteur>:5985/wsman/SubscriptionManager/WEC,Refresh=60)
+        dans la GPO indiquée. Le collecteur et ses abonnements sont à créer séparément (wecutil).
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $GpoName,
+        [Parameter(Mandatory = $true)] [string] $Collector,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $value = "Server=http://$Collector:5985/wsman/SubscriptionManager/WEC,Refresh=60"
+    if ($PSCmdlet.ShouldProcess($GpoName, "SubscriptionManager = $value")) {
+        Set-GPRegistryValue -Name $GpoName -Key 'HKLM\SOFTWARE\Policies\Microsoft\Windows\EventLog\EventForwarding\SubscriptionManager' -ValueName '1' -Type String -Value $value -WhatIf:$false | Out-Null
+    }

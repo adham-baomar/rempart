@@ -3,6 +3,30 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.0.0-beta.3] - 2026-12-19
+
+Étape 2 (partie A) de la v2.0-beta : journaux et traçabilité des contrôleurs de domaine.
+117 règles (113 + 4). La collecte `rpc_dc_registry` lit cinq valeurs de plus par DC : relancer
+`collect` pour les obtenir ; un snapshot plus ancien donne des règles « non évaluées », jamais
+en défaut.
+
+### Ajouté (v2.0-beta, étape 2A : journaux)
+
+- Collection `dc_event_logs` (un objet par DC actif) : taille du journal Sécurité (la stratégie
+  l'emporte sur le service EventLog ; une taille introuvable reste inconnue et n'est jamais
+  signalée), audit de la ligne de commande des processus (4688), journalisation des blocs de
+  script PowerShell (4104) et abonnement WEF (SubscriptionManager).
+- **RMP-AUDIT-001** (moyenne) journal Sécurité de moins de 1 Go ; **RMP-AUDIT-002** (moyenne)
+  ligne de commande des processus non journalisée ; **RMP-AUDIT-003** (moyenne) blocs de script
+  PowerShell non journalisés ; **RMP-AUDIT-004** (faible) aucun transfert d'événements natif
+  (un agent tiers n'est pas détectable : le constat s'accepte par une exception documentée).
+  Nouveau préfixe d'identifiant `AUDIT` (schémas de règle et de rapport).
+- Snapshot : `DCRegistry.logs_read` et cinq valeurs facultatives (`sec_log_max_size`,
+  `sec_log_max_size_policy`, `sec_log_retention`, `cmdline_audit`, `script_block_logging`,
+  `event_forwarding`), additives.
+- Limite : les CA et les PAW Tier 0 ne sont pas encore couverts (même collecte à venir) ; les
+  SACL des objets sensibles (`--collect-sacl`) sont l'étape 2B.
+
 ## [2.0.0-beta.2] - 2026-12-19
 
 Étape 1 de la v2.0-beta : graphe multi-sauts vers le Tier 0. 113 règles (111 + 2) ; formats de

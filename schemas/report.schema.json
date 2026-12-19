@@ -92,7 +92,7 @@
         "required": ["rule_id", "revision", "title", "description", "category", "severity", "anssi_level", "weight",
                      "status", "checked", "penalty", "tags", "references", "remediation", "matches"],
         "properties": {
-          "rule_id": { "type": "string", "pattern": "^RMP-(PRIV|KRB|PKI|ACL|PROTO|TIER)-[0-9]{3}$" },
+          "rule_id": { "type": "string", "pattern": "^RMP-(PRIV|KRB|PKI|ACL|PROTO|TIER|AUDIT)-[0-9]{3}$" },
           "severity": { "enum": ["critical", "high", "medium", "low", "info"] },
           "status": { "enum": ["pass", "fail", "not_evaluated", "error"] },
           "anssi_level": { "type": "integer", "minimum": 1, "maximum": 4 },

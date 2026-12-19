@@ -1,0 +1,68 @@
+# rules/ad/dc/RMP-AUDIT-002.yaml
+id: RMP-AUDIT-002
+schema_version: 1
+revision: 1
+status: stable
+title: Ligne de commande des processus non journalisée sur un contrôleur de domaine
+description: >
+  L'événement 4688 (création de processus) n'inclut pas la ligne de commande sur un
+  contrôleur de domaine : le réglage « Inclure la ligne de commande dans les
+  événements de création de processus » n'est pas activé. Sans elle, un événement
+  4688 dit qu'un outil a été lancé, pas avec quels arguments (ntdsutil, vssadmin,
+  mimikatz, certutil…) : la reconstitution d'une intrusion sur un DC devient très
+  difficile. Le réglage ne produit d'événements que si la sous-catégorie « Création
+  du processus » est auditée (RMP-PROTO-034).
+i18n:
+  en:
+    title: Process command line not audited on a domain controller
+category: protocols_gpo
+severity: medium
+anssi_level: 2
+weight: 4
+saturation: 2
+tiering: any
+tags: [audit, logging, detection, domain-controllers, process-creation]
+references:
+  mitre:
+    - T1059
+target:
+  collection: dc_event_logs
+  requires: [rpc_dc_registry]
+condition:
+  engine: expr
+  where: |
+    obj.registryRead && !obj.cmdLineAudit
+evidence:
+  fields:
+    - name
+  message: >-
+    {{ .name }} n'inclut pas la ligne de commande dans les événements de création de processus (4688).
+remediation:
+  summary: >
+    Activer, dans la GPO des contrôleurs de domaine, « Inclure la ligne de commande
+    dans les événements de création de processus » (Modèles d'administration > Système >
+    Audit de la création du processus), et auditer la sous-catégorie « Création du
+    processus » en réussite.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-AUDIT-002 - Active la ligne de commande dans les événements 4688.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Écrit
+        ProcessCreationIncludeCmdLine_Enabled = 1 dans la GPO indiquée. La ligne de commande
+        peut contenir des secrets passés en argument : restreindre l'accès au journal Sécurité.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $GpoName,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    if ($PSCmdlet.ShouldProcess($GpoName, 'ProcessCreationIncludeCmdLine_Enabled = 1')) {
+        Set-GPRegistryValue -Name $GpoName -Key 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit' -ValueName 'ProcessCreationIncludeCmdLine_Enabled' -Type DWord -Value 1 -WhatIf:$false | Out-Null
+    }

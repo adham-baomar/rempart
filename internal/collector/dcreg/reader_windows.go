@@ -82,6 +82,23 @@ func str(hklm registry.Key, path, name string) (string, error) {
 	return strings.TrimSpace(v), nil
 }
 
+// valueCount compte les valeurs d'une clé ; 0 si la clé est absente.
+func valueCount(hklm registry.Key, path string) (int, error) {
+	k, err := registry.OpenKey(hklm, path, registry.QUERY_VALUE)
+	if errors.Is(err, registry.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf(`%s : %w`, path, err)
+	}
+	defer k.Close()
+	names, err := k.ReadValueNames(-1)
+	if err != nil {
+		return 0, fmt.Errorf(`%s : %w`, path, err)
+	}
+	return len(names), nil
+}
+
 func (winReader) Read(host string) (*model.DCRegistry, error) {
 	hklm, err := connect(host)
 	if err != nil {
@@ -116,6 +133,11 @@ func (winReader) Read(host string) (*model.DCRegistry, error) {
 		{model.RegKdc, model.ValStrongCertBinding, &out.StrongCertBinding},
 		{model.RegSchannel, model.ValCertificateMappingMethods, &out.CertificateMappingMethods},
 		{model.RegWindowsNTCurrentVersion, model.ValUBR, &out.UBR},
+		{model.RegEventLogSecurity, model.ValMaxSize, &out.SecLogMaxSize},
+		{model.RegPolicyEventLogSecurity, model.ValMaxSize, &out.SecLogMaxSizePolicy},
+		{model.RegEventLogSecurity, model.ValRetention, &out.SecLogRetention},
+		{model.RegPolicyAudit, model.ValCmdLineAudit, &out.CmdLineAudit},
+		{model.RegPolicyScriptBlock, model.ValScriptBlockLogging, &out.ScriptBlockLogging},
 	} {
 		p, err := dword(hklm, v.path, v.name)
 		if err != nil {
@@ -123,6 +145,10 @@ func (winReader) Read(host string) (*model.DCRegistry, error) {
 		}
 		*v.dst = p
 	}
+	if out.EventForwarding, err = valueCount(hklm, model.RegPolicySubscription); err != nil {
+		return nil, err
+	}
+	out.LogsRead = true
 	if out.BuildNumber, err = str(hklm, model.RegWindowsNTCurrentVersion, model.ValCurrentBuildNumber); err != nil {
 		return nil, err
 	}

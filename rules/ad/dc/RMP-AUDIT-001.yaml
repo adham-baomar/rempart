@@ -1,0 +1,72 @@
+# rules/ad/dc/RMP-AUDIT-001.yaml
+id: RMP-AUDIT-001
+schema_version: 1
+revision: 1
+status: stable
+title: Journal Sécurité d'un contrôleur de domaine trop petit
+description: >
+  Le journal Sécurité d'un contrôleur de domaine est limité à moins de 1 Go. Un DC
+  produit un volume d'événements élevé (authentifications Kerberos, ouvertures de
+  session, modifications de l'annuaire) : un journal trop petit s'écrase en quelques
+  heures, et les traces d'une intrusion disparaissent avant d'être exportées ou
+  analysées. La taille retenue est celle de la stratégie (GPO) quand elle existe,
+  sinon celle du service EventLog ; une taille qu'aucune des deux ne définit est
+  inconnue et n'est pas signalée (le défaut de Windows varie selon la version).
+i18n:
+  en:
+    title: Domain controller Security log too small
+category: protocols_gpo
+severity: medium
+anssi_level: 2
+weight: 4
+saturation: 2
+tiering: any
+tags: [audit, logging, detection, domain-controllers]
+references:
+  mitre:
+    - T1070.001
+  links:
+    - https://learn.microsoft.com/windows-server/identity/ad-ds/plan/security-best-practices/audit-policy-recommendations
+target:
+  collection: dc_event_logs
+  requires: [rpc_dc_registry]
+condition:
+  engine: expr
+  where: |
+    obj.registryRead && obj.secLogSizeMb >= 0 && obj.secLogSizeMb < 1024
+evidence:
+  fields:
+    - name
+    - secLogSizeMb
+    - secLogSizeOrigin
+  message: >-
+    Le journal Sécurité de {{ .name }} est limité à {{ .secLogSizeMb }} Mo ({{ .secLogSizeOrigin }}), moins de 1024 Mo.
+remediation:
+  summary: >
+    Fixer la taille maximale du journal Sécurité des contrôleurs de domaine à 1 Go au
+    moins (1 048 576 Ko) par GPO, avec le mode « écraser les événements si nécessaire »
+    et un export régulier vers un collecteur central.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-AUDIT-001 - Fixe la taille du journal Sécurité (stratégie) à 1 Go.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Écrit la valeur de stratégie
+        Computer\Windows Settings\Security Settings\Event Log\Maximum security log size
+        dans la GPO indiquée (liée à l'UO Domain Controllers). Le journal Sécurité d'un DC
+        doit tenir au moins quelques jours d'événements : dimensionner selon le volume réel.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $GpoName,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    if ($PSCmdlet.ShouldProcess($GpoName, 'MaxSize = 1048576 Ko (journal Sécurité)')) {
+        Set-GPRegistryValue -Name $GpoName -Key 'HKLM\SOFTWARE\Policies\Microsoft\Windows\EventLog\Security' -ValueName 'MaxSize' -Type DWord -Value 1048576 -WhatIf:$false | Out-Null
+    }

@@ -353,6 +353,15 @@ func batchCases() []batchCase {
 	paths := func(ps ...enrich.ControlPath) enrich.Result {
 		return enrich.Result{ControlPaths: ps}
 	}
+	// Journaux d'un DC : par défaut conforme (journal 2 Go, ligne de commande,
+	// blocs de script et transfert d'événements).
+	evlog := func(name string, f func(*enrich.DCEventLog)) enrich.DCEventLog {
+		e := enrich.DCEventLog{Name: name, RegistryRead: true, SecLogSizeMB: 2048, SecLogSizeOrigin: "stratégie (GPO)",
+			CmdLineAudit: true, ScriptBlockLogging: true, EventForwarding: true, Subscriptions: 1}
+		f(&e)
+		return e
+	}
+	eventLogs := func(es ...enrich.DCEventLog) enrich.Result { return enrich.Result{DCEventLogs: es} }
 	attackPaths := func(ps ...enrich.ControlPath) enrich.Result {
 		return enrich.Result{AttackPaths: ps}
 	}
@@ -985,6 +994,27 @@ func batchCases() []batchCase {
 			path("ok_emea_user", func(p *enrich.ControlPath) { p.SourceDomain = "emea.corp.local" }),
 		), []string{"hit_emea"}, "hit_emea (domaine emea.corp.local) atteint Domain Admins"},
 
+		{"RMP-AUDIT-001", eventLogs(
+			evlog("DC-SMALL$", func(e *enrich.DCEventLog) { e.SecLogSizeMB, e.SecLogSizeOrigin = 128, "service EventLog" }),
+			evlog("DC-OK$", func(e *enrich.DCEventLog) { e.SecLogSizeMB = 2048 }),
+			evlog("DC-UNKNOWN$", func(e *enrich.DCEventLog) { e.SecLogSizeMB = -1 }),
+			evlog("DC-UNREAD$", func(e *enrich.DCEventLog) { e.SecLogSizeMB, e.RegistryRead = 1, false }),
+		), []string{"DC-SMALL$"}, "DC-SMALL$ est limité à 128 Mo (service EventLog)"},
+		{"RMP-AUDIT-002", eventLogs(
+			evlog("DC-NOCMD$", func(e *enrich.DCEventLog) { e.CmdLineAudit = false }),
+			evlog("DC-OK$", func(e *enrich.DCEventLog) {}),
+			evlog("DC-UNREAD$", func(e *enrich.DCEventLog) { e.CmdLineAudit, e.RegistryRead = false, false }),
+		), []string{"DC-NOCMD$"}, "DC-NOCMD$ n'inclut pas la ligne de commande"},
+		{"RMP-AUDIT-003", eventLogs(
+			evlog("DC-NOSB$", func(e *enrich.DCEventLog) { e.ScriptBlockLogging = false }),
+			evlog("DC-OK$", func(e *enrich.DCEventLog) {}),
+			evlog("DC-UNREAD$", func(e *enrich.DCEventLog) { e.ScriptBlockLogging, e.RegistryRead = false, false }),
+		), []string{"DC-NOSB$"}, "DC-NOSB$ n'a pas la journalisation des blocs de script"},
+		{"RMP-AUDIT-004", eventLogs(
+			evlog("DC-NOWEF$", func(e *enrich.DCEventLog) { e.EventForwarding, e.Subscriptions = false, 0 }),
+			evlog("DC-OK$", func(e *enrich.DCEventLog) {}),
+			evlog("DC-UNREAD$", func(e *enrich.DCEventLog) { e.EventForwarding, e.RegistryRead = false, false }),
+		), []string{"DC-NOWEF$"}, "DC-NOWEF$ n'a aucun abonnement"},
 		{"RMP-ACL-022", attackPaths(
 			path("hit_rbcd", func(p *enrich.ControlPath) { p.Techniques, p.ViaKerberos = []string{"rbcd"}, true }),
 			path("ok_conditional", func(p *enrich.ControlPath) {
@@ -1260,6 +1290,7 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.Domains = slices.DeleteFunc(slices.Clone(er.Domains), func(d enrich.Domain) bool { return in(d.Name) })
 	er.ControlPaths = slices.DeleteFunc(slices.Clone(er.ControlPaths), func(p enrich.ControlPath) bool { return in(p.Name) })
 	er.AttackPaths = slices.DeleteFunc(slices.Clone(er.AttackPaths), func(p enrich.ControlPath) bool { return in(p.Name) })
+	er.DCEventLogs = slices.DeleteFunc(slices.Clone(er.DCEventLogs), func(e enrich.DCEventLog) bool { return in(e.Name) })
 	er.Trusts = slices.DeleteFunc(slices.Clone(er.Trusts), func(t enrich.Trust) bool { return in(t.Partner) })
 	er.Tier1Paths = slices.DeleteFunc(slices.Clone(er.Tier1Paths), func(p enrich.ControlPath) bool { return in(p.Name) })
 	er.MemberServers = slices.DeleteFunc(slices.Clone(er.MemberServers), func(m enrich.MemberServer) bool { return in(m.SAMAccountName) })
@@ -1300,8 +1331,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 113 {
-		t.Errorf("%d règles intégrées, 113 attendues", len(rs))
+	if len(rs) != 117 {
+		t.Errorf("%d règles intégrées, 117 attendues", len(rs))
 	}
 }
 

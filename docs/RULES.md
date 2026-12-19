@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-113 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+117 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -130,6 +130,9 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-026](#rmp-proto-026) | élevée | Ordinateurs qui envoient des réponses NTLMv1 ou LM |
 | [RMP-PROTO-027](#rmp-proto-027) | élevée | Hachage LM des mots de passe conservé |
 | [RMP-PROTO-030](#rmp-proto-030) | élevée | Protection de LSA absente sur les contrôleurs de domaine et le Tier 0 |
+| [RMP-AUDIT-001](#rmp-audit-001) | moyenne | Journal Sécurité d'un contrôleur de domaine trop petit |
+| [RMP-AUDIT-002](#rmp-audit-002) | moyenne | Ligne de commande des processus non journalisée sur un contrôleur de domaine |
+| [RMP-AUDIT-003](#rmp-audit-003) | moyenne | Journalisation des blocs de script PowerShell absente sur un contrôleur de domaine |
 | [RMP-PROTO-001](#rmp-proto-001) | moyenne | Tout utilisateur peut joindre des ordinateurs au domaine (MachineAccountQuota) |
 | [RMP-PROTO-002](#rmp-proto-002) | moyenne | Politique de mots de passe du domaine trop faible |
 | [RMP-PROTO-004](#rmp-proto-004) | moyenne | Aucun verrouillage de compte après échecs d'authentification |
@@ -143,6 +146,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-032](#rmp-proto-032) | moyenne | Credential Guard inactif sur les serveurs et postes |
 | [RMP-PROTO-033](#rmp-proto-033) | moyenne | Interface RPC de coercition (EFSRPC, MS-DFSNM) joignable sur un contrôleur de domaine |
 | [RMP-PROTO-034](#rmp-proto-034) | moyenne | Audit avancé insuffisant sur un contrôleur de domaine |
+| [RMP-AUDIT-004](#rmp-audit-004) | faible | Aucun transfert d'événements natif configuré sur un contrôleur de domaine |
 | [RMP-PROTO-005](#rmp-proto-005) | faible | Niveau fonctionnel du domaine inférieur à Windows Server 2016 |
 | [RMP-PROTO-011](#rmp-proto-011) | faible | Mot de passe LAPS expiré depuis plus de 30 jours sur un ordinateur actif |
 | [RMP-PROTO-029](#rmp-proto-029) | faible | Contrôleurs de domaine sans audit de NTLM |
@@ -7763,6 +7767,169 @@ Write-Host "RunAsPPL = $Mode écrit dans la GPO « $GpoName » ; actif après gp
 
 </details>
 
+### RMP-AUDIT-001
+
+**Journal Sécurité d'un contrôleur de domaine trop petit**
+
+*Domain controller Security log too small*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 2 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `dc_event_logs` |
+| Sources requises | `rpc_dc_registry` |
+| Références | MITRE ATT&CK T1070.001 ; <https://learn.microsoft.com/windows-server/identity/ad-ds/plan/security-best-practices/audit-policy-recommendations> |
+
+Le journal Sécurité d'un contrôleur de domaine est limité à moins de 1 Go. Un DC produit un volume d'événements élevé (authentifications Kerberos, ouvertures de session, modifications de l'annuaire) : un journal trop petit s'écrase en quelques heures, et les traces d'une intrusion disparaissent avant d'être exportées ou analysées. La taille retenue est celle de la stratégie (GPO) quand elle existe, sinon celle du service EventLog ; une taille qu'aucune des deux ne définit est inconnue et n'est pas signalée (le défaut de Windows varie selon la version).
+
+Condition :
+
+```
+obj.registryRead && obj.secLogSizeMb >= 0 && obj.secLogSizeMb < 1024
+```
+
+**Correction** (effort 2) : Fixer la taille maximale du journal Sécurité des contrôleurs de domaine à 1 Go au moins (1 048 576 Ko) par GPO, avec le mode « écraser les événements si nécessaire » et un export régulier vers un collecteur central.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules GroupPolicy
+<#
+.SYNOPSIS
+    RMP-AUDIT-001 - Fixe la taille du journal Sécurité (stratégie) à 1 Go.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Écrit la valeur de stratégie
+    Computer\Windows Settings\Security Settings\Event Log\Maximum security log size
+    dans la GPO indiquée (liée à l'UO Domain Controllers). Le journal Sécurité d'un DC
+    doit tenir au moins quelques jours d'événements : dimensionner selon le volume réel.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $GpoName,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+if ($PSCmdlet.ShouldProcess($GpoName, 'MaxSize = 1048576 Ko (journal Sécurité)')) {
+    Set-GPRegistryValue -Name $GpoName -Key 'HKLM\SOFTWARE\Policies\Microsoft\Windows\EventLog\Security' -ValueName 'MaxSize' -Type DWord -Value 1048576 -WhatIf:$false | Out-Null
+}
+```
+
+</details>
+
+### RMP-AUDIT-002
+
+**Ligne de commande des processus non journalisée sur un contrôleur de domaine**
+
+*Process command line not audited on a domain controller*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 2 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `dc_event_logs` |
+| Sources requises | `rpc_dc_registry` |
+| Références | MITRE ATT&CK T1059 |
+
+L'événement 4688 (création de processus) n'inclut pas la ligne de commande sur un contrôleur de domaine : le réglage « Inclure la ligne de commande dans les événements de création de processus » n'est pas activé. Sans elle, un événement 4688 dit qu'un outil a été lancé, pas avec quels arguments (ntdsutil, vssadmin, mimikatz, certutil…) : la reconstitution d'une intrusion sur un DC devient très difficile. Le réglage ne produit d'événements que si la sous-catégorie « Création du processus » est auditée (RMP-PROTO-034).
+
+Condition :
+
+```
+obj.registryRead && !obj.cmdLineAudit
+```
+
+**Correction** (effort 1) : Activer, dans la GPO des contrôleurs de domaine, « Inclure la ligne de commande dans les événements de création de processus » (Modèles d'administration > Système > Audit de la création du processus), et auditer la sous-catégorie « Création du processus » en réussite.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules GroupPolicy
+<#
+.SYNOPSIS
+    RMP-AUDIT-002 - Active la ligne de commande dans les événements 4688.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Écrit
+    ProcessCreationIncludeCmdLine_Enabled = 1 dans la GPO indiquée. La ligne de commande
+    peut contenir des secrets passés en argument : restreindre l'accès au journal Sécurité.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $GpoName,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+if ($PSCmdlet.ShouldProcess($GpoName, 'ProcessCreationIncludeCmdLine_Enabled = 1')) {
+    Set-GPRegistryValue -Name $GpoName -Key 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit' -ValueName 'ProcessCreationIncludeCmdLine_Enabled' -Type DWord -Value 1 -WhatIf:$false | Out-Null
+}
+```
+
+</details>
+
+### RMP-AUDIT-003
+
+**Journalisation des blocs de script PowerShell absente sur un contrôleur de domaine**
+
+*PowerShell script block logging missing on a domain controller*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 2 |
+| Poids | 4 |
+| Statut | stable (révision 1) |
+| Collection | `dc_event_logs` |
+| Sources requises | `rpc_dc_registry` |
+| Références | MITRE ATT&CK T1059.001 |
+
+La stratégie « Activer la journalisation des blocs de script PowerShell » n'est pas activée sur un contrôleur de domaine. Sans l'événement 4104, le code PowerShell exécuté (y compris obscurci ou chargé en mémoire) n'est pas enregistré : les attaques par script (dump d'identifiants, modification de l'annuaire, persistance) passent sans trace. La journalisation est faite dans le journal Microsoft-Windows-PowerShell/Operational, à exporter vers un collecteur.
+
+Condition :
+
+```
+obj.registryRead && !obj.scriptBlockLogging
+```
+
+**Correction** (effort 1) : Activer « Activer la journalisation des blocs de script PowerShell » (Modèles d'administration > Composants Windows > Windows PowerShell) dans la GPO des contrôleurs de domaine, puis exporter le journal PowerShell/Operational.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules GroupPolicy
+<#
+.SYNOPSIS
+    RMP-AUDIT-003 - Active la journalisation des blocs de script PowerShell.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Écrit EnableScriptBlockLogging = 1
+    dans la GPO indiquée. Le journal peut contenir des secrets présents dans les
+    scripts : en restreindre l'accès et le centraliser.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $GpoName,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+if ($PSCmdlet.ShouldProcess($GpoName, 'EnableScriptBlockLogging = 1')) {
+    Set-GPRegistryValue -Name $GpoName -Key 'HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging' -ValueName 'EnableScriptBlockLogging' -Type DWord -Value 1 -WhatIf:$false | Out-Null
+}
+```
+
+</details>
+
 ### RMP-PROTO-001
 
 **Tout utilisateur peut joindre des ordinateurs au domaine (MachineAccountQuota)**
@@ -8811,6 +8978,62 @@ foreach ($e in $exigences) {
         & auditpol.exe /set /subcategory:$($e.Guid) /success:$s /failure:$f | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "auditpol /set a échoué pour $($e.Nom)" }
     }
+}
+```
+
+</details>
+
+### RMP-AUDIT-004
+
+**Aucun transfert d'événements natif configuré sur un contrôleur de domaine**
+
+*No native event forwarding configured on a domain controller*
+
+| | |
+|---|---|
+| Sévérité | faible |
+| Niveau ANSSI | 3 |
+| Poids | 3 |
+| Statut | stable (révision 1) |
+| Collection | `dc_event_logs` |
+| Sources requises | `rpc_dc_registry` |
+| Références | MITRE ATT&CK T1070.001 |
+
+Aucun abonnement au transfert d'événements Windows (WEF, SubscriptionManager) n'est configuré sur le contrôleur de domaine. Si les journaux ne sont envoyés nulle part, un attaquant qui obtient l'administration du DC peut les effacer ou les modifier, et l'incident n'est plus reconstituable. Rempart ne voit que le transfert natif : un agent tiers (Splunk, Elastic, Wazuh, Sentinel…) n'est pas détectable ; dans ce cas le constat est à écarter par une exception documentée (exceptions.yaml).
+
+Condition :
+
+```
+obj.registryRead && !obj.eventForwarding
+```
+
+**Correction** (effort 3) : Centraliser les journaux des contrôleurs de domaine sur un collecteur hors du Tier 0 d'administration : abonnement WEF (stratégie « Configurer le gestionnaire d'abonnements cible ») ou agent de collecte. Si un agent est déjà déployé, accepter le constat par une exception documentée.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules GroupPolicy
+<#
+.SYNOPSIS
+    RMP-AUDIT-004 - Configure le serveur d'abonnement WEF d'une GPO.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Écrit la valeur « 1 » du gestionnaire
+    d'abonnements (Server=http://<collecteur>:5985/wsman/SubscriptionManager/WEC,Refresh=60)
+    dans la GPO indiquée. Le collecteur et ses abonnements sont à créer séparément (wecutil).
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $GpoName,
+    [Parameter(Mandatory = $true)] [string] $Collector,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$value = "Server=http://$Collector:5985/wsman/SubscriptionManager/WEC,Refresh=60"
+if ($PSCmdlet.ShouldProcess($GpoName, "SubscriptionManager = $value")) {
+    Set-GPRegistryValue -Name $GpoName -Key 'HKLM\SOFTWARE\Policies\Microsoft\Windows\EventLog\EventForwarding\SubscriptionManager' -ValueName '1' -Type String -Value $value -WhatIf:$false | Out-Null
 }
 ```
 

@@ -1,0 +1,66 @@
+# rules/ad/dc/RMP-AUDIT-003.yaml
+id: RMP-AUDIT-003
+schema_version: 1
+revision: 1
+status: stable
+title: Journalisation des blocs de script PowerShell absente sur un contrôleur de domaine
+description: >
+  La stratégie « Activer la journalisation des blocs de script PowerShell » n'est pas
+  activée sur un contrôleur de domaine. Sans l'événement 4104, le code PowerShell
+  exécuté (y compris obscurci ou chargé en mémoire) n'est pas enregistré : les
+  attaques par script (dump d'identifiants, modification de l'annuaire, persistance)
+  passent sans trace. La journalisation est faite dans le journal
+  Microsoft-Windows-PowerShell/Operational, à exporter vers un collecteur.
+i18n:
+  en:
+    title: PowerShell script block logging missing on a domain controller
+category: protocols_gpo
+severity: medium
+anssi_level: 2
+weight: 4
+saturation: 2
+tiering: any
+tags: [audit, logging, detection, domain-controllers, powershell]
+references:
+  mitre:
+    - T1059.001
+target:
+  collection: dc_event_logs
+  requires: [rpc_dc_registry]
+condition:
+  engine: expr
+  where: |
+    obj.registryRead && !obj.scriptBlockLogging
+evidence:
+  fields:
+    - name
+  message: >-
+    {{ .name }} n'a pas la journalisation des blocs de script PowerShell (événement 4104).
+remediation:
+  summary: >
+    Activer « Activer la journalisation des blocs de script PowerShell » (Modèles
+    d'administration > Composants Windows > Windows PowerShell) dans la GPO des
+    contrôleurs de domaine, puis exporter le journal PowerShell/Operational.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-AUDIT-003 - Active la journalisation des blocs de script PowerShell.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Écrit EnableScriptBlockLogging = 1
+        dans la GPO indiquée. Le journal peut contenir des secrets présents dans les
+        scripts : en restreindre l'accès et le centraliser.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $GpoName,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    if ($PSCmdlet.ShouldProcess($GpoName, 'EnableScriptBlockLogging = 1')) {
+        Set-GPRegistryValue -Name $GpoName -Key 'HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging' -ValueName 'EnableScriptBlockLogging' -Type DWord -Value 1 -WhatIf:$false | Out-Null
+    }

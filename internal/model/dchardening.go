@@ -72,9 +72,22 @@ const (
 	ValSMBEncryptData          = "EncryptData"
 	ValSMBRejectUnencrypted    = "RejectUnencryptedAccess"
 	ValSMBRequireEncryption    = "RequireEncryption"
-	SpoolerService             = "Spooler"
-	SpoolerStateRunning        = "running"
-	SpoolerStateStopped        = "stopped"
+	// Journaux et traçabilité (v2.0-beta.3) : taille du journal Sécurité
+	// (service EventLog en octets, stratégie en Ko), audit de la ligne de
+	// commande des processus (4688), journalisation des blocs de script
+	// PowerShell (4104) et abonnement au transfert d'événements (WEF).
+	RegEventLogSecurity       = `SYSTEM\CurrentControlSet\Services\EventLog\Security`
+	RegPolicyEventLogSecurity = `SOFTWARE\Policies\Microsoft\Windows\EventLog\Security`
+	RegPolicyAudit            = `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit`
+	RegPolicyScriptBlock      = `SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging`
+	RegPolicySubscription     = `SOFTWARE\Policies\Microsoft\Windows\EventLog\EventForwarding\SubscriptionManager`
+	ValMaxSize                = "MaxSize"
+	ValRetention              = "Retention"
+	ValCmdLineAudit           = "ProcessCreationIncludeCmdLine_Enabled"
+	ValScriptBlockLogging     = "EnableScriptBlockLogging"
+	SpoolerService            = "Spooler"
+	SpoolerStateRunning       = "running"
+	SpoolerStateStopped       = "stopped"
 )
 
 // DCRegistry : valeurs lues sur un contrôleur de domaine. Une valeur absente
@@ -132,6 +145,19 @@ type DCRegistry struct {
 	// illisibles (v1.8).
 	BuildNumber string  `json:"build_number,omitempty"`
 	UBR         *uint32 `json:"ubr,omitempty"`
+	// Journaux (v2.0-beta.3, facultatifs). LogsRead : ces valeurs ont été
+	// lues (faux pour un snapshot antérieur : « absent » ne veut alors rien
+	// dire). SecLogMaxSize en octets (service), SecLogMaxSizePolicy en Ko
+	// (stratégie, prioritaire), SecLogRetention du service (0xFFFFFFFF :
+	// ne jamais écraser), CmdLineAudit, ScriptBlockLogging, et
+	// EventForwarding : nombre de serveurs d'abonnement (WEF) configurés.
+	LogsRead            bool    `json:"logs_read,omitempty"`
+	SecLogMaxSize       *uint32 `json:"sec_log_max_size,omitempty"`
+	SecLogMaxSizePolicy *uint32 `json:"sec_log_max_size_policy,omitempty"`
+	SecLogRetention     *uint32 `json:"sec_log_retention,omitempty"`
+	CmdLineAudit        *uint32 `json:"cmdline_audit,omitempty"`
+	ScriptBlockLogging  *uint32 `json:"script_block_logging,omitempty"`
+	EventForwarding     int     `json:"event_forwarding,omitempty"`
 	// RPCFilters : filtres RPC persistants (netsh rpc filter) décodés dans
 	// BFE\Parameters\Policy\Persistent\Filter, limités à ceux qui visent une
 	// interface de coercition. RPCFiltersRead : clé lue ; faux (avec
