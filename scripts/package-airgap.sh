@@ -12,6 +12,7 @@ name="rempart_${version}_airgap"
 stage="$(mktemp -d)"; trap 'rm -rf "$stage"' EXIT
 dir="$stage/$name"
 mkdir -p "$dir/schemas" "$dir/demo" "$out"
+builds="$(cd "$builds" && pwd)"; out="$(cd "$out" && pwd)"
 
 cp "$builds/rempart_windows_amd64/rempart.exe" "$dir/rempart.exe"
 cp "$builds/rempart_linux_amd64/rempart" "$dir/rempart-linux-amd64"
