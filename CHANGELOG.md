@@ -3,6 +3,24 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.0.0-beta.5] - 2026-12-19
+
+Étape 3 (partie A) de la v2.0-beta : vue d'entreprise multi-forêts. Aucune règle ajoutée
+(120) ; aucune connexion entre forêts.
+
+### Ajouté (v2.0-beta, étape 3A : multi-forêts)
+
+- **`rempart merge <foret1.json> <foret2.json>…`** : rapproche plusieurs collectes de forêt
+  (une collecte par forêt, avec ses propres identifiants), hors ligne. Chaque forêt est analysée
+  comme par `analyze` ; les approbations de forêt et externes sont reliées à la forêt partenaire
+  collectée par nom DNS ou SID de domaine. Sorties : texte, `--format json|html`, `-o`, `--html`.
+- Constats d'entreprise (hors catalogue de règles, hors score d'un domaine) : **RMP-ENT-001**
+  approbation vers une forêt non auditée ; **RMP-ENT-002** approbation sortante vers une forêt dont
+  le score est inférieur de 20 points ou plus ; **RMP-ENT-003** compte activé d'une forêt auditée
+  membre d'un groupe Tier 0 d'une autre forêt.
+- Un fichier de domaine seul est accepté comme forêt d'un domaine. Une forêt ou un domaine en double
+  est refusé.
+
 ## [2.0.0-beta.4] - 2026-12-19
 
 Étape 2 (partie B) de la v2.0-beta : audit des SACL des objets sensibles. 120 règles (117 + 3).
