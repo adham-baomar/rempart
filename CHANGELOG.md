@@ -3,6 +3,39 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.0.0] - 2026-12-19
+
+Version 2.0 : conformité ANSSI/CIS, graphe d'attaque multi-sauts, traçabilité, vues d'entreprise et
+hybride. 124 règles. Récapitulatif des préversions `2.0.0-alpha` et `2.0.0-beta.1` à `beta.6`, dont le
+détail suit plus bas.
+
+### Au total depuis la 1.9
+
+- **Conformité** : matrice ANSSI et CIS (Windows Server 2022 et 2025), CSV, HTML et JSON ;
+  acceptation de risque par `exceptions.yaml` (score mesuré et score avec exceptions) ; `diff` par règle
+  et par exigence, tendance dans le rapport HTML (`--baseline`).
+- **Graphe d'attaque multi-sauts** vers le Tier 0 : ACL, groupes, RBCD, délégations, AD CS (ESC1 à
+  ESC7) ; RMP-ACL-022 et 023.
+- **Traçabilité** : journaux des contrôleurs de domaine (RMP-AUDIT-001 à 004) et SACL des objets
+  sensibles avec `collect --collect-sacl` (RMP-AUDIT-005 à 007).
+- **Multi-forêts** : `rempart merge` et constats d'entreprise RMP-ENT-001 à 003.
+- **Hybride** : comptes Entra Connect, `AZUREADSSOACC$`, AD FS (RMP-HYB-001 à 004), lus dans
+  l'annuaire seul.
+
+### Ajouté (v2.0.0)
+
+- Test de performance de bout en bout (83 000 objets : écriture et relecture du snapshot,
+  enrichissement, 124 règles, rapports JSON et HTML) ; mesure de référence 4 s, 25 s sous
+  `-race` ; `RMP_PERF=1` passe à 150 000 objets.
+- Test d'intégration de la chaîne : collecte simulée, analyse (JSON, HTML, SARIF, CSV, matrice),
+  validation du rapport par son schéma, `diff --fail-on-regression`, tendance, `merge`.
+- Archive `rempart_<version>_airgap.zip` (binaires Windows et Linux, `SHA256SUMS`, règles, schémas,
+  démonstration, `LISEZMOI-AIRGAP.md`) produite par `scripts/package-airgap.sh` et publiée avec la
+  version ; guide `docs/AIRGAP.md`.
+- Limites connues : la signature de la version n'est pas fournie (empreintes SHA-256 seulement) ;
+  le graphe d'attaque ne traverse pas les approbations entre forêts ; l'état du locataire Entra ID
+  n'est pas lu.
+
 ## [2.0.0-beta.6] - 2026-12-19
 
 Étape 3 (partie B) de la v2.0-beta : traces d'un environnement hybride (Microsoft Entra ID)

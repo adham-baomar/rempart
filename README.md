@@ -56,6 +56,8 @@ chaque règle, est dans [docs/RULES.md](docs/RULES.md). Elle est générée par
 
 ## Installation
 
+En réseau cloisonné, l'archive `rempart_<version>_airgap.zip` contient tout (binaires Windows et Linux, empreintes, règles, schémas, démonstration) : voir [docs/AIRGAP.md](docs/AIRGAP.md).
+
 Le dépôt est privé : il faut y avoir accès pour télécharger une version. Téléchargez
 l'archive de votre système depuis la page des versions (Releases) du dépôt, puis vérifiez
 son empreinte avant de l'utiliser.
@@ -200,6 +202,7 @@ comptent pas dans le score. Elles ne sont jamais comptées comme conformes.
 | `rempart inspect <snapshot>` | Affiche les données enrichies : comptes privilégiés, tiering détecté (UO, objets et serveurs Tier 1, chemins vers le Tier 1), autorités, modèles. Sur une collecte de forêt : liste des domaines puis chaque domaine (`--domain` pour n'en afficher qu'un). |
 | `rempart analyze <snapshot>` | Évalue les règles. `-o` rapport JSON, `--html` rapport HTML autonome, `--sarif` export SARIF 2.1.0, `--csv` export CSV des défauts (un objet par ligne, `;` et BOM UTF-8 pour Excel ; `--csv-delimiter`, `--csv-no-bom`), `--matrix-csv` matrice de conformité (exigence → règle → preuve → statut), `--exceptions` fichier d'acceptations de risque (règle + objets nommés, justification, approbateur, date, échéance 12 mois au plus ; voir `docs/exceptions.example.yaml`), `--tier0-ou` / `--tier1-ou` / `--tier2-ou` UO de tiering imposées (sinon détection des UO nommées T0, T1, T2, Tier 1…), `--baseline` rapport JSON d'un audit précédent (tendance dans le rapport HTML : flèche par règle et par exigence, score avant/après), `--rules-dir` règles supplémentaires, `--emergency-account` compte de secours (répétable, « compte » ou « DOMAINE\compte » ; le RID 500 l'est toujours). Sur une collecte de forêt : rapport de forêt (score du domaine le plus faible, constats AD CS regroupés, une section par domaine), ou `--domain` pour un seul domaine. |
 | `rempart diff <ancien> <nouveau>` | Compare deux rapports (de domaine, ou de forêt domaine par domaine) : défauts apparus, aggravés, corrigés, et exigences (matrice de conformité) passées en défaut, corrigées, acceptées. `--fail-on-regression` rend le code 3 en cas de recul. |
+| `rempart merge <forêt1> <forêt2>…` | Rapport d'entreprise hors ligne : rapproche plusieurs collectes de forêt (une par forêt, identifiants distincts), relie les approbations aux forêts auditées et signale le maillon faible (RMP-ENT-001 à 003). `-o`, `--html`, `--format`. |
 | `rempart rules` | Liste les règles (`--format text`, `markdown` ou `json`) et valide celles de `--rules-dir`. |
 | `rempart version` | Affiche la version, le commit et la date de compilation. |
 

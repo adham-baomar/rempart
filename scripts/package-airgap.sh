@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# scripts/package-airgap.sh <version> <répertoire des builds> <répertoire de sortie>
+#
+# Assemble l'archive « rempart_<version>_airgap.zip » : binaires Windows et Linux
+# amd64 déjà compilés (build/rempart_<os>_amd64/), documentation, schémas,
+# démonstration et SHA256SUMS de l'ensemble. Aucun accès réseau.
+set -euo pipefail
+
+version="${1:?version}"; builds="${2:?répertoire des builds}"; out="${3:?répertoire de sortie}"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+name="rempart_${version}_airgap"
+stage="$(mktemp -d)"; trap 'rm -rf "$stage"' EXIT
+dir="$stage/$name"
+mkdir -p "$dir/schemas" "$dir/demo" "$out"
+
+cp "$builds/rempart_windows_amd64/rempart.exe" "$dir/rempart.exe"
+cp "$builds/rempart_linux_amd64/rempart" "$dir/rempart-linux-amd64"
+cp "$root/docs/AIRGAP.md" "$dir/LISEZMOI-AIRGAP.md"
+cp "$root/docs/RULES.md" "$root/docs/exceptions.example.yaml" "$dir/"
+cp "$root/CHANGELOG.md" "$root/LICENSE" "$root/SECURITY.md" "$root/README.md" "$dir/"
+cp "$root"/schemas/*.json "$dir/schemas/"
+cp "$root"/docs/demo/*.json "$dir/demo/"
+(cd "$dir" && find . -type f ! -name SHA256SUMS | sort | sed 's|^\./||' | xargs sha256sum > SHA256SUMS)
+(cd "$stage" && zip -qr "$out/$name.zip" "$name")
+echo "$out/$name.zip"

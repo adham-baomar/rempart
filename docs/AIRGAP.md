@@ -1,0 +1,55 @@
+# Rempart en réseau cloisonné (air-gapped)
+
+Rempart est un binaire unique, sans dépendance : règles, schémas et modèles de rapport sont
+embarqués. Il n'a besoin d'aucune connexion Internet, ni pour s'installer, ni pour fonctionner.
+
+## 1. Vérifier l'intégrité de l'archive
+
+Les empreintes SHA-256 sont dans `SHA256SUMS`. Elles garantissent que les fichiers n'ont pas été
+altérés depuis leur construction ; elles ne remplacent pas une signature. Comparez aussi
+`SHA256SUMS` avec la valeur publiée sur la page de la version, depuis une machine connectée.
+
+Windows (PowerShell) :
+
+```
+Get-FileHash .\rempart.exe -Algorithm SHA256
+Get-Content .\SHA256SUMS
+```
+
+Linux :
+
+```
+sha256sum -c SHA256SUMS
+```
+
+## 2. Ce que fait l'outil
+
+- **Collecte** (`rempart collect`) : lecture seule de l'annuaire (LDAP/LDAPS), du registre distant
+  des contrôleurs de domaine et des autorités, de SYSVOL (SMB) et de points PKI (HTTP). Aucune
+  écriture dans l'annuaire. La sonde de coercition (`--rpc-coercion-probe`) ne fait que lier
+  l'interface RPC. La lecture des SACL (`--collect-sacl`) exige `SeSecurityPrivilege`.
+- **Analyse** (`rempart analyze`, `diff`, `merge`) : travaille uniquement sur les fichiers
+  JSON ; elle peut s'exécuter sur une machine sans accès au domaine.
+- Aucune donnée n'est envoyée ailleurs : l'outil n'ouvre de connexion que vers les serveurs
+  que vous désignez pour la collecte.
+
+## 3. Déroulement conseillé
+
+1. Sur le poste d'administration du domaine : `rempart collect --forest --auth sspi --domain <domaine>`.
+2. Copier le fichier `rempart-foret-<domaine>-*.json` sur la machine d'analyse (il décrit les
+   faiblesses du domaine : le traiter comme confidentiel, droits 0600).
+3. `rempart analyze <fichier> --emergency-account <compte> --html rapport.html -o rapport.json`.
+4. Plusieurs forêts : une collecte par forêt, puis `rempart merge foret1.json foret2.json --html entreprise.html`.
+5. Suivi dans le temps : `rempart analyze … --baseline ancien-rapport.json`, ou `rempart diff`.
+
+## 4. Contenu de l'archive
+
+| Fichier | Rôle |
+|---|---|
+| `rempart.exe`, `rempart-linux-amd64` | binaires (CGO désactivé) |
+| `SHA256SUMS` | empreintes de tous les fichiers de l'archive |
+| `RULES.md` | catalogue des règles |
+| `exceptions.example.yaml` | modèle de fichier d'exceptions (acceptation de risque) |
+| `schemas/` | schémas JSON des règles et des rapports |
+| `demo/` | deux collectes factices pour essayer `rempart merge` |
+| `CHANGELOG.md`, `LICENSE`, `SECURITY.md` | historique, licence, signalement de vulnérabilité |

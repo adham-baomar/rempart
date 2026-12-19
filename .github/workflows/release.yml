@@ -52,6 +52,7 @@ jobs:
               tar -C build -czf "dist/${name}.tar.gz" "${name}"
             fi
           done
+          ./scripts/package-airgap.sh "${VERSION}" build dist
           (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
 
       - name: Vérification du binaire Linux
