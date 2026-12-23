@@ -1,11 +1,9 @@
 <!-- docs/QUICKSTART.md -->
 # Rempart : prise en main
 
-Audit AD et AD CS en lecture seule : `collect` écrit un snapshot, `analyze` le lit hors ligne.
-
 ## 1. Avant de commencer
 
-**Poste** : Windows joint au domaine pour la collecte complète. Linux suffit pour l'analyse.
+Audit en lecture seule. Collecte complète depuis Windows joint au domaine, analyse hors ligne.
 
 | Compte | Ce qui est lu en plus |
 |---|---|
@@ -29,7 +27,6 @@ Les snapshots et rapports décrivent les faiblesses du domaine : ils sont confid
 ## 2. Installer
 
 Téléchargez `rempart_windows_amd64.zip` et `SHA256SUMS` (page Releases du dépôt).
-
 ```powershell
 (Get-FileHash .\rempart_windows_amd64.zip -Algorithm SHA256).Hash.ToLower()
 Select-String rempart_windows_amd64.zip .\SHA256SUMS   # même empreinte attendue
@@ -99,6 +96,7 @@ $Date = Get-Date -Format yyyyMMdd-HHmm
 
 Gardez chaque `rapport-<date>.json` : il sert de référence à l'audit suivant. La commande
 ci-dessous produit le HTML, la matrice ANSSI/CIS et, dès le deuxième audit, la tendance.
+Collectez d'abord (cas 1) : réanalyser le même snapshot déclenche un avertissement sur la baseline.
 
 ```powershell
 $Snap = (Get-ChildItem .\rempart-*.json | Sort-Object Name | Select-Object -Last 1).FullName
@@ -106,13 +104,17 @@ $Avant = Get-ChildItem .\rapport-*.json | Sort-Object Name | Select-Object -Last
 $Date = Get-Date -Format yyyyMMdd-HHmmss
 $Options = @("-o", "rapport-$Date.json", "--html", "rapport-$Date.html", "--matrix-csv", "matrice-$Date.csv")
 if ($Avant) { $Options += @("--baseline", $Avant.FullName) }
+$Secours = @()   # vos comptes de secours, ex. @("brk-glass-t0", "urgence-02")
+foreach ($Compte in $Secours) { $Options += @("--emergency-account", $Compte) }
 .\rempart.exe analyze $Snap @Options
 if ($Avant) { .\rempart.exe diff $Avant.FullName "rapport-$Date.json" -o "diff-$Date.json" }
 ```
 
-Livrables : `rapport-<date>.html` (score, preuves, corrections, tendance), `matrice-<date>.csv`
-(exigence, règle, preuve, statut) et la sortie de `diff` (défauts apparus et corrigés).
-Les risques acceptés se déclarent avec `--exceptions` ([modèle](exceptions.example.yaml)).
+Livrables : le HTML (score, corrections, tendance), la matrice CSV (exigence, preuve, statut) et
+`diff` (défauts apparus et corrigés). Risques acceptés : `--exceptions` ([modèle](exceptions.example.yaml)).
+
+**Comptes de secours** : déclarez-les tous (`compte` ou `DOMAINE\compte`), un `--emergency-account`
+par compte, à chaque `analyze` (cas 1 et 2 aussi). RID 500 d'office ; nom inconnu : avertissement.
 
 ## 6. Dépannage
 
@@ -145,6 +147,4 @@ sc.exe \\DC01 start RemoteRegistry
 | RMP-PKI-009 à 012 (ESC6, 7, 11, 16), 019, 020 | le registre des CA lu |
 
 ## 7. Aller plus loin
-
-- Forêt : `collect --forest` (fichier `rempart-foret-*.json`). Compte de secours : `analyze --emergency-account`.
-- Toutes les options : `rempart <commande> --help`, [README](../README.md), [règles](RULES.md).
+Forêt : `collect --forest` (fichier `rempart-foret-*.json`). Options : `rempart <commande> --help`, [README](../README.md), [règles](RULES.md).
