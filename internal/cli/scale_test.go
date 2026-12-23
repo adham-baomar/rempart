@@ -18,11 +18,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adham75/rempart/internal/enrich"
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/report"
-	"github.com/adham75/rempart/internal/rules"
-	"github.com/adham75/rempart/internal/winsec"
+	"github.com/adham-baomar/rempart/internal/enrich"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/report"
+	"github.com/adham-baomar/rempart/internal/rules"
+	"github.com/adham-baomar/rempart/internal/winsec"
 )
 
 // bigSnapshot construit un domaine de nUsers utilisateurs, nComputers ordinateurs

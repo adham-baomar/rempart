@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adham75/rempart/internal/rules"
+	"github.com/adham-baomar/rempart/internal/rules"
 )
 
 var (

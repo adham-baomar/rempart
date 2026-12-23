@@ -27,7 +27,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // isRegistryXML : préférences de registre de la partie ordinateur.

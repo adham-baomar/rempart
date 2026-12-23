@@ -28,8 +28,8 @@ import (
 	"github.com/expr-lang/expr"
 	"github.com/expr-lang/expr/vm"
 
-	"github.com/adham75/rempart/internal/enrich"
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/enrich"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // Statuts d'une règle.

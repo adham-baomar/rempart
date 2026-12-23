@@ -27,7 +27,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // Valeurs par défaut de Windows Server quand un paramètre n'est pas configuré.

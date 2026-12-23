@@ -33,9 +33,9 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/adham75/rempart/internal/exceptions"
-	"github.com/adham75/rempart/internal/rules"
-	"github.com/adham75/rempart/requirements"
+	"github.com/adham-baomar/rempart/internal/exceptions"
+	"github.com/adham-baomar/rempart/internal/rules"
+	"github.com/adham-baomar/rempart/requirements"
 )
 
 // Statuts d'une exigence.

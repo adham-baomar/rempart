@@ -24,7 +24,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // Rôles d'un actif hybride.

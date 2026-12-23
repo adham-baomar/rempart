@@ -8,8 +8,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/adham75/rempart/internal/enrich"
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/enrich"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 func builtinRule(t *testing.T, id string) []byte {

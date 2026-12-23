@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/winsec"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/winsec"
 )
 
 // TestAgentRestrictions vérifie le blocage d'ESC3 par les restrictions d'agents

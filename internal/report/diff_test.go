@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adham75/rempart/internal/rules"
-	"github.com/adham75/rempart/internal/scoring"
+	"github.com/adham-baomar/rempart/internal/rules"
+	"github.com/adham-baomar/rempart/internal/scoring"
 )
 
 func fnd(id, status string, objs ...string) Finding {

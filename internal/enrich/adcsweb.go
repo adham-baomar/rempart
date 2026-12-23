@@ -16,7 +16,7 @@
 package enrich
 
 import (
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // WebEnrollment est un point d'inscription web enrichi.

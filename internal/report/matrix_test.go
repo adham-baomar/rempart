@@ -9,9 +9,9 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/adham75/rempart/internal/compliance"
-	"github.com/adham75/rempart/internal/rules"
-	"github.com/adham75/rempart/schemas"
+	"github.com/adham-baomar/rempart/internal/compliance"
+	"github.com/adham-baomar/rempart/internal/rules"
+	"github.com/adham-baomar/rempart/schemas"
 )
 
 // sampleWithMatrix : sample() avec sa matrice. RMP-KRB-001 est en défaut et

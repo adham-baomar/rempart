@@ -18,7 +18,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 func parseAuditCSV(text string) []model.AuditSetting {

@@ -26,7 +26,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adham75/rempart/internal/scoring"
+	"github.com/adham-baomar/rempart/internal/scoring"
 )
 
 //go:embed assets/report.html.tmpl assets/forest.html.tmpl assets/report.css assets/report.js

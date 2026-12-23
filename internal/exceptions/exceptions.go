@@ -42,7 +42,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/adham75/rempart/internal/rules"
+	"github.com/adham-baomar/rempart/internal/rules"
 )
 
 const (

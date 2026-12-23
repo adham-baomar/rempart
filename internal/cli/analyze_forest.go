@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adham75/rempart/internal/enrich"
-	"github.com/adham75/rempart/internal/exceptions"
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/report"
-	"github.com/adham75/rempart/internal/rules"
+	"github.com/adham-baomar/rempart/internal/enrich"
+	"github.com/adham-baomar/rempart/internal/exceptions"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/report"
+	"github.com/adham-baomar/rempart/internal/rules"
 )
 
 func analyzeForest(out, warn io.Writer, b *model.ForestBundle, engine *rules.Engine, eopts enrich.Options, files analyzeOutputs, format string, exc *excContext, base *report.AnyReport) error {

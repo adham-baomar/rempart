@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 func hybridUser(name, desc string, rid uint32, spns ...string) model.User {

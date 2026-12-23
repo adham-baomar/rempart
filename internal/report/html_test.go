@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/adham75/rempart/internal/rules"
+	"github.com/adham-baomar/rempart/internal/rules"
 )
 
 func renderHTML(t *testing.T, rep *Report) string {

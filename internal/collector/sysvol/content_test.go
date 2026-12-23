@@ -15,7 +15,7 @@ import (
 	"testing/fstest"
 	"unicode/utf16"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // encryptGPP chiffre comme la console GPMC d'avant MS14-025.

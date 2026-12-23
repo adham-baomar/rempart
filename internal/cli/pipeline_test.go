@@ -17,10 +17,10 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/adham75/rempart/internal/collector/collectortest"
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/winsec"
-	"github.com/adham75/rempart/schemas"
+	"github.com/adham-baomar/rempart/internal/collector/collectortest"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/winsec"
+	"github.com/adham-baomar/rempart/schemas"
 )
 
 func runApp(t *testing.T, args ...string) (int, string, string) {

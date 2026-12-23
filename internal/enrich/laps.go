@@ -30,8 +30,8 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/winsec"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/winsec"
 )
 
 // Attributs de mot de passe LAPS, par nature de LAPS (Computer.LAPS).

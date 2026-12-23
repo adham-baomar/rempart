@@ -20,7 +20,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // protectedUsersTGTMinutes : TGT non renouvelable de 4 heures imposé aux

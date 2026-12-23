@@ -27,8 +27,8 @@ import (
 	"strings"
 	"time"
 
-	ldapc "github.com/adham75/rempart/internal/collector/ldap"
-	"github.com/adham75/rempart/internal/model"
+	ldapc "github.com/adham-baomar/rempart/internal/collector/ldap"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // ForestOptions paramètre une collecte de forêt.

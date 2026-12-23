@@ -18,13 +18,13 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/adham75/rempart/internal/compliance"
-	"github.com/adham75/rempart/internal/enrich"
-	"github.com/adham75/rempart/internal/exceptions"
-	"github.com/adham75/rempart/internal/fsutil"
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/rules"
-	"github.com/adham75/rempart/internal/scoring"
+	"github.com/adham-baomar/rempart/internal/compliance"
+	"github.com/adham-baomar/rempart/internal/enrich"
+	"github.com/adham-baomar/rempart/internal/exceptions"
+	"github.com/adham-baomar/rempart/internal/fsutil"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/rules"
+	"github.com/adham-baomar/rempart/internal/scoring"
 )
 
 // ReportVersion est la version du format produit.

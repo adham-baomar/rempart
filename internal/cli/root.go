@@ -16,8 +16,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/adham75/rempart/internal/collector"
-	"github.com/adham75/rempart/internal/collector/adcsweb"
+	"github.com/adham-baomar/rempart/internal/collector"
+	"github.com/adham-baomar/rempart/internal/collector/adcsweb"
 )
 
 // Codes de sortie stables, documentés pour l'automatisation (CI, tâches planifiées).

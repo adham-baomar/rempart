@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // Filtres réels relevés sur un DC Windows Server (netsh rpc filter), coupés

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/adham75/rempart/internal/enrich"
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/enrich"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // acct construit un compte actif ordinaire ; les options le modifient.

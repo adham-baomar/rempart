@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/adham75/rempart/internal/winsec"
+	"github.com/adham-baomar/rempart/internal/winsec"
 )
 
 func TestNativeReaderLocal(t *testing.T) {

@@ -4,11 +4,11 @@ package compliance
 import (
 	"time"
 
-	"github.com/adham75/rempart/internal/exceptions"
+	"github.com/adham-baomar/rempart/internal/exceptions"
 	"strings"
 	"testing"
 
-	"github.com/adham75/rempart/internal/rules"
+	"github.com/adham-baomar/rempart/internal/rules"
 )
 
 func builtin(t *testing.T) []*rules.Rule {

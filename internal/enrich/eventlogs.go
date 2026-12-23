@@ -20,7 +20,7 @@ package enrich
 import (
 	"strings"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // MinSecurityLogMB est la taille minimale recommandée du journal Sécurité

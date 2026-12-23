@@ -15,7 +15,7 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/adham75/rempart/internal/enrich"
+	"github.com/adham-baomar/rempart/internal/enrich"
 )
 
 // MaxReportedPaths borne le nombre de chemins détaillés dans le rapport.

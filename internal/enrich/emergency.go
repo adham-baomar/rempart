@@ -18,7 +18,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // EmergencyMaxPasswordAgeDays : au-delà, le mot de passe d'un compte de

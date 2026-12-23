@@ -18,7 +18,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // parseGroupMembership lit la section [Group Membership] d'un modèle de

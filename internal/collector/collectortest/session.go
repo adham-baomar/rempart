@@ -8,9 +8,9 @@ import (
 	"context"
 	"time"
 
-	ldapc "github.com/adham75/rempart/internal/collector/ldap"
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/winsec"
+	ldapc "github.com/adham-baomar/rempart/internal/collector/ldap"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/winsec"
 )
 
 // DomainSID est le SID du faux domaine corp.test.

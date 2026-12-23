@@ -44,7 +44,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // Timeout borne la lecture d'un DC (RegConnectRegistry n'est pas annulable).

@@ -13,9 +13,9 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"golang.org/x/net/html"
 
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/rules"
-	"github.com/adham75/rempart/schemas"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/rules"
+	"github.com/adham-baomar/rempart/schemas"
 )
 
 // sampleForest : corp.test (sample, score 0) et emea.corp.test (score 80),

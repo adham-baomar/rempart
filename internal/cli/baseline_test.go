@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adham75/rempart/internal/collector/collectortest"
+	"github.com/adham-baomar/rempart/internal/collector/collectortest"
 )
 
 func TestAnalyzeBaseline(t *testing.T) {

@@ -21,7 +21,7 @@ package enrich
 import (
 	"strings"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // Tier2Reason explique pourquoi le Tier 2 ne peut pas être analysé (vide sinon).

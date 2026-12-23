@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // Timeout borne le test d'un canal (l'ouverture d'un canal distant n'est pas

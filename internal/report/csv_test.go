@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/adham75/rempart/internal/rules"
+	"github.com/adham-baomar/rempart/internal/rules"
 )
 
 func readCSV(t *testing.T, b []byte, delim rune) [][]string {

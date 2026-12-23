@@ -25,8 +25,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/winsec"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/winsec"
 )
 
 // Delegation est l'ensemble des droits explicites d'un principal sur un objet.

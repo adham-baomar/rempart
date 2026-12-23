@@ -26,8 +26,8 @@ import (
 	"encoding/binary"
 	"strings"
 
-	"github.com/adham75/rempart/internal/collector/rpcprobe"
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/collector/rpcprobe"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // CoercionInterfaces renvoie les UUID des interfaces de coercition testées

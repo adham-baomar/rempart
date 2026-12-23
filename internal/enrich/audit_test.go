@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 func TestEnrichAudit(t *testing.T) {

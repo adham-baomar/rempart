@@ -25,10 +25,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/adham75/rempart/internal/collector"
-	ldapc "github.com/adham75/rempart/internal/collector/ldap"
-	"github.com/adham75/rempart/internal/fsutil"
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/collector"
+	ldapc "github.com/adham-baomar/rempart/internal/collector/ldap"
+	"github.com/adham-baomar/rempart/internal/fsutil"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 type collectFlags struct {

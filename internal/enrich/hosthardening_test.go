@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 func TestEnrichHostHardening(t *testing.T) {

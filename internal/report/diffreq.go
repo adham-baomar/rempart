@@ -15,7 +15,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/adham75/rempart/internal/compliance"
+	"github.com/adham-baomar/rempart/internal/compliance"
 )
 
 // Natures de changement d'une exigence.

@@ -8,8 +8,8 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/adham75/rempart/internal/enrich"
-	"github.com/adham75/rempart/schemas"
+	"github.com/adham-baomar/rempart/internal/enrich"
+	"github.com/adham-baomar/rempart/schemas"
 )
 
 func attackResult() *enrich.Result {

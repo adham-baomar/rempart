@@ -16,9 +16,9 @@ import (
 
 // Renseignées par :
 //
-//	go build -ldflags "-X github.com/adham75/rempart/internal/cli.version=v0.1.0 \
-//	  -X github.com/adham75/rempart/internal/cli.commit=$(git rev-parse HEAD) \
-//	  -X github.com/adham75/rempart/internal/cli.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+//	go build -ldflags "-X github.com/adham-baomar/rempart/internal/cli.version=v0.1.0 \
+//	  -X github.com/adham-baomar/rempart/internal/cli.commit=$(git rev-parse HEAD) \
+//	  -X github.com/adham-baomar/rempart/internal/cli.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 var (
 	version = ""
 	commit  = ""

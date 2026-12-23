@@ -7,7 +7,7 @@ package enrich
 import (
 	"testing"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 func TestEnrichWebEnrollment(t *testing.T) {

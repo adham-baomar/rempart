@@ -24,7 +24,7 @@ import (
 const (
 	sarifVersion = "2.1.0"
 	sarifSchema  = "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json"
-	toolURI      = "https://github.com/adham75/rempart"
+	toolURI      = "https://github.com/adham-baomar/rempart"
 )
 
 // Niveaux SARIF et note « security-severity » (0 à 10, convention reprise par

@@ -24,8 +24,8 @@ import (
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
 
-	ruleset "github.com/adham75/rempart/rules"
-	"github.com/adham75/rempart/schemas"
+	ruleset "github.com/adham-baomar/rempart/rules"
+	"github.com/adham-baomar/rempart/schemas"
 )
 
 // Rule est une règle chargée. Les champs suivent le schéma JSON.

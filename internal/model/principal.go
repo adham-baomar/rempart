@@ -14,7 +14,7 @@ package model
 import (
 	"time"
 
-	"github.com/adham75/rempart/internal/winsec"
+	"github.com/adham-baomar/rempart/internal/winsec"
 )
 
 // Object regroupe les attributs communs à tout objet collecté.
