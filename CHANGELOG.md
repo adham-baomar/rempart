@@ -10,6 +10,13 @@ selon [SemVer](https://semver.org/lang/fr/).
 - Fuzzing des analyseurs SYSVOL (INF, GPP, registry.pol, audit, scripts) et des éléments
   `winsec` (SID, GUID, ACE, ACL), en complément du descripteur de sécurité complet.
 - CI : analyse statique gosec (version 2.31.0).
+- Mesure manuelle du temps et de la mémoire par étape à grande échelle
+  (`RMP_PERF_OBJECTS=500000 go test -run TestScaleMemory -v ./internal/cli`).
+
+### Modifié
+
+- Snapshot et fichier de forêt écrits et lus en flux, format inchangé. À 500 000 objets, le pic
+  mémoire passe de 7,2 à 1,9 Go à la lecture et de 5,1 à 2,8 Go à l'écriture.
 
 ## [2.0.1] - 2026-12-23
 
