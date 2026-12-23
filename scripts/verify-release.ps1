@@ -21,19 +21,29 @@ foreach ($f in $sums, $signature) {
     if (-not (Test-Path -LiteralPath $f)) { Write-Host "ÉCHEC : fichier absent : $f"; exit 1 }
 }
 
-# Les octets de SHA256SUMS sont transmis tels quels : un « | » PowerShell (et
-# Start-Process) les relirait comme du texte et casserait la signature.
+# Les octets de SHA256SUMS doivent arriver tels quels à ssh-keygen. Sous Windows,
+# cmd redirige le fichier : un « | » PowerShell le réencode, et l'entrée standard
+# de .NET Framework peut le faire précéder d'une marque UTF-8 (page de codes 65001).
+$arguments = "-Y verify -f `"$signersPath`" -I rempart-release -n rempart-release -s `"$signature`""
 $start = New-Object System.Diagnostics.ProcessStartInfo
-$start.FileName = 'ssh-keygen'
-$start.Arguments = "-Y verify -f `"$signersPath`" -I rempart-release -n rempart-release -s `"$signature`""
 $start.UseShellExecute = $false
-$start.RedirectStandardInput = $true
 $start.RedirectStandardOutput = $true
 $start.RedirectStandardError = $true
+$onWindows = [Environment]::OSVersion.Platform -eq 'Win32NT'
+if ($onWindows) {
+    $start.FileName = $env:ComSpec
+    $start.Arguments = "/d /s /c `"ssh-keygen $arguments < `"$sums`"`""
+} else {
+    $start.FileName = 'ssh-keygen'
+    $start.Arguments = $arguments
+    $start.RedirectStandardInput = $true
+}
 $process = [System.Diagnostics.Process]::Start($start)
-$bytes = [IO.File]::ReadAllBytes($sums)
-$process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
-$process.StandardInput.Close()
+if (-not $onWindows) {
+    $bytes = [IO.File]::ReadAllBytes($sums)
+    $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+    $process.StandardInput.Close()
+}
 $null = $process.StandardOutput.ReadToEnd()
 $detail = $process.StandardError.ReadToEnd()
 $process.WaitForExit()
