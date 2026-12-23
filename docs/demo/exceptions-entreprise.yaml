@@ -1,0 +1,11 @@
+# docs/demo/exceptions-entreprise.yaml : exception de démonstration pour
+# rempart merge demo-foret-alpha.json demo-foret-beta.json --exceptions exceptions-entreprise.yaml
+version: 1
+exceptions:
+  - id: EXC-DEMO-001
+    rule: RMP-ENT-004
+    objects: ["GG-Support@alpha.demo → beta.demo"]
+    justification: Démonstration de l'acceptation d'un chemin entre forêts.
+    approved_by: RSSI de démonstration
+    approved_on: 2026-12-23
+    expires: 2027-12-23

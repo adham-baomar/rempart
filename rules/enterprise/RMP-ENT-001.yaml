@@ -1,0 +1,12 @@
+# rules/enterprise/RMP-ENT-001.yaml
+# Constat d'entreprise (« rempart merge ») : la détection est écrite en Go
+# (internal/enterprise), ce fichier la décrit au catalogue.
+id: RMP-ENT-001
+title: Approbation vers une forêt ou un domaine non audité
+severity: medium
+anssi_level: 3
+description: >-
+  Une approbation relie un domaine audité à un partenaire qui n'a pas été collecté : son niveau de sécurité est inconnu.
+remediation:
+  summary: >-
+    Collecter le partenaire et relancer « rempart merge », ou supprimer l'approbation si elle n'a plus d'usage.

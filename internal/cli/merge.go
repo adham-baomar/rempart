@@ -17,13 +17,14 @@ import (
 
 	"github.com/adham-baomar/rempart/internal/enrich"
 	"github.com/adham-baomar/rempart/internal/enterprise"
+	"github.com/adham-baomar/rempart/internal/exceptions"
 	"github.com/adham-baomar/rempart/internal/model"
 	"github.com/adham-baomar/rempart/internal/report"
 	"github.com/adham-baomar/rempart/internal/rules"
 )
 
 func newMergeCommand(_ *app) *cobra.Command {
-	var rulesDir, output, htmlOut, format string
+	var rulesDir, output, htmlOut, format, exceptionsPath, matrixOut string
 	var emergency []string
 	cmd := &cobra.Command{
 		Use:   "merge <foret1.json> <foret2.json>...",
@@ -49,6 +50,13 @@ func newMergeCommand(_ *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			now := time.Now()
+			var set *exceptions.Set
+			if exceptionsPath != "" {
+				if set, err = enterpriseExceptions(exceptionsPath, loaded, now); err != nil {
+					return err
+				}
+			}
 			var inputs []enterprise.ForestInput
 			for _, path := range args {
 				fi, err := analyzeForestFile(path, engine, emergency)
@@ -57,7 +65,7 @@ func newMergeCommand(_ *app) *cobra.Command {
 				}
 				inputs = append(inputs, fi)
 			}
-			rep, err := enterprise.Build(inputs, CurrentBuildInfo().Version, time.Now())
+			rep, err := enterprise.BuildWith(inputs, CurrentBuildInfo().Version, now, set)
 			if err != nil {
 				return newUsageError("%v", err)
 			}
@@ -68,6 +76,12 @@ func newMergeCommand(_ *app) *cobra.Command {
 			}
 			if htmlOut != "" {
 				if err := rep.WriteHTMLFile(htmlOut); err != nil {
+					return err
+				}
+			}
+			if matrixOut != "" {
+				m := &report.Report{Domain: report.Domain{DNSName: "entreprise"}, Compliance: rep.Compliance}
+				if err := m.WriteMatrixCSVFile(matrixOut, report.CSVOptions{Delimiter: ';'}); err != nil {
 					return err
 				}
 			}
@@ -85,6 +99,9 @@ func newMergeCommand(_ *app) *cobra.Command {
 			if htmlOut != "" {
 				fmt.Fprintf(out, "Rapport HTML : %s\n", htmlOut)
 			}
+			if matrixOut != "" {
+				fmt.Fprintf(out, "Matrice de conformité : %s\n", matrixOut)
+			}
 			return nil
 		},
 	}
@@ -92,6 +109,8 @@ func newMergeCommand(_ *app) *cobra.Command {
 	fl.StringVar(&rulesDir, "rules-dir", "", "répertoire de règles YAML supplémentaires")
 	fl.StringVar(&format, "format", "text", "sortie standard : text, json ou html")
 	fl.StringVarP(&output, "output", "o", "", "écrire aussi le rapport d'entreprise JSON dans ce fichier (droits 0600)")
+	fl.StringVar(&exceptionsPath, "exceptions", "", "fichier exceptions.yaml : seules les exceptions RMP-ENT sont appliquées")
+	fl.StringVar(&matrixOut, "matrix-csv", "", "écrire aussi la matrice de conformité des constats d'entreprise au format CSV (droits 0600)")
 	fl.StringVar(&htmlOut, "html", "", "écrire aussi le rapport d'entreprise HTML dans ce fichier (droits 0600)")
 	fl.StringArrayVar(&emergency, "emergency-account", nil, "compte de secours Tier 0 (répétable), appliqué à chaque forêt")
 	return cmd
@@ -125,4 +144,28 @@ func analyzeForestFile(path string, engine *rules.Engine, emergency []string) (e
 	fr := report.BuildForest(b, reports, CurrentBuildInfo().Version, time.Now())
 	fi.Score, fi.Level, fi.Indicative, fi.Weakest = fr.Score.Score, fr.Score.Level, fr.Score.Indicative, fr.Score.WeakestDomain
 	return fi, nil
+}
+
+// enterpriseExceptions charge le fichier et n'en garde que les exceptions
+// RMP-ENT, celles des autres règles relevant de « analyze ».
+func enterpriseExceptions(path string, loaded []*rules.Rule, now time.Time) (*exceptions.Set, error) {
+	ent, err := rules.LoadEnterprise()
+	if err != nil {
+		return nil, err
+	}
+	known := map[string]bool{}
+	for _, r := range append(append([]*rules.Rule(nil), loaded...), ent...) {
+		known[r.ID] = true
+	}
+	set, err := exceptions.Load(path, known, now)
+	if err != nil {
+		return nil, newUsageError("%v", err)
+	}
+	set = set.Filter(rules.IsEnterprise)
+	for _, e := range set.Items {
+		if e.Domain != "" {
+			return nil, newUsageError("exception %s : « domain » ne s'emploie pas avec %s (le domaine figure dans le nom de l'objet)", e.ID, e.Rule)
+		}
+	}
+	return set, nil
 }

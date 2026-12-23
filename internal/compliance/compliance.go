@@ -259,7 +259,39 @@ func EvaluateWith(findings []rules.Finding, acc *exceptions.Applied) (*Matrix, e
 		byRule[f.RuleID] = f
 	}
 
-	// Exigences ANSSI, déduites des règles.
+	m := &Matrix{Frameworks: []FrameworkSummary{}, Requirements: []RequirementResult{}}
+	add := m.add
+
+	if reqs := anssiRequirements(findings, byRule, acc); len(reqs) > 0 {
+		add(framework{ID: ANSSIFramework, Title: anssiTitle}, reqs)
+	}
+	for _, fw := range fws {
+		var reqs []RequirementResult
+		for _, r := range embeddedReqs[fw.ID] {
+			reqs = append(reqs, evaluate(fw.ID, r.ID, r.Control, r.Confirmed, r.Title, r.Level, r.Rules, byRule, acc))
+			reqs[len(reqs)-1].Profile = r.Profile
+		}
+		add(fw, reqs)
+	}
+	return m, nil
+}
+
+// add ajoute un référentiel et ses exigences, avec le décompte par statut.
+func (m *Matrix) add(fw framework, reqs []RequirementResult) {
+	sum := FrameworkSummary{ID: fw.ID, Title: fw.Title, Version: fw.Version, Total: len(reqs), ByState: map[string]int{}}
+	for _, r := range reqs {
+		sum.ByState[r.Status]++
+	}
+	if n := sum.ByState[StatusCompliant] + sum.ByState[StatusNonCompliant]; n > 0 {
+		rate := float64(sum.ByState[StatusCompliant]) / float64(n)
+		sum.Rate = &rate
+	}
+	m.Frameworks = append(m.Frameworks, sum)
+	m.Requirements = append(m.Requirements, reqs...)
+}
+
+// anssiRequirements déduit les exigences ANSSI des références des règles.
+func anssiRequirements(findings []rules.Finding, byRule map[string]rules.Finding, acc *exceptions.Applied) []RequirementResult {
 	type anssiReq struct {
 		links []link
 		level int
@@ -275,53 +307,51 @@ func EvaluateWith(findings []rules.Finding, acc *exceptions.Applied) (*Matrix, e
 			r.links = append(r.links, link{ID: f.RuleID, Relation: a.Relation})
 		}
 	}
+	ids := make([]string, 0, len(anssi))
+	for id := range anssi {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	reqs := make([]RequirementResult, 0, len(ids))
+	for _, id := range ids {
+		a := anssi[id]
+		title := id
+		for _, l := range a.links { // le titre de la première règle « exact »
+			if f, ok := byRule[l.ID]; ok && l.Relation == "exact" {
+				title = f.Rule.Title
+				break
+			}
+		}
+		if title == id {
+			title = byRule[a.links[0].ID].Rule.Title
+		}
+		reqs = append(reqs, evaluate(ANSSIFramework, id, id, true, title, a.level, a.links, byRule, acc))
+	}
+	return reqs
+}
 
+// InterForestFramework regroupe les exigences propres à Rempart sur les
+// approbations entre forêts : ce ne sont pas des points de contrôle ANSSI.
+const InterForestFramework = "rempart-interforet"
+
+// EvaluateEnterprise construit la matrice des constats d'entreprise : les
+// points ANSSI cités par le catalogue, puis une exigence Rempart par constat.
+func EvaluateEnterprise(findings []rules.Finding, acc *exceptions.Applied) *Matrix {
+	byRule := map[string]rules.Finding{}
+	for _, f := range findings {
+		byRule[f.RuleID] = f
+	}
 	m := &Matrix{Frameworks: []FrameworkSummary{}, Requirements: []RequirementResult{}}
-	add := func(fw framework, reqs []RequirementResult) {
-		sum := FrameworkSummary{ID: fw.ID, Title: fw.Title, Version: fw.Version, Total: len(reqs), ByState: map[string]int{}}
-		for _, r := range reqs {
-			sum.ByState[r.Status]++
-		}
-		if n := sum.ByState[StatusCompliant] + sum.ByState[StatusNonCompliant]; n > 0 {
-			rate := float64(sum.ByState[StatusCompliant]) / float64(n)
-			sum.Rate = &rate
-		}
-		m.Frameworks = append(m.Frameworks, sum)
-		m.Requirements = append(m.Requirements, reqs...)
+	if reqs := anssiRequirements(findings, byRule, acc); len(reqs) > 0 {
+		m.add(framework{ID: ANSSIFramework, Title: anssiTitle}, reqs)
 	}
-
-	if len(anssi) > 0 {
-		ids := make([]string, 0, len(anssi))
-		for id := range anssi {
-			ids = append(ids, id)
-		}
-		sort.Strings(ids)
-		reqs := make([]RequirementResult, 0, len(ids))
-		for _, id := range ids {
-			a := anssi[id]
-			title := id
-			for _, l := range a.links { // le titre de la première règle « exact »
-				if f, ok := byRule[l.ID]; ok && l.Relation == "exact" {
-					title = f.Rule.Title
-					break
-				}
-			}
-			if title == id {
-				title = byRule[a.links[0].ID].Rule.Title
-			}
-			reqs = append(reqs, evaluate(ANSSIFramework, id, id, true, title, a.level, a.links, byRule, acc))
-		}
-		add(framework{ID: ANSSIFramework, Title: anssiTitle}, reqs)
+	var reqs []RequirementResult
+	for _, f := range findings {
+		reqs = append(reqs, evaluate(InterForestFramework, f.RuleID, f.RuleID, true, f.Rule.Title,
+			f.Rule.ANSSILevel, []link{{ID: f.RuleID, Relation: "exact"}}, byRule, acc))
 	}
-	for _, fw := range fws {
-		var reqs []RequirementResult
-		for _, r := range embeddedReqs[fw.ID] {
-			reqs = append(reqs, evaluate(fw.ID, r.ID, r.Control, r.Confirmed, r.Title, r.Level, r.Rules, byRule, acc))
-			reqs[len(reqs)-1].Profile = r.Profile
-		}
-		add(fw, reqs)
-	}
-	return m, nil
+	m.add(framework{ID: InterForestFramework, Title: "Rempart, approbations entre forêts"}, reqs)
+	return m
 }
 
 // anssiLevel extrait N de « vulnN_… » (0 si absent).

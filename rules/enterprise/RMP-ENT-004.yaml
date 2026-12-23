@@ -1,0 +1,12 @@
+# rules/enterprise/RMP-ENT-004.yaml
+# Constat d'entreprise (« rempart merge ») : la détection est écrite en Go
+# (internal/enterprise), ce fichier la décrit au catalogue.
+id: RMP-ENT-004
+title: Chemin d'une forêt vers le Tier 0 d'une autre
+severity: critical
+anssi_level: 1
+description: >-
+  Un compte d'une forêt atteint le Tier 0 d'une autre qui l'approuve, par les droits ou appartenances que celle-ci donne à un principal de la première.
+remediation:
+  summary: >-
+    Retirer le droit ou l'appartenance accordé au principal étranger, ou activer l'authentification sélective sur l'approbation.

@@ -42,11 +42,21 @@ func newRulesCommand(_ *app) *cobra.Command {
 				}
 			}
 			w := cmd.OutOrStdout()
+			ent, err := rules.LoadEnterprise()
+			if err != nil {
+				return err
+			}
 			switch format {
 			case "text":
-				return report.WriteRulesText(w, loaded)
+				if err := report.WriteRulesText(w, loaded); err != nil {
+					return err
+				}
+				return report.WriteEnterpriseText(w, ent)
 			case "markdown":
-				return report.WriteRulesMarkdown(w, loaded)
+				if err := report.WriteRulesMarkdown(w, loaded); err != nil {
+					return err
+				}
+				return report.WriteEnterpriseMarkdown(w, ent)
 			case "json":
 				enc := json.NewEncoder(w)
 				enc.SetIndent("", "  ")

@@ -1,0 +1,18 @@
+# rules/enterprise/RMP-ENT-005.yaml
+# Constat d'entreprise (« rempart merge ») : la détection est écrite en Go
+# (internal/enterprise), ce fichier la décrit au catalogue.
+id: RMP-ENT-005
+title: Historique des SID accepté depuis une forêt exposée
+severity: high
+anssi_level: 1
+description: >-
+  Une approbation accepte l'historique des SID d'une forêt où un compte ordinaire atteint le Tier 0.
+remediation:
+  summary: >-
+    Activer le filtrage des SID sur l'approbation et fermer les chemins vers le Tier 0 de la forêt partenaire.
+references:
+  anssi:
+    - id: vuln1_trusts_forest_sidhistory
+      relation: related
+    - id: vuln1_trusts_domain_notfiltered
+      relation: related
