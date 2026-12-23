@@ -21,3 +21,12 @@ exceptions:
     approved_by: RSSI (nom ou fonction)
     approved_on: 2026-12-18
     expires: 2027-06-30
+# Constats d'entreprise (« rempart merge --exceptions ») : reprendre le nom affiché après
+# « objet(s) : », sans « domain: ». « analyze » les ignore, « merge » ignore les autres.
+#  - id: EXC-2026-002
+#    rule: RMP-ENT-004
+#    objects: ["GG-Support@corp.test → partner.test"]
+#    justification: Support partagé pendant la migration.
+#    approved_by: RSSI (nom ou fonction)
+#    approved_on: 2026-12-18
+#    expires: 2027-06-30

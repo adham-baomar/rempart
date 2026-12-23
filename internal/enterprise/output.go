@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/adham-baomar/rempart/internal/fsutil"
 )
@@ -41,7 +42,11 @@ th{background:#f6f8fa}.critical{color:#b42318;font-weight:600}.high{color:#c4320
 {{range .Links}}<tr><td>{{.From}}</td><td>{{.Partner}}</td><td>{{.Direction}}</td><td>{{.Kind}}</td><td>{{if .SIDFiltered}}oui{{else}}non{{end}}</td><td>{{if .ToForest}}{{.ToForest}}{{else}}non auditée{{end}}</td><td>{{if .ToForest}}{{pts .ScoreGap}}{{end}}</td></tr>{{end}}
 </table>{{else}}<p>Aucune approbation vers une autre forêt.</p>{{end}}
 <h2>Constats d'entreprise</h2>
-{{range .Findings}}<p><span class="{{.Severity}}">[{{.Severity}}] {{.ID}}</span> {{.Title}}<br>{{.Message}}</p>{{else}}<p>Aucun constat.</p>{{end}}
+{{range .Findings}}<p><span class="{{.Severity}}">[{{.Severity}}] {{.ID}}</span> {{.Title}}{{if not .Open}} <span class="muted">(accepté)</span>{{end}}<br>{{.Message}}<br><span class="muted">Objet(s) : {{range $i, $o := .Objects}}{{if $i}} ; {{end}}{{$o}}{{end}}</span>{{range .Accepted}}<br><span class="muted">Accepté : {{.Object}}, par {{.ApprovedBy}} ({{.ID}}, jusqu'au {{.Expires}}) : {{.Justification}}</span>{{end}}</p>{{else}}<p>Aucun constat.</p>{{end}}
+<h2>Matrice de conformité</h2>
+<table><tr><th>Référentiel</th><th>Exigence</th><th>Titre</th><th>Statut</th></tr>
+{{range .Compliance.Requirements}}<tr><td>{{.Framework}}</td><td>{{.ID}}</td><td>{{.Title}}</td><td>{{.Label}}</td></tr>{{end}}
+</table>
 {{range .Warnings}}<p class="muted">avertissement : {{.}}</p>{{end}}
 </body></html>
 `))
@@ -73,7 +78,18 @@ func (r *Report) WriteText(w io.Writer) {
 		fmt.Fprintln(w, "\nAucun constat d'entreprise.")
 	}
 	for _, f := range r.Findings {
-		fmt.Fprintf(w, "\n[%s] %s : %s\n  %s\n", f.Severity, f.ID, f.Title, f.Message)
+		mark := ""
+		if !f.Open() {
+			mark = " (accepté)"
+		}
+		fmt.Fprintf(w, "\n[%s] %s : %s%s\n  %s\n  objet(s) : %s\n", f.Severity, f.ID, f.Title, mark, f.Message, strings.Join(f.Objects, " ; "))
+		for _, a := range f.Accepted {
+			fmt.Fprintf(w, "  accepté : %s par %s (%s, jusqu'au %s)\n", a.Object, a.ApprovedBy, a.ID, a.Expires)
+		}
+	}
+	fmt.Fprintln(w, "\nConformité des approbations :")
+	for _, q := range r.Compliance.Requirements {
+		fmt.Fprintf(w, "  %-36s %s\n", q.ID, q.Label())
 	}
 	for _, m := range r.Warnings {
 		fmt.Fprintf(w, "avertissement : %s\n", m)

@@ -14,7 +14,9 @@
 //   - RMP-ENT-004 et 005 : chemins à travers les approbations (paths.go).
 //
 // Ces constats ne passent pas par le moteur de règles (qui évalue un domaine) :
-// ils n'entrent ni dans le score d'un domaine ni dans le catalogue de règles.
+// ils n'entrent pas dans le score d'un domaine. Leur description est au
+// catalogue (rules/enterprise), ce qui leur ouvre les exceptions et la matrice
+// de conformité (catalogue.go).
 package enterprise
 
 import (
@@ -23,7 +25,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/adham-baomar/rempart/internal/compliance"
 	"github.com/adham-baomar/rempart/internal/enrich"
+	"github.com/adham-baomar/rempart/internal/exceptions"
 	"github.com/adham-baomar/rempart/internal/model"
 )
 
@@ -62,6 +66,10 @@ type Report struct {
 	// Weakest : forêt dont le score est le plus faible (maillon faible).
 	Weakest  string   `json:"weakest_forest"`
 	Warnings []string `json:"warnings"`
+	// Compliance : matrice de conformité des constats d'entreprise.
+	Compliance *compliance.Matrix `json:"compliance"`
+	// Exceptions : exceptions RMP-ENT confrontées aux constats.
+	Exceptions []exceptions.ItemStatus `json:"exceptions,omitempty"`
 }
 
 // Forest résume une forêt collectée.
@@ -96,10 +104,30 @@ type Finding struct {
 	Severity string   `json:"severity"`
 	Message  string   `json:"message"`
 	Forests  []string `json:"forests"`
+	// Objects : noms à reprendre dans « objects: » d'une exception.
+	Objects []string `json:"objects"`
+	// Accepted : objets couverts par une exception.
+	Accepted []Acceptance `json:"accepted,omitempty"`
+
+	pair [2]int // RMP-ENT-004 : forêts d'origine et cible
 }
+
+// Acceptance est un objet d'un constat couvert par une exception.
+type Acceptance struct {
+	Object string `json:"object"`
+	exceptions.Ref
+}
+
+// Open indique qu'au moins un objet du constat n'est pas accepté.
+func (f Finding) Open() bool { return len(f.Accepted) < len(f.Objects) }
 
 // Build rapproche les forêts. Il faut au moins une forêt.
 func Build(in []ForestInput, version string, now time.Time) (*Report, error) {
+	return BuildWith(in, version, now, nil)
+}
+
+// BuildWith est Build avec des exceptions RMP-ENT (nil : aucune).
+func BuildWith(in []ForestInput, version string, now time.Time, set *exceptions.Set) (*Report, error) {
 	if len(in) == 0 {
 		return nil, fmt.Errorf("aucune forêt à rapprocher")
 	}
@@ -178,10 +206,17 @@ func Build(in []ForestInput, version string, now time.Time) (*Report, error) {
 	r.Findings = append(r.Findings, linkFindings(r)...)
 	r.Findings = append(r.Findings, memberFindings(in, byDomain, bySID)...)
 	r.Findings = append(r.Findings, pathFindings(r, in)...)
+	if err := r.catalogue(in, set, now); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// sortFindings : les constats les plus graves d'abord.
+func (r *Report) sortFindings() {
 	sort.SliceStable(r.Findings, func(a, b int) bool {
 		return sevRank(r.Findings[a].Severity) > sevRank(r.Findings[b].Severity)
 	})
-	return r, nil
 }
 
 func indexOf(root string, in []ForestInput) int {
@@ -219,27 +254,28 @@ func sevRank(s string) int {
 // linkFindings : RMP-ENT-001 et RMP-ENT-002.
 func linkFindings(r *Report) []Finding {
 	var out []Finding
-	var unaudited []string
+	var unaudited, unknown []string
 	forests := map[string][]string{}
 	for _, l := range r.Links {
 		if l.ToForest == "" {
 			unaudited = append(unaudited, fmt.Sprintf("%s → %s (%s)", l.From, l.Partner, l.Direction))
+			unknown = append(unknown, l.From+" → "+l.Partner)
 		}
 	}
 	if len(unaudited) > 0 {
-		out = append(out, Finding{ID: "RMP-ENT-001", Severity: "medium",
-			Title:   "Approbation vers une forêt ou un domaine non audité",
+		out = append(out, Finding{ID: "RMP-ENT-001", Objects: unknown,
 			Message: "Le niveau de sécurité du partenaire est inconnu : " + strings.Join(unaudited, " ; ") + ". Collecter le partenaire et relancer « rempart merge » pour mesurer le risque.",
 			Forests: forestsOf(r, func(l Link) bool { return l.ToForest == "" })})
 	}
 	// Le partenaire peut s'authentifier chez nous si l'approbation est sortante
 	// (nous l'approuvons) ; un partenaire nettement plus faible expose la forêt.
-	var weak []string
+	var weak, weakLinks []string
 	for _, l := range r.Links {
 		if l.ToForest == "" || l.Direction == "inbound" || l.ScoreGap < GapThreshold {
 			continue
 		}
 		weak = append(weak, fmt.Sprintf("%s approuve %s (%.0f points de moins : %s)", l.From, l.Partner, l.ScoreGap, l.Direction))
+		weakLinks = append(weakLinks, l.From+" → "+l.Partner)
 		forests[l.FromForest] = append(forests[l.FromForest], l.ToForest)
 	}
 	if len(weak) > 0 {
@@ -248,8 +284,7 @@ func linkFindings(r *Report) []Finding {
 			names = append(names, f)
 			names = append(names, to...)
 		}
-		out = append(out, Finding{ID: "RMP-ENT-002", Severity: "high",
-			Title:   "Approbation vers une forêt nettement moins bien protégée",
+		out = append(out, Finding{ID: "RMP-ENT-002", Objects: weakLinks,
 			Message: strings.Join(weak, " ; ") + ". Un compte compromis dans la forêt la plus faible peut s'authentifier dans l'autre : le niveau réel de la forêt la mieux protégée est celui du partenaire. Activer l'authentification sélective et le filtrage des SID, ou corriger d'abord la forêt faible.",
 			Forests: uniq(names)})
 	}
@@ -304,8 +339,8 @@ func memberFindings(in []ForestInput, byDomain, bySID map[string]int) []Finding 
 						priv = " ; il est lui-même privilégié dans sa forêt"
 					}
 				}
-				out = append(out, Finding{ID: "RMP-ENT-003", Severity: "critical",
-					Title:   "Principal d'une forêt auditée membre d'un groupe Tier 0 d'une autre forêt",
+				out = append(out, Finding{ID: "RMP-ENT-003",
+					Objects: []string{who + "@" + domainName(in[home], m.MemberSID) + " → " + m.Group + "@" + d.Snap.Domain.DNSName},
 					Message: fmt.Sprintf("%s (forêt %s) est membre de %s dans %s (forêt %s)%s : la forêt %s fait partie du Tier 0 de %s.", who, in[home].Root, m.Group, d.Snap.Domain.DNSName, f.Root, priv, in[home].Root, f.Root),
 					Forests: uniq([]string{f.Root, in[home].Root})})
 			}
@@ -325,6 +360,17 @@ func homeDomain(memberSID string, bySID map[string]int) int {
 		return j
 	}
 	return -1
+}
+
+// domainName : nom DNS du domaine de la forêt auquel appartient le SID.
+func domainName(f ForestInput, sid string) string {
+	dom := sid[:strings.LastIndex(sid, "-")]
+	for _, d := range f.Domains {
+		if d.Snap.Domain.SID.String() == dom {
+			return d.Snap.Domain.DNSName
+		}
+	}
+	return f.Root
 }
 
 func lookup(f ForestInput, sid string) *enrich.Principal {

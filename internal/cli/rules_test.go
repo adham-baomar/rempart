@@ -19,6 +19,9 @@ func TestRulesText(t *testing.T) {
 		!strings.Contains(out, "Comptes privilégiés\n") {
 		t.Fatalf("code %d : %s / %s", code, out, errOut)
 	}
+	if !strings.Contains(out, "RMP-ENT-005") {
+		t.Errorf("constats d'entreprise absents : %s", out)
+	}
 	code, out, _ = run(t, "rules", "--format", "json")
 	var rs []map[string]any
 	if code != ExitOK || json.Unmarshal([]byte(out), &rs) != nil || len(rs) != 125 {

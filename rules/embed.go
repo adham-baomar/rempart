@@ -10,3 +10,9 @@ import "embed"
 //
 //go:embed ad adcs
 var FS embed.FS
+
+// Enterprise contient la description des constats d'entreprise (RMP-ENT) :
+// hors du catalogue évalué par le moteur, qui ne voit qu'un domaine.
+//
+//go:embed enterprise
+var Enterprise embed.FS

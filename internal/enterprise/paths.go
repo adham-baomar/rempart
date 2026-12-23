@@ -20,7 +20,8 @@ import (
 	"github.com/adham-baomar/rempart/internal/enrich"
 )
 
-// maxCrossPaths borne les chemins rapportés par couple de forêts.
+// maxCrossPaths borne les chemins ouverts détaillés par couple de forêts (les
+// exceptions et la matrice les voient tous).
 const maxCrossPaths = 20
 
 // maxNames borne les noms cités dans un message.
@@ -76,24 +77,14 @@ func pathFindings(r *Report, in []ForestInput) []Finding {
 	}
 
 	var out []Finding
-	count := map[[2]int]int{}
-	add := func(from, to int, message string, conditional bool) {
-		k := [2]int{from, to}
-		count[k]++
-		if count[k] > maxCrossPaths {
-			if count[k] == maxCrossPaths+1 {
-				r.Warnings = append(r.Warnings, fmt.Sprintf("chemins de %s vers %s : plus de %d, les suivants ne sont pas détaillés", in[from].Root, in[to].Root, maxCrossPaths))
-			}
-			return
-		}
-		sev := "critical"
+	add := func(from, to int, object, message string, conditional bool) {
+		sev := ""
 		if conditional {
 			sev = "high"
 			message += " Chemin conditionnel."
 		}
-		out = append(out, Finding{ID: "RMP-ENT-004", Severity: sev,
-			Title:   "Chemin d'une forêt vers le Tier 0 d'une autre",
-			Message: message, Forests: uniq([]string{in[from].Root, in[to].Root})})
+		out = append(out, Finding{ID: "RMP-ENT-004", Severity: sev, pair: [2]int{from, to},
+			Objects: []string{object}, Message: message, Forests: uniq([]string{in[from].Root, in[to].Root})})
 	}
 
 	for _, b := range views {
@@ -158,14 +149,14 @@ func pathFindings(r *Report, in []ForestInput) []Finding {
 				if len(entry) > 0 {
 					msg += " Accès : " + strings.Join(entry, " ; ") + "."
 				}
-				add(a.forest, b.forest, msg, conditional)
+				add(a.forest, b.forest, who+"@"+a.name+" → "+b.name, msg, conditional)
 			}
 			for _, sid := range everyoneSIDs {
 				path, reach := b.view.ReachTier0(sid)
 				if !reach || path.Length == 0 {
 					continue
 				}
-				add(a.forest, b.forest, fmt.Sprintf("Tout compte de la forêt %s atteint le Tier 0 de %s%s : %s.", in[a.forest].Root, b.name, note, strings.Join(path.Steps, " ; ")), selective || path.Conditional)
+				add(a.forest, b.forest, "tout compte@"+a.name+" → "+b.name, fmt.Sprintf("Tout compte de la forêt %s atteint le Tier 0 de %s%s : %s.", in[a.forest].Root, b.name, note, strings.Join(path.Steps, " ; ")), selective || path.Conditional)
 				break
 			}
 		}
@@ -188,8 +179,7 @@ func pathFindings(r *Report, in []ForestInput) []Finding {
 			if len(groups) == 0 {
 				continue
 			}
-			out = append(out, Finding{ID: "RMP-ENT-005", Severity: "high",
-				Title: "Historique des SID accepté depuis une forêt exposée",
+			out = append(out, Finding{ID: "RMP-ENT-005", Objects: []string{l.From + " → " + l.Partner},
 				Message: fmt.Sprintf("%s accepte l'historique des SID venant de %s, où un compte ordinaire atteint le Tier 0 (%s). Qui prend %s peut se présenter avec le SID d'un groupe privilégié de %s : %s. Activer le filtrage des SID sur l'approbation.",
 					l.From, l.Partner, exposed[from], l.ToForest, l.From, names(groups)),
 				Forests: uniq([]string{l.FromForest, l.ToForest})})

@@ -7,6 +7,8 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ### Ajouté
 
+- Constats d'entreprise au catalogue (RMP-ENT-001 à 005) : `rempart merge --exceptions` et
+  `--matrix-csv`, matrice de conformité dans les rapports texte, JSON et HTML.
 - `rempart merge` : chemins à travers les approbations (RMP-ENT-004, d'un compte d'une forêt vers
   le Tier 0 d'une autre) et historique des SID accepté depuis une forêt exposée (RMP-ENT-005).
 - Graphe d'attaque : les administrateurs locaux imposés par GPO prennent le contrôle des

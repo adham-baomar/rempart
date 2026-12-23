@@ -9945,3 +9945,68 @@ Write-Host "$name = 1 écrit dans la GPO « $GpoName » ; appliqué au prochain 
 
 </details>
 
+## Constats d'entreprise (`rempart merge`)
+
+Ils portent sur les approbations entre forêts : hors du score des domaines, mais couverts par `--exceptions` et `--matrix-csv`.
+
+### RMP-ENT-001
+
+**Approbation vers une forêt ou un domaine non audité**
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+
+Une approbation relie un domaine audité à un partenaire qui n'a pas été collecté : son niveau de sécurité est inconnu.
+
+**Correction** : Collecter le partenaire et relancer « rempart merge », ou supprimer l'approbation si elle n'a plus d'usage.
+
+### RMP-ENT-002
+
+**Approbation vers une forêt nettement moins bien protégée**
+
+| | |
+|---|---|
+| Sévérité | élevée |
+
+Une forêt approuve une forêt dont le score est inférieur d'au moins 20 points : un compte compromis chez le partenaire peut s'authentifier chez elle.
+
+**Correction** : Corriger d'abord la forêt la plus faible ; en attendant, activer l'authentification sélective et le filtrage des SID.
+
+### RMP-ENT-003
+
+**Principal d'une forêt auditée membre d'un groupe Tier 0 d'une autre forêt**
+
+| | |
+|---|---|
+| Sévérité | critique |
+
+Un compte ou un groupe d'une forêt est membre d'un groupe Tier 0 d'une autre : la forêt d'origine fait partie du Tier 0 de la seconde.
+
+**Correction** : Retirer le membre externe du groupe Tier 0 et administrer chaque forêt avec ses propres comptes.
+
+### RMP-ENT-004
+
+**Chemin d'une forêt vers le Tier 0 d'une autre**
+
+| | |
+|---|---|
+| Sévérité | critique |
+
+Un compte d'une forêt atteint le Tier 0 d'une autre qui l'approuve, par les droits ou appartenances que celle-ci donne à un principal de la première.
+
+**Correction** : Retirer le droit ou l'appartenance accordé au principal étranger, ou activer l'authentification sélective sur l'approbation.
+
+### RMP-ENT-005
+
+**Historique des SID accepté depuis une forêt exposée**
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Références | ANSSI `vuln1_trusts_forest_sidhistory` (related) ; ANSSI `vuln1_trusts_domain_notfiltered` (related) |
+
+Une approbation accepte l'historique des SID d'une forêt où un compte ordinaire atteint le Tier 0.
+
+**Correction** : Activer le filtrage des SID sur l'approbation et fermer les chemins vers le Tier 0 de la forêt partenaire.
+

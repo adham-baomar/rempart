@@ -97,11 +97,20 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 				for _, r := range loaded {
 					known[r.ID] = true
 				}
+				ent, err := rules.LoadEnterprise()
+				if err != nil {
+					return err
+				}
+				for _, r := range ent {
+					known[r.ID] = true
+				}
 				now := time.Now()
 				set, err := exceptions.Load(exceptionsPath, known, now)
 				if err != nil {
 					return newUsageError("%v", err)
 				}
+				// Les exceptions RMP-ENT sont celles de « rempart merge ».
+				set = set.Filter(func(rule string) bool { return !rules.IsEnterprise(rule) })
 				exc = &excContext{set: set, source: exceptionsPath, now: now}
 			}
 			eopts := enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs, EmergencyAccounts: emergency}

@@ -1,0 +1,12 @@
+# rules/enterprise/RMP-ENT-003.yaml
+# Constat d'entreprise (« rempart merge ») : la détection est écrite en Go
+# (internal/enterprise), ce fichier la décrit au catalogue.
+id: RMP-ENT-003
+title: Principal d'une forêt auditée membre d'un groupe Tier 0 d'une autre forêt
+severity: critical
+anssi_level: 1
+description: >-
+  Un compte ou un groupe d'une forêt est membre d'un groupe Tier 0 d'une autre : la forêt d'origine fait partie du Tier 0 de la seconde.
+remediation:
+  summary: >-
+    Retirer le membre externe du groupe Tier 0 et administrer chaque forêt avec ses propres comptes.

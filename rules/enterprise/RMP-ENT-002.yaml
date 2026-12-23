@@ -1,0 +1,12 @@
+# rules/enterprise/RMP-ENT-002.yaml
+# Constat d'entreprise (« rempart merge ») : la détection est écrite en Go
+# (internal/enterprise), ce fichier la décrit au catalogue.
+id: RMP-ENT-002
+title: Approbation vers une forêt nettement moins bien protégée
+severity: high
+anssi_level: 2
+description: >-
+  Une forêt approuve une forêt dont le score est inférieur d'au moins 20 points : un compte compromis chez le partenaire peut s'authentifier chez elle.
+remediation:
+  summary: >-
+    Corriger d'abord la forêt la plus faible ; en attendant, activer l'authentification sélective et le filtrage des SID.

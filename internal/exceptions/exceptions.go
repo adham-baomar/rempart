@@ -230,6 +230,18 @@ func Parse(data []byte, known map[string]bool, now time.Time) (*Set, error) {
 	return &Set{Items: doc.Exceptions}, nil
 }
 
+// Filter garde les exceptions dont la règle satisfait keep : « analyze » et
+// « merge » partagent un même fichier et n'en traitent chacun qu'une partie.
+func (s *Set) Filter(keep func(rule string) bool) *Set {
+	out := &Set{}
+	for _, e := range s.Items {
+		if keep(e.Rule) {
+			out.Items = append(out.Items, e)
+		}
+	}
+	return out
+}
+
 func parseDate(s string) (time.Time, error) {
 	if s == "" {
 		return time.Time{}, errors.New("obligatoire (AAAA-MM-JJ)")
