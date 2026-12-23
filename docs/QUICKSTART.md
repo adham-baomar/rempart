@@ -1,0 +1,150 @@
+<!-- docs/QUICKSTART.md -->
+# Rempart : prise en main
+
+## 1. Avant de commencer
+
+Audit en lecture seule. Collecte complète depuis Windows joint au domaine, analyse hors ligne.
+
+| Compte | Ce qui est lu en plus |
+|---|---|
+| Utilisateur du domaine | LDAP, ACL, SYSVOL, GPO, PKI publiée dans l'annuaire |
+| Administrateur de l'autorité (CA) | registre des CA (ESC6, ESC7, ESC11, ESC16) |
+| Admins du domaine | registre et Spouleur des DC, journaux, PSO |
+| Droit `SeSecurityPrivilege` | SACL, avec `--collect-sacl` (RMP-AUDIT-005 à 007) |
+
+Un compte Tier 0 ne s'utilise que depuis une PAW Tier 0. Ports à ouvrir depuis le poste :
+
+| Port TCP (et UDP pour 53, 88) | Vers | Usage |
+|---|---|---|
+| 53, 88 | DC | DNS, Kerberos |
+| 636 (389 en StartTLS) | DC | LDAP |
+| 445 | DC, CA | SYSVOL, registre à distance, sonde RPC |
+| 80, 443 | serveurs PKI | CDP, AIA, OCSP, inscription web |
+| 135 et RPC dynamiques | DC | état du Spouleur, selon la configuration |
+
+Les snapshots et rapports décrivent les faiblesses du domaine : ils sont confidentiels.
+
+## 2. Installer
+
+Téléchargez `rempart_windows_amd64.zip` et `SHA256SUMS` (page Releases du dépôt).
+```powershell
+(Get-FileHash .\rempart_windows_amd64.zip -Algorithm SHA256).Hash.ToLower()
+Select-String rempart_windows_amd64.zip .\SHA256SUMS   # même empreinte attendue
+Unblock-File .\rempart_windows_amd64.zip
+Expand-Archive .\rempart_windows_amd64.zip -DestinationPath . -Force
+cd .\rempart_windows_amd64
+.\rempart.exe version
+```
+
+## 3. Cas 1 : audit d'un domaine depuis Windows
+
+```powershell
+$Domaine = $env:USERDNSDOMAIN.ToLower()
+$Date = Get-Date -Format yyyyMMdd-HHmm
+.\rempart.exe collect --domain $Domaine --auth sspi
+$Snap = (Get-ChildItem ".\rempart-$Domaine-*.json" | Sort-Object Name | Select-Object -Last 1).FullName
+.\rempart.exe analyze $Snap -o "rapport-$Date.json" --html "rapport-$Date.html"
+Invoke-Item "rapport-$Date.html"
+```
+
+Contrôlez le résumé affiché par `collect` avant de lire le score :
+
+- `registre DC lu pour X sur Y` : la ligne doit être présente avec X égal à Y. Sinon, les
+  réglages des DC sont **déduits des GPO ou des défauts de Windows**, pas lus.
+- `AD CS ... (registre lu pour N)` : N doit égaler le nombre d'autorités.
+- Les lignes `✗` et le nombre d'avertissements indiquent ce qui manque.
+
+## 4. Cas 2 : réseau cloisonné (air-gapped)
+
+Utilisez `rempart_<version>_airgap.zip` (binaires Windows et Linux). Vérifiez-le comme au
+chapitre 2, puis les fichiers qu'il contient avec son propre `SHA256SUMS`.
+
+**Sur la PAW** (collecte) :
+
+```powershell
+$Domaine = $env:USERDNSDOMAIN.ToLower()
+.\rempart.exe collect --domain $Domaine --auth sspi
+$Snap = Get-ChildItem ".\rempart-$Domaine-*.json" | Sort-Object Name | Select-Object -Last 1
+(Get-FileHash $Snap.FullName -Algorithm SHA256).Hash.ToLower() + "  " + $Snap.Name |
+  Set-Content "$($Snap.Name).sha256" -Encoding ascii
+```
+
+Copiez le snapshot et son `.sha256` (support chiffré et autorisé) dans le dossier de l'archive
+du poste d'analyse.
+
+**Analyse sous Linux** :
+
+```sh
+chmod +x rempart-linux-amd64
+sha256sum -c rempart-*.json.sha256
+SNAP=$(ls rempart-*.json | sort | tail -n 1)
+DATE=$(date +%Y%m%d-%H%M)
+./rempart-linux-amd64 analyze "$SNAP" -o "rapport-$DATE.json" --html "rapport-$DATE.html"
+```
+
+**Analyse sous Windows** :
+
+```powershell
+Get-Content .\rempart-*.json.sha256
+$Snap = Get-ChildItem .\rempart-*.json | Sort-Object Name | Select-Object -Last 1
+(Get-FileHash $Snap.FullName -Algorithm SHA256).Hash.ToLower()   # même empreinte attendue
+$Date = Get-Date -Format yyyyMMdd-HHmm
+.\rempart.exe analyze $Snap.FullName -o "rapport-$Date.json" --html "rapport-$Date.html"
+```
+
+## 5. Cas 3 : livrables pour le RSSI
+
+Gardez chaque `rapport-<date>.json` : il sert de référence à l'audit suivant. La commande
+ci-dessous produit le HTML, la matrice ANSSI/CIS et, dès le deuxième audit, la tendance.
+Collectez d'abord (cas 1) : réanalyser le même snapshot déclenche un avertissement sur la baseline.
+
+```powershell
+$Snap = (Get-ChildItem .\rempart-*.json | Sort-Object Name | Select-Object -Last 1).FullName
+$Avant = Get-ChildItem .\rapport-*.json | Sort-Object Name | Select-Object -Last 1
+$Date = Get-Date -Format yyyyMMdd-HHmmss
+$Options = @("-o", "rapport-$Date.json", "--html", "rapport-$Date.html", "--matrix-csv", "matrice-$Date.csv")
+if ($Avant) { $Options += @("--baseline", $Avant.FullName) }
+$Secours = @()   # vos comptes de secours, ex. @("brk-glass-t0", "urgence-02")
+foreach ($Compte in $Secours) { $Options += @("--emergency-account", $Compte) }
+.\rempart.exe analyze $Snap @Options
+if ($Avant) { .\rempart.exe diff $Avant.FullName "rapport-$Date.json" -o "diff-$Date.json" }
+```
+
+Livrables : le HTML (score, corrections, tendance), la matrice CSV (exigence, preuve, statut) et
+`diff` (défauts apparus et corrigés). Risques acceptés : `--exceptions` ([modèle](exceptions.example.yaml)).
+
+**Comptes de secours** : déclarez-les tous (`compte` ou `DOMAINE\compte`), un `--emergency-account`
+par compte, à chaque `analyze` (cas 1 et 2 aussi). RID 500 d'office ; nom inconnu : avertissement.
+
+## 6. Dépannage
+
+| Symptôme | Cause et correction |
+|---|---|
+| `CA inconnue` (LDAPS) | La CA interne n'est pas approuvée. Voir ci-dessous. |
+| `le certificat ne couvre pas` | Utilisez le FQDN du DC avec `--server`. |
+| Port 636 fermé | `Test-NetConnection <DC> -Port 636`. Si le DC a un certificat, essayez `--transport starttls`. |
+| `registre DC lu` absent ou incomplet | Droits insuffisants, port 445 filtré ou service Registre à distance arrêté. |
+| `le DC exige la signature LDAP` | Restez en `ldaps` (défaut) ou `starttls`. |
+| Échec NTLM d'un compte protégé | Les Protected Users refusent NTLM : utilisez `--auth sspi` ou `kerberos`. |
+
+**CA non approuvée** : exportez le certificat de la CA racine, copiez `ca.pem` sur le poste de
+collecte et ajoutez `--ca-file .\ca.pem` (`--insecure-skip-verify` : laboratoire seulement).
+**Registre à distance** : démarrez le service si votre procédure de changement le permet, puis
+remettez-le dans son état d'origine. `DC01` désigne le DC ou la CA.
+
+```powershell
+certutil -ca.cert ca.cer; certutil -encode ca.cer ca.pem      # sur la CA racine
+sc.exe \\DC01 query RemoteRegistry                             # depuis le poste de collecte
+sc.exe \\DC01 start RemoteRegistry
+```
+
+| Règle « non évaluée » (raison affichée dessous) | Il faut |
+|---|---|
+| Règles PSO | un compte Admins du domaine |
+| RMP-AUDIT-001 à 004 | le registre des DC lu |
+| RMP-AUDIT-005 à 007 | `--collect-sacl` et `SeSecurityPrivilege` |
+| RMP-PROTO-033 | `--rpc-coercion-probe` |
+| RMP-PKI-009 à 012 (ESC6, 7, 11, 16), 019, 020 | le registre des CA lu |
+
+## 7. Aller plus loin
+Forêt : `collect --forest` (fichier `rempart-foret-*.json`). Options : `rempart <commande> --help`, [README](../README.md), [règles](RULES.md).

@@ -11,6 +11,22 @@ selon [SemVer](https://semver.org/lang/fr/).
   `winsec` (SID, GUID, ACE, ACL), en complément du descripteur de sécurité complet.
 - CI : analyse statique gosec (version 2.31.0).
 
+## [2.0.1] - 2026-12-23
+
+Correctif de documentation et d'empaquetage. Aucun changement du code ni des règles.
+
+### Ajouté
+
+- Guide de prise en main `docs/QUICKSTART.md`, lié depuis le README et inclus dans l'archive
+  air-gapped.
+
+### Corrigé
+
+- README : nombre de règles par catégorie (124 au total), version dans la commande de compilation,
+  `--collect-sacl`, audit des journaux et SACL, hybride, contenu des archives.
+- Archive air-gapped : liens relatifs du README et du QUICKSTART, contenu listé dans
+  `LISEZMOI-AIRGAP.md`.
+
 ## [2.0.0] - 2026-12-19
 
 Version 2.0 : conformité ANSSI/CIS, graphe d'attaque multi-sauts, traçabilité, vues d'entreprise et

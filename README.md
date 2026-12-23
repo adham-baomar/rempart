@@ -22,7 +22,7 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 > evaluates 124 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16 including ESC8 web enrollment relay and ESC10, control
 > paths to Tier 0 and Tier 1 (OU-based tiering model), trusts, SID history, password policies including PSOs, LAPS, gMSA and LAPS password readers, cross-domain and cross-forest Tier 0 membership in multi-domain forests,
 > authentication policy silos and Kerberos armoring for Tier 0, emergency accounts, offline PKI health (CRL, NTAuth, CDP/AIA/OCSP over HTTP),
-> strong certificate mapping (KB5014754), RPC coercion interfaces on DCs, advanced audit policy of DCs and CAs, SMB encryption on DCs, AD Recycle Bin and krbtgt rotation). It outputs a 0–100 maturity score, JSON, standalone
+> strong certificate mapping (KB5014754), RPC coercion interfaces on DCs, advanced audit policy of DCs and CAs, SMB encryption on DCs, AD Recycle Bin and krbtgt rotation, multi-hop attack paths, domain controller event logs and SACLs, Entra ID hybrid traces read from AD). It outputs a 0–100 maturity score, JSON, standalone
 > HTML and SARIF reports, and PowerShell remediation scripts that only simulate unless run
 > with `-Apply`. Apache-2.0 licensed. The user interface is in French.
 
@@ -44,11 +44,11 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 
 | Catégorie | Règles | Exemples |
 |---|---|---|
-| Comptes privilégiés | 16 | mot de passe sans expiration, krbtgt non renouvelé, DnsAdmins, adminCount orphelin, historique de SID, PSO plus faible que le domaine, appartenance au Tier 0 depuis un autre domaine ou une autre forêt, Tier 0 hors Protected Users ou hors silo d'authentification (TIER), comptes de secours sans protections compensatoires |
-| Kerberos | 13 | Kerberoasting et AS-REP roasting, délégation non contrainte, DES et RC4, délégation de TGT et mot de passe des approbations, blindage Kerberos (FAST) des DC, durées de vie des tickets, double rotation de krbtgt |
+| Comptes privilégiés | 18 | mot de passe sans expiration, krbtgt non renouvelé, DnsAdmins, adminCount orphelin, historique de SID, PSO plus faible que le domaine, appartenance au Tier 0 depuis un autre domaine ou une autre forêt, Tier 0 hors Protected Users ou hors silo d'authentification (TIER), comptes de secours sans protections compensatoires, compte et serveur Entra Connect hors du Tier 0 |
+| Kerberos | 15 | Kerberoasting et AS-REP roasting, délégation non contrainte, DES et RC4, délégation de TGT et mot de passe des approbations, blindage Kerberos (FAST) des DC, durées de vie des tickets, double rotation de krbtgt, clé de la connexion unique fluide (AZUREADSSOACC$) et AD FS (hybride) |
 | PKI / AD CS | 24 | ESC1, ESC2, ESC3, ESC4, ESC6, ESC7, ESC8 (inscription web en HTTP ou sans EPA), ESC9, ESC10, ESC11, ESC13, ESC16, autorités faibles, mappage fort des certificats non appliqué (KB5014754), PKI isolée (CRL expirée, CDP, AIA et OCSP en HTTP, NTAuthCertificates, séparation des rôles et audit des autorités) |
-| ACL et délégations | 21 | RBCD sur le Tier 0, DCSync, chemins de contrôle vers le Tier 0 (UO, GPO, SYSVOL, AdminSDHolder, lecture des mots de passe de gMSA et LAPS) et vers le Tier 1, serveurs hors tiering, filtrage des SID des approbations, lecteurs des mots de passe de gMSA, dMSA et LAPS par tier, chemins vers le Tier 2, délégations helpdesk |
-| Protocoles et GPO | 37 | MachineAccountQuota, politique de mots de passe et PSO, verrouillage, niveau fonctionnel, LAPS, mots de passe des préférences de GPO (cpassword), identifiants en clair dans les scripts de GPO et de NETLOGON, droits d'utilisateur accordés par GPO (SeDebug, SeBackup…, ouverture de session des comptes Tier 0), groupes restreints et groupes locaux des préférences (administrateurs et Bureau à distance des DC, du Tier 0 et du Tier 1), durcissement des DC (signature LDAP et SMB, liaison de canal, NTLMv1, Spouleur), NTLM sur les serveurs membres et les postes (NTLMv1/LM envoyés, hachage LM stocké, sécurité de session NTLMv2, audit NTLM des DC), protection de LSA (RunAsPPL) et Credential Guard, interfaces RPC de coercition (PetitPotam, DFSCoerce) et filtres RPC, audit avancé des DC (avec les défauts de Windows), chiffrement SMB des DC, corbeille Active Directory |
+| ACL et délégations | 23 | RBCD sur le Tier 0, DCSync, chemins de contrôle vers le Tier 0 (UO, GPO, SYSVOL, AdminSDHolder, lecture des mots de passe de gMSA et LAPS) et vers le Tier 1, serveurs hors tiering, filtrage des SID des approbations, lecteurs des mots de passe de gMSA, dMSA et LAPS par tier, chemins vers le Tier 2, délégations helpdesk, chemins d'attaque multi-sauts vers le Tier 0 (Kerberos et AD CS) |
+| Protocoles et GPO | 44 | MachineAccountQuota, politique de mots de passe et PSO, verrouillage, niveau fonctionnel, LAPS, mots de passe des préférences de GPO (cpassword), identifiants en clair dans les scripts de GPO et de NETLOGON, droits d'utilisateur accordés par GPO (SeDebug, SeBackup…, ouverture de session des comptes Tier 0), groupes restreints et groupes locaux des préférences (administrateurs et Bureau à distance des DC, du Tier 0 et du Tier 1), durcissement des DC (signature LDAP et SMB, liaison de canal, NTLMv1, Spouleur), NTLM sur les serveurs membres et les postes (NTLMv1/LM envoyés, hachage LM stocké, sécurité de session NTLMv2, audit NTLM des DC), protection de LSA (RunAsPPL) et Credential Guard, interfaces RPC de coercition (PetitPotam, DFSCoerce) et filtres RPC, audit avancé des DC (avec les défauts de Windows), chiffrement SMB des DC, corbeille Active Directory, journaux des DC (taille, ligne de commande, blocs PowerShell, transfert d'événements) et SACL des objets sensibles (`--collect-sacl`) |
 
 La liste complète, avec la condition exacte, les références et le script de correction de
 chaque règle, est dans [docs/RULES.md](docs/RULES.md). Elle est générée par
@@ -76,9 +76,12 @@ sha256sum --check --ignore-missing SHA256SUMS
 ```
 
 Les deux empreintes doivent être identiques. Décompressez ensuite l'archive : elle contient
-le binaire `rempart` (ou `rempart.exe`), ce fichier et la licence.
+le binaire `rempart` (ou `rempart.exe`), ce fichier, `SECURITY.md` et la licence.
 
 ## Démarrage rapide
+
+Premier lancement : suivez le [guide de prise en main](docs/QUICKSTART.md) (droits, ports, air-gapped,
+livrables, dépannage).
 
 Sur un poste Windows joint au domaine, avec la session de l'auditeur :
 
@@ -171,6 +174,10 @@ session :
   sans aucun appel de méthode. Un compte du domaine suffit en principe ; les filtres RPC
   persistants lus dans le registre des DC sont pris en compte.
 
+- **SACL des objets sensibles** (racine du domaine, AdminSDHolder, groupes privilégiés, krbtgt,
+  autorités), seulement avec `--collect-sacl` : le compte doit détenir `SeSecurityPrivilege`
+  (« Gérer le journal d'audit et de sécurité »). Sans lui, RMP-AUDIT-005 à 007 sont non évaluées.
+
 Sans droit particulier, la collecte LDAP lit aussi les silos et stratégies
 d'authentification, les CRL publiées dans l'annuaire (`CN=CDP`), NTAuthCertificates, la
 corbeille Active Directory et la version de clé de krbtgt. L'audit avancé des DC et des
@@ -198,7 +205,7 @@ comptent pas dans le score. Elles ne sont jamais comptées comme conformes.
 
 | Commande | Rôle |
 |---|---|
-| `rempart collect` | Collecte en lecture seule et écrit un snapshot JSON (droits 0600). `--forest` collecte tous les domaines de la forêt dans un seul fichier `rempart-foret-<racine>-<date>.json` (`--domain-server domaine=DC` pour imposer un DC). `--rpc-coercion-probe` teste les interfaces RPC de coercition des DC ; `--no-pki-http`, `--no-web-enrollment`, `--no-ca-registry`, `--no-dc-registry`, `--no-gpo-content`, `--no-sysvol`, `--no-acl` désactivent une collecte. |
+| `rempart collect` | Collecte en lecture seule et écrit un snapshot JSON (droits 0600). `--forest` collecte tous les domaines de la forêt dans un seul fichier `rempart-foret-<racine>-<date>.json` (`--domain-server domaine=DC` pour imposer un DC). `--rpc-coercion-probe` teste les interfaces RPC de coercition des DC ; `--collect-sacl` lit les SACL des objets sensibles (RMP-AUDIT-005 à 007, compte avec `SeSecurityPrivilege`) ; `--no-pki-http`, `--no-web-enrollment`, `--no-ca-registry`, `--no-dc-registry`, `--no-gpo-content`, `--no-sysvol`, `--no-acl` désactivent une collecte. |
 | `rempart inspect <snapshot>` | Affiche les données enrichies : comptes privilégiés, tiering détecté (UO, objets et serveurs Tier 1, chemins vers le Tier 1), autorités, modèles. Sur une collecte de forêt : liste des domaines puis chaque domaine (`--domain` pour n'en afficher qu'un). |
 | `rempart analyze <snapshot>` | Évalue les règles. `-o` rapport JSON, `--html` rapport HTML autonome, `--sarif` export SARIF 2.1.0, `--csv` export CSV des défauts (un objet par ligne, `;` et BOM UTF-8 pour Excel ; `--csv-delimiter`, `--csv-no-bom`), `--matrix-csv` matrice de conformité (exigence → règle → preuve → statut), `--exceptions` fichier d'acceptations de risque (règle + objets nommés, justification, approbateur, date, échéance 12 mois au plus ; voir `docs/exceptions.example.yaml`), `--tier0-ou` / `--tier1-ou` / `--tier2-ou` UO de tiering imposées (sinon détection des UO nommées T0, T1, T2, Tier 1…), `--baseline` rapport JSON d'un audit précédent (tendance dans le rapport HTML : flèche par règle et par exigence, score avant/après), `--rules-dir` règles supplémentaires, `--emergency-account` compte de secours (répétable, « compte » ou « DOMAINE\compte » ; le RID 500 l'est toujours). Sur une collecte de forêt : rapport de forêt (score du domaine le plus faible, constats AD CS regroupés, une section par domaine), ou `--domain` pour un seul domaine. |
 | `rempart diff <ancien> <nouveau>` | Compare deux rapports (de domaine, ou de forêt domaine par domaine) : défauts apparus, aggravés, corrigés, et exigences (matrice de conformité) passées en défaut, corrigées, acceptées. `--fail-on-regression` rend le code 3 en cas de recul. |
@@ -299,7 +306,7 @@ Go 1.26 ou plus récent est nécessaire.
 go mod download
 go vet ./...
 go test -race ./...
-go build -trimpath -ldflags "-s -w -X github.com/adham75/rempart/internal/cli.version=v1.9.0" -o rempart ./cmd/rempart
+go build -trimpath -ldflags "-s -w -X github.com/adham75/rempart/internal/cli.version=v2.0.1" -o rempart ./cmd/rempart
 ```
 
 Compilation pour Windows depuis Linux ou macOS :
