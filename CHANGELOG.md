@@ -7,6 +7,8 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ### Ajouté
 
+- `rempart merge` : chemins à travers les approbations (RMP-ENT-004, d'un compte d'une forêt vers
+  le Tier 0 d'une autre) et historique des SID accepté depuis une forêt exposée (RMP-ENT-005).
 - Graphe d'attaque : les administrateurs locaux imposés par GPO prennent le contrôle des
   ordinateurs visés (hors DC). Nouvelle règle RMP-ACL-024 (125 règles).
 - Fuzzing des analyseurs SYSVOL (INF, GPP, registry.pol, audit, scripts) et des éléments
