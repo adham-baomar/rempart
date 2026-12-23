@@ -3,14 +3,15 @@
 // Vue d'entreprise (v2.0-beta, étape 3A) : rapproche plusieurs collectes de
 // forêt, chacune faite avec ses propres identifiants, sans jamais connecter les
 // forêts entre elles. Les approbations de chaque domaine sont reliées à la forêt
-// partenaire collectée (par nom DNS ou SID de domaine) ; trois constats propres
+// partenaire collectée (par nom DNS ou SID de domaine) ; des constats propres
 // à l'entreprise en découlent :
 //
 //   - RMP-ENT-001 : approbation vers une forêt non auditée ;
 //   - RMP-ENT-002 : approbation qui expose une forêt à un partenaire dont le
 //     score est nettement plus faible (le maillon faible fixe le niveau réel) ;
 //   - RMP-ENT-003 : principal d'une forêt auditée, membre d'un groupe Tier 0
-//     d'une autre forêt (la forêt d'origine fait alors partie du Tier 0).
+//     d'une autre forêt (la forêt d'origine fait alors partie du Tier 0) ;
+//   - RMP-ENT-004 et 005 : chemins à travers les approbations (paths.go).
 //
 // Ces constats ne passent pas par le moteur de règles (qui évalue un domaine) :
 // ils n'entrent ni dans le score d'un domaine ni dans le catalogue de règles.
@@ -75,15 +76,17 @@ type Forest struct {
 
 // Link est une approbation entre forêts (ou vers un partenaire non audité).
 type Link struct {
-	From        string  `json:"from"` // domaine qui porte l'approbation
-	FromForest  string  `json:"from_forest"`
-	Partner     string  `json:"partner"`
-	PartnerSID  string  `json:"partner_sid,omitempty"`
-	ToForest    string  `json:"to_forest,omitempty"` // vide : partenaire non audité
-	Direction   string  `json:"direction"`           // bidirectional, outbound, inbound
-	Kind        string  `json:"kind"`                // forest, external
-	SIDFiltered bool    `json:"sid_filtered"`
-	ScoreGap    float64 `json:"score_gap,omitempty"` // score propre - score partenaire (si audité)
+	From        string `json:"from"` // domaine qui porte l'approbation
+	FromForest  string `json:"from_forest"`
+	Partner     string `json:"partner"`
+	PartnerSID  string `json:"partner_sid,omitempty"`
+	ToForest    string `json:"to_forest,omitempty"` // vide : partenaire non audité
+	Direction   string `json:"direction"`           // bidirectional, outbound, inbound
+	Kind        string `json:"kind"`                // forest, external
+	SIDFiltered bool   `json:"sid_filtered"`
+	// Selective : authentification sélective.
+	Selective bool    `json:"selective,omitempty"`
+	ScoreGap  float64 `json:"score_gap,omitempty"` // score propre - score partenaire (si audité)
 }
 
 // Finding est un constat d'entreprise.
@@ -140,7 +143,8 @@ func Build(in []ForestInput, version string, now time.Time) (*Report, error) {
 					continue
 				}
 				l := Link{From: d.Snap.Domain.DNSName, FromForest: f.Root, Partner: t.Partner, PartnerSID: t.SID,
-					Direction: direction(t), Kind: "external", SIDFiltered: t.Has(model.TrustQuarantinedDomain)}
+					Direction: direction(t), Kind: "external", SIDFiltered: t.Has(model.TrustQuarantinedDomain),
+					Selective: t.Has(model.TrustCrossOrganization)}
 				if t.Has(model.TrustForestTransitive) {
 					l.Kind = "forest"
 					l.SIDFiltered = !t.Has(model.TrustTreatAsExternal)
@@ -173,6 +177,7 @@ func Build(in []ForestInput, version string, now time.Time) (*Report, error) {
 
 	r.Findings = append(r.Findings, linkFindings(r)...)
 	r.Findings = append(r.Findings, memberFindings(in, byDomain, bySID)...)
+	r.Findings = append(r.Findings, pathFindings(r, in)...)
 	sort.SliceStable(r.Findings, func(a, b int) bool {
 		return sevRank(r.Findings[a].Severity) > sevRank(r.Findings[b].Severity)
 	})
