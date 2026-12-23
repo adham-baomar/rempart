@@ -20,7 +20,7 @@ import (
 
 	"golang.org/x/crypto/ocsp"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 type testCA struct {

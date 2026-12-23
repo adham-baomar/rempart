@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-124 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+125 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -109,6 +109,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-ACL-021](#rmp-acl-021) | élevée | Administrateurs d'un autre domaine de la forêt contrôlant un objet Tier 0 |
 | [RMP-ACL-022](#rmp-acl-022) | élevée | Chemin vers le Tier 0 passant par une délégation Kerberos |
 | [RMP-ACL-023](#rmp-acl-023) | élevée | Chemin vers le Tier 0 passant par AD CS |
+| [RMP-ACL-024](#rmp-acl-024) | élevée | Chemin vers le Tier 0 passant par un administrateur local imposé par GPO |
 | [RMP-ACL-002](#rmp-acl-002) | moyenne | Identifiants de clé (msDS-KeyCredentialLink) sur des comptes privilégiés |
 | [RMP-ACL-010](#rmp-acl-010) | moyenne | Chemins de contrôle indirects vers le Tier 1 |
 | [RMP-ACL-017](#rmp-acl-017) | moyenne | Mot de passe LAPS d'un poste du Tier 2 lisible hors tiering |
@@ -5794,6 +5795,53 @@ $cfg = (Get-ADRootDSE -Server $Server).configurationNamingContext
 Get-ADObject -Server $Server -SearchBase "CN=Certificate Templates,CN=Public Key Services,CN=Services,$cfg" `
     -LDAPFilter '(objectClass=pKICertificateTemplate)' -Properties 'msPKI-Certificate-Name-Flag', 'msPKI-Enrollment-Flag' |
     Select-Object Name, 'msPKI-Certificate-Name-Flag', 'msPKI-Enrollment-Flag' | Format-Table -AutoSize
+```
+
+</details>
+
+### RMP-ACL-024
+
+**Chemin vers le Tier 0 passant par un administrateur local imposé par GPO**
+
+*Path to Tier 0 through a GPO-enforced local administrator*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 8 |
+| Statut | stable (révision 1) |
+| Collection | `attack_paths` |
+| Sources requises | `ldap`, `ldap_sd`, `smb_gpo_content` |
+| Références | MITRE ATT&CK T1078.002, T1484.001 |
+
+Un principal non privilégié atteint le Tier 0 en étant ajouté par GPO au groupe Administrateurs local d'un ordinateur : il prend le contrôle de la machine et de son compte, puis suit les droits de ce compte (ou la machine est elle-même du Tier 0). Les administrateurs ajoutés à la main et les sessions ouvertes ne sont pas collectés. Le chemin rapporté est le plus court ; les chemins qui ne tiennent que par une condition non vérifiée sont affichés sans compter dans le score.
+
+Condition :
+
+```
+obj.viaLocalAdmin && !obj.conditional && !obj.sourceForeignAdmin
+```
+
+**Correction** (effort 2) : Retirer le principal du groupe Administrateurs local dans la GPO citée (groupes restreints ou préférences), ou réserver l'administration de la machine à un groupe du même tier. Couper sinon le maillon suivant du chemin.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules GroupPolicy
+<#
+.SYNOPSIS
+    RMP-ACL-024 - Liste les GPO et leurs liens.
+.DESCRIPTION
+    Lecture seule : aucun changement n'est effectué. La GPO à corriger est
+    nommée dans les pas du constat.
+#>
+[CmdletBinding()]
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+Get-GPO -All | Select-Object DisplayName, GpoStatus, ModificationTime | Format-Table -AutoSize
 ```
 
 </details>

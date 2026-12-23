@@ -27,8 +27,8 @@ import (
 	"path"
 	"strings"
 
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/winsec"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/winsec"
 )
 
 // MaxWalk borne le nombre d'entrées parcourues par GPO ; MaxEntries le nombre

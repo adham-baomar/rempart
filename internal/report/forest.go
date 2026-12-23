@@ -26,8 +26,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/rules"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/rules"
 )
 
 // KindForest identifie un rapport de forêt (champ kind).

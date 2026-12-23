@@ -64,12 +64,14 @@ type ControlPath struct {
 
 	// v2.0-beta : chemins multi-sauts (collection attack_paths, hops.go).
 	// Techniques : techniques hors ACL utilisées (rbcd, constrained,
-	// unconstrained, adcs) ; ViaKerberos / ViaADCS en sont les regroupements.
+	// unconstrained, adcs, localadmin) ; ViaKerberos, ViaADCS et ViaLocalAdmin
+	// en sont les regroupements.
 	// Conditional : un pas au moins dépend d'une condition non vérifiée
 	// (ConditionalNotes). Chain décrit le chemin pas à pas pour le rapport.
 	Techniques       []string  `json:"techniques" expr:"techniques"`
 	ViaKerberos      bool      `json:"viaKerberos" expr:"viaKerberos"`
 	ViaADCS          bool      `json:"viaAdcs" expr:"viaAdcs"`
+	ViaLocalAdmin    bool      `json:"viaLocalAdmin" expr:"viaLocalAdmin"`
 	Conditional      bool      `json:"conditional" expr:"conditional"`
 	ConditionalNotes []string  `json:"conditionalNotes" expr:"conditionalNotes"`
 	Chain            []PathHop `json:"chain" expr:"chain"`
@@ -290,9 +292,12 @@ func (g *pathGraph) path(src *Principal, dist map[string]int, next map[string]pa
 	cp.Length = len(cp.Steps)
 	sort.Strings(cp.Techniques)
 	for _, t := range cp.Techniques {
-		if t == TechADCS {
+		switch t {
+		case TechADCS:
 			cp.ViaADCS = true
-		} else {
+		case TechLocalAdmin:
+			cp.ViaLocalAdmin = true
+		default:
 			cp.ViaKerberos = true
 		}
 	}

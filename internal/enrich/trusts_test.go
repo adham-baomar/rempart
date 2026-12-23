@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/winsec"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/winsec"
 )
 
 func TestEnrichTrusts(t *testing.T) {

@@ -9,11 +9,11 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/adham75/rempart/internal/exceptions"
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/rules"
-	"github.com/adham75/rempart/internal/winsec"
-	"github.com/adham75/rempart/schemas"
+	"github.com/adham-baomar/rempart/internal/exceptions"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/rules"
+	"github.com/adham-baomar/rempart/internal/winsec"
+	"github.com/adham-baomar/rempart/schemas"
 )
 
 // sampleWithExceptions accepte svc_sql (RMP-KRB-001) sur le jeu de sample().

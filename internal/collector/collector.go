@@ -19,14 +19,14 @@ import (
 	"net"
 	"time"
 
-	"github.com/adham75/rempart/internal/collector/adcsweb"
-	"github.com/adham75/rempart/internal/collector/careg"
-	"github.com/adham75/rempart/internal/collector/dcreg"
-	ldapc "github.com/adham75/rempart/internal/collector/ldap"
-	"github.com/adham75/rempart/internal/collector/pkihttp"
-	"github.com/adham75/rempart/internal/collector/rpcprobe"
-	"github.com/adham75/rempart/internal/collector/sysvol"
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/collector/adcsweb"
+	"github.com/adham-baomar/rempart/internal/collector/careg"
+	"github.com/adham-baomar/rempart/internal/collector/dcreg"
+	ldapc "github.com/adham-baomar/rempart/internal/collector/ldap"
+	"github.com/adham-baomar/rempart/internal/collector/pkihttp"
+	"github.com/adham-baomar/rempart/internal/collector/rpcprobe"
+	"github.com/adham-baomar/rempart/internal/collector/sysvol"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // Session est ce dont l'orchestration a besoin d'une connexion LDAP.

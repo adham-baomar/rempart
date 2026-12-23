@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // PublishGrace : retard toléré après la date « Next CRL Publish » avant de

@@ -14,7 +14,7 @@
 // rightsGuid. Une ACE WriteProperty sur le jeu vaut sur chacun de ses membres.
 package model
 
-import "github.com/adham75/rempart/internal/winsec"
+import "github.com/adham-baomar/rempart/internal/winsec"
 
 // Schema regroupe le schéma utile à l'analyse des ACL.
 type Schema struct {

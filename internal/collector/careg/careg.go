@@ -23,7 +23,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // Timeout borne la lecture d'une autorité (RegConnectRegistry n'est pas

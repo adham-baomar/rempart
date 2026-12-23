@@ -16,6 +16,10 @@
 //     contraint à s'authentifier (coercition) obtient son identité. Certaine
 //     si une interface de coercition est exposée (--rpc-coercion-probe),
 //     conditionnelle sinon ;
+//   - administrateur local : un principal ajouté par GPO au groupe
+//     Administrateurs d'un ordinateur (hors DC) en prend le contrôle, donc de
+//     son compte ; un ordinateur du Tier 0 est une cible. Conditionnelle si la
+//     préférence est ciblée au niveau de l'élément (v2.1) ;
 //   - AD CS : un principal qui peut obtenir un certificat d'authentification
 //     au nom d'un autre compte (ESC1, ESC6) ou d'un agent d'inscription
 //     (ESC2/ESC3, conditionnel), qui peut modifier un modèle (ESC4) ou
@@ -29,7 +33,9 @@
 // mais ne compte pas dans le score (règles RMP-ACL-022 et RMP-ACL-023).
 //
 // Limites : un compromis d'hôte n'entraîne pas celui des comptes qui s'y
-// connectent (sessions, droits d'administrateur local) ; Protected Users et
+// connectent (sessions non collectées) ; les administrateurs ajoutés à la main
+// sur une machine sont invisibles, et la précédence entre GPO de groupes
+// restreints n'est pas évaluée ; Protected Users et
 // « compte sensible, ne peut pas être délégué » protègent des comptes que
 // ces arêtes supposent usurpables.
 package enrich
@@ -38,8 +44,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/winsec"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/winsec"
 )
 
 // Techniques des arêtes hors ACL (ControlEdge.Tech, ControlPath.Techniques).
@@ -48,10 +54,12 @@ const (
 	TechConstrained   = "constrained"
 	TechUnconstrained = "unconstrained"
 	TechADCS          = "adcs"
+	TechLocalAdmin    = "localadmin"
 )
 
-// HopEdges calcule les arêtes de délégation Kerberos et AD CS.
-func (d *Directory) HopEdges(snap *model.Snapshot, templates []Template, authorities []Authority, dch []DCHardening) []ControlEdge {
+// HopEdges calcule les arêtes de délégation Kerberos, AD CS et administrateur
+// local.
+func (d *Directory) HopEdges(snap *model.Snapshot, templates []Template, authorities []Authority, dch []DCHardening, localGroups []GPOLocalGroup) []ControlEdge {
 	var out []ControlEdge
 	seen := map[string]bool{}
 	add := func(e ControlEdge) {
@@ -70,6 +78,7 @@ func (d *Directory) HopEdges(snap *model.Snapshot, templates []Template, authori
 	}
 	d.kerberosEdges(snap, dch, add)
 	d.adcsEdges(snap, templates, authorities, dch, add)
+	d.localAdminEdges(localGroups, add)
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
 		if a.Trustee.SID != b.Trustee.SID {
@@ -410,4 +419,47 @@ func (d *Directory) pathsOver(edges []ControlEdge) []ControlPath {
 		paths = append(paths, cp)
 	}
 	return paths
+}
+
+// localAdminEdges relie chaque membre ajouté par GPO aux Administrateurs
+// locaux aux ordinateurs atteints. Les DC sont exclus : leurs groupes BUILTIN
+// sont ceux du domaine. Un ordinateur Tier 0 dont le compte n'est pas
+// privilégié est représenté par un nœud cible propre : en prendre le contrôle
+// suffit, sans que les autres droits sur son compte deviennent des chemins.
+func (d *Directory) localAdminEdges(groups []GPOLocalGroup, add func(ControlEdge)) {
+	hostNodes := map[string]*Principal{}
+	for _, g := range groups {
+		for _, admin := range g.admins {
+			sid, err := winsec.ParseSIDString(admin)
+			if err != nil {
+				continue
+			}
+			trustee := d.Lookup(sid)
+			for _, c := range g.hosts {
+				if c.DomainController || !c.Enabled {
+					continue
+				}
+				hsid, err := winsec.ParseSIDString(c.SID)
+				if err != nil {
+					continue
+				}
+				target := d.Lookup(hsid)
+				if c.Tier == Tier0 && !target.Privileged {
+					if hostNodes[c.SID] == nil {
+						node := *target
+						node.SID, node.Privileged = "host:"+target.SID, true
+						hostNodes[c.SID] = &node
+					}
+					target = hostNodes[c.SID]
+				}
+				e := ControlEdge{Trustee: trustee, Target: target, Tech: TechLocalAdmin,
+					Rights: []string{"administrateur local (GPO " + g.GPO + ")"}}
+				if g.Filtered {
+					e.Conditional = true
+					e.Note = "administrateur local : la préférence de la GPO « " + g.GPO + " » est ciblée au niveau de l'élément"
+				}
+				add(e)
+			}
+		}
+	}
 }

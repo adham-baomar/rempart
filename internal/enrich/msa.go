@@ -27,7 +27,7 @@ package enrich
 import (
 	"sort"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // MSAReader est un principal autorisé à récupérer le mot de passe géré.

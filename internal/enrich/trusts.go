@@ -9,7 +9,7 @@ package enrich
 import (
 	"time"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // Trust est une approbation enrichie.

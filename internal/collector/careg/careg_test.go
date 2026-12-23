@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 type fakeReader map[string]*model.CARegistry

@@ -54,7 +54,7 @@ import (
 
 	"golang.org/x/crypto/ocsp"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // Timeout borne chaque requête ; MaxBody la taille lue d'une réponse.

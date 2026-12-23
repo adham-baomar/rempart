@@ -22,8 +22,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adham75/rempart/internal/enrich"
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/enrich"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // Kind identifie un rapport d'entreprise.

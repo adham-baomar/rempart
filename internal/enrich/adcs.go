@@ -19,8 +19,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/winsec"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/winsec"
 )
 
 // Template est un modèle de certificat enrichi (collection cert_templates).

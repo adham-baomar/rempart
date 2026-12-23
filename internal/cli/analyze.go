@@ -24,13 +24,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/adham75/rempart/internal/compliance"
-	"github.com/adham75/rempart/internal/enrich"
-	"github.com/adham75/rempart/internal/exceptions"
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/report"
-	"github.com/adham75/rempart/internal/rules"
-	"github.com/adham75/rempart/internal/scoring"
+	"github.com/adham-baomar/rempart/internal/compliance"
+	"github.com/adham-baomar/rempart/internal/enrich"
+	"github.com/adham-baomar/rempart/internal/exceptions"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/report"
+	"github.com/adham-baomar/rempart/internal/rules"
+	"github.com/adham-baomar/rempart/internal/scoring"
 )
 
 var severityOrder = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}

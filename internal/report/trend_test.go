@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adham75/rempart/internal/compliance"
-	"github.com/adham75/rempart/internal/scoring"
+	"github.com/adham-baomar/rempart/internal/compliance"
+	"github.com/adham-baomar/rempart/internal/scoring"
 )
 
 func matrix(reqs ...compliance.RequirementResult) *compliance.Matrix {

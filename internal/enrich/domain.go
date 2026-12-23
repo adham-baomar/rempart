@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // Niveaux fonctionnels (msDS-Behavior-Version).

@@ -5,7 +5,8 @@
 // « Chemins d'attaque vers le Tier 0 »).
 //
 // La section réunit les chemins de contrôle ACL (control_paths) et les chemins
-// multi-sauts (attack_paths : délégations Kerberos, AD CS). Pour chaque
+// multi-sauts (attack_paths : délégations Kerberos, AD CS,
+// administrateurs locaux imposés par GPO). Pour chaque
 // principal on garde le plus court chemin certain ; un chemin conditionnel
 // n'est retenu que si le principal n'en a pas de certain. La mesure
 // « pas jusqu'au Tier 0 » est le nombre de pas de ce chemin.
@@ -15,7 +16,7 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/adham75/rempart/internal/enrich"
+	"github.com/adham-baomar/rempart/internal/enrich"
 )
 
 // MaxReportedPaths borne le nombre de chemins détaillés dans le rapport.
@@ -31,7 +32,7 @@ type AttackPaths struct {
 	Conditional int `json:"conditional"`
 	// MinHops : plus court chemin (0 sans chemin) ; ByHops : nombre de
 	// principaux par nombre de pas ; ByTechnique : par technique employée
-	// (acl, rbcd, constrained, unconstrained, adcs).
+	// (acl, rbcd, constrained, unconstrained, adcs, localadmin).
 	MinHops     int            `json:"min_hops"`
 	ByHops      map[string]int `json:"by_hops"`
 	ByTechnique map[string]int `json:"by_technique"`

@@ -28,7 +28,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // Modes de mappage fort effectifs.

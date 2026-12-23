@@ -24,8 +24,8 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/winsec"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/winsec"
 )
 
 // SACLCheck est le résultat de l'analyse de la SACL d'un objet.

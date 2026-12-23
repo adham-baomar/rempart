@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // GPPPassword est un mot de passe de préférence lisible dans SYSVOL.

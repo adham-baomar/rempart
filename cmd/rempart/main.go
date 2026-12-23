@@ -11,7 +11,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/adham75/rempart/internal/cli"
+	"github.com/adham-baomar/rempart/internal/cli"
 )
 
 func main() {

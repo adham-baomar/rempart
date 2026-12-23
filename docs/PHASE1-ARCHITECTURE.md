@@ -10,7 +10,7 @@
 
 Nom retenu le 10/12/2026 : **Rempart** (binaire `rempart`, préfixe des règles `RMP-`).
 Le nom de code initial « AD-Sentinel » a été abandonné pour éviter la confusion avec Microsoft Sentinel.
-Module Go provisoire : `github.com/adham75/rempart` (modifiable avec `go mod edit -module` tant que rien n'est publié).
+Module Go provisoire : `github.com/adham-baomar/rempart` (modifiable avec `go mod edit -module` tant que rien n'est publié).
 Version minimale de Go : 1.26 (imposée par go-ldap v3.4.15 ; avec GOTOOLCHAIN=auto, une installation 1.21+ télécharge la bonne version toute seule).
 
 

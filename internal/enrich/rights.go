@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/adham75/rempart/internal/winsec"
+	"github.com/adham-baomar/rempart/internal/winsec"
 )
 
 // TrusteeRights décrit ce qu'un principal peut faire sur un objet.

@@ -15,7 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/adham75/rempart/internal/report"
+	"github.com/adham-baomar/rempart/internal/report"
 )
 
 // regressionError signale une régression détectée par diff --fail-on-regression.

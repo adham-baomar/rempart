@@ -58,7 +58,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // Limites de lecture du contenu, par GPO.

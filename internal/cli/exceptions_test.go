@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adham75/rempart/internal/collector/collectortest"
+	"github.com/adham-baomar/rempart/internal/collector/collectortest"
 )
 
 func readJSONFile(t *testing.T, path string) map[string]any {

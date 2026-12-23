@@ -15,7 +15,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 const filterPSO = "(objectClass=msDS-PasswordSettings)"

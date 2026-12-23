@@ -22,8 +22,8 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/winsec"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/winsec"
 )
 
 // Droits fichiers ([MS-DTYP] 2.4.3, winnt.h).

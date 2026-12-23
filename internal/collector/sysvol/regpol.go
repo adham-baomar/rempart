@@ -26,7 +26,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // trackedPolicyKeys : préfixes de clés (relatifs à HKLM, en minuscules)

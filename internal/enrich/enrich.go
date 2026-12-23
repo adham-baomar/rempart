@@ -9,7 +9,7 @@ package enrich
 import (
 	"time"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // Result regroupe les données enrichies d'un snapshot.
@@ -183,7 +183,7 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	if r.ControlPaths == nil {
 		r.ControlPaths = []ControlPath{}
 	}
-	r.HopEdges = r.Directory.HopEdges(snap, r.Templates, r.Authorities, r.DCHardening)
+	r.HopEdges = r.Directory.HopEdges(snap, r.Templates, r.Authorities, r.DCHardening, r.GPOLocalGroups)
 	r.AttackPaths = r.Directory.AttackPaths(r.ControlEdges, r.HopEdges)
 	r.Examined["attack_paths"] = examined
 	tier0Hosts := map[string]bool{}

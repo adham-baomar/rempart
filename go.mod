@@ -1,5 +1,5 @@
 // go.mod
-module github.com/adham75/rempart
+module github.com/adham-baomar/rempart
 
 go 1.26.0
 

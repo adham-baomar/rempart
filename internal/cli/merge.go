@@ -15,11 +15,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/adham75/rempart/internal/enrich"
-	"github.com/adham75/rempart/internal/enterprise"
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/report"
-	"github.com/adham75/rempart/internal/rules"
+	"github.com/adham-baomar/rempart/internal/enrich"
+	"github.com/adham-baomar/rempart/internal/enterprise"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/report"
+	"github.com/adham-baomar/rempart/internal/rules"
 )
 
 func newMergeCommand(_ *app) *cobra.Command {

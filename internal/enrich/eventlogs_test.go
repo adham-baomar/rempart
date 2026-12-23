@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 func u32(v uint32) *uint32 { return &v }

@@ -18,7 +18,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 var procRegConnectRegistryW = windows.NewLazySystemDLL("advapi32.dll").NewProc("RegConnectRegistryW")

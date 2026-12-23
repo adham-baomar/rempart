@@ -20,7 +20,7 @@ import (
 
 	"golang.org/x/term"
 
-	ldapc "github.com/adham75/rempart/internal/collector/ldap"
+	ldapc "github.com/adham-baomar/rempart/internal/collector/ldap"
 )
 
 const (

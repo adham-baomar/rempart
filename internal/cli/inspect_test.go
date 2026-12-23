@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/adham75/rempart/internal/collector/collectortest"
+	"github.com/adham-baomar/rempart/internal/collector/collectortest"
 )
 
 func TestInspectSnapshot(t *testing.T) {

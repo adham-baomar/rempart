@@ -13,11 +13,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/adham75/rempart/internal/collector"
-	"github.com/adham75/rempart/internal/collector/adcsweb"
-	"github.com/adham75/rempart/internal/collector/collectortest"
-	ldapc "github.com/adham75/rempart/internal/collector/ldap"
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/collector"
+	"github.com/adham-baomar/rempart/internal/collector/adcsweb"
+	"github.com/adham-baomar/rempart/internal/collector/collectortest"
+	ldapc "github.com/adham-baomar/rempart/internal/collector/ldap"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 type testEnv struct {

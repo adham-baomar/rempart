@@ -16,7 +16,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // iniSections renvoie les lignes utiles (sans commentaires) de chaque section,

@@ -54,7 +54,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // Rôles d'un ordinateur.

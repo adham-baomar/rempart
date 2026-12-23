@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adham75/rempart/internal/collector/collectortest"
-	ldapc "github.com/adham75/rempart/internal/collector/ldap"
-	"github.com/adham75/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/collector/collectortest"
+	ldapc "github.com/adham-baomar/rempart/internal/collector/ldap"
+	"github.com/adham-baomar/rempart/internal/model"
 )
 
 // testForest : corp.test (racine), emea.corp.test (2 DC + 1 RODC),

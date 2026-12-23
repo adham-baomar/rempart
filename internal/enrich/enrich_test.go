@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/adham75/rempart/internal/model"
-	"github.com/adham75/rempart/internal/winsec"
+	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/winsec"
 )
 
 const domSID = "S-1-5-21-1004355036-1177252739-682049154"

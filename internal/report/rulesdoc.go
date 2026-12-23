@@ -12,8 +12,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/adham75/rempart/internal/rules"
-	"github.com/adham75/rempart/internal/scoring"
+	"github.com/adham-baomar/rempart/internal/rules"
+	"github.com/adham-baomar/rempart/internal/scoring"
 )
 
 var severityRank = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
