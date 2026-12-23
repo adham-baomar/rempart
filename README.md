@@ -80,6 +80,9 @@ le binaire `rempart` (ou `rempart.exe`), ce fichier et la licence.
 
 ## Démarrage rapide
 
+Premier lancement : suivez le [guide de prise en main](docs/QUICKSTART.md) (droits, ports, air-gapped,
+livrables, dépannage).
+
 Sur un poste Windows joint au domaine, avec la session de l'auditeur :
 
 ```powershell
