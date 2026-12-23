@@ -39,7 +39,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 	var rulesDir, format, output, htmlOut, sarifOut, csvOut, csvDelim, matrixOut, exceptionsPath, baselinePath string
 	var tier0OUs, tier1OUs, tier2OUs, emergency []string
 	var csvNoBOM bool
-	var domain string
+	var domain, identity string
 	cmd := &cobra.Command{
 		Use:   "analyze <snapshot.json>",
 		Short: "Évalue les règles sur un snapshot (sans connexion au domaine)",
@@ -65,12 +65,8 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			f, err := os.Open(args[0])
-			if err != nil {
-				return newUsageError("snapshot illisible : %v", err)
-			}
-			defer f.Close()
-			in, err := model.ReadInput(f)
+			opener := &inputOpener{identity: identity, secrets: a.secrets()}
+			in, err := opener.open(args[0])
 			if err != nil {
 				return err
 			}
@@ -176,6 +172,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 	fl.StringArrayVar(&emergency, "emergency-account", nil, "compte de secours Tier 0 (« compte » ou « DOMAINE\\compte », répétable) : exclu des règles Protected Users et silos, contrôlé par RMP-PRIV-015 ; le RID 500 l'est toujours")
 	fl.StringVar(&csvOut, "csv", "", "écrire aussi l'export CSV des défauts, un objet par ligne, dans ce fichier (droits 0600)")
 	fl.StringVar(&matrixOut, "matrix-csv", "", "écrire aussi la matrice de conformité (exigence, règle, preuve, statut) au format CSV dans ce fichier (droits 0600)")
+	fl.StringVar(&identity, "identity", "", identityHelp)
 	fl.StringVar(&exceptionsPath, "exceptions", "", "fichier exceptions.yaml : défauts connus et acceptés (règle + objets nommés, justification, approbateur, date, échéance 12 mois au plus) ; ils sortent du score « avec exceptions » mais restent listés")
 	fl.StringVar(&baselinePath, "baseline", "", "rapport JSON d'un audit précédent (analyze -o) : le rapport HTML affiche la tendance (flèche par règle et par exigence, score avant/après, défauts apparus et corrigés) ; sans cette option, rien ne change")
 	fl.StringVar(&csvDelim, "csv-delimiter", ";", "séparateur CSV : ; (Excel en français), , ou tab")

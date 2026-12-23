@@ -255,7 +255,11 @@ func ReadInput(r io.Reader) (Input, error) {
 		return dec.Decode(&skip)
 	})
 	if err == nil {
-		if _, e := dec.Token(); !errors.Is(e, io.EOF) {
+		switch _, e := dec.Token(); {
+		case errors.Is(e, io.EOF):
+		case e != nil: // lecture interrompue : fichier chiffré tronqué ou altéré
+			err = e
+		default:
 			err = errors.New("données après la fin du document")
 		}
 	}

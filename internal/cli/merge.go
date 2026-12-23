@@ -23,8 +23,8 @@ import (
 	"github.com/adham-baomar/rempart/internal/rules"
 )
 
-func newMergeCommand(_ *app) *cobra.Command {
-	var rulesDir, output, htmlOut, format, exceptionsPath, matrixOut string
+func newMergeCommand(a *app) *cobra.Command {
+	var rulesDir, output, htmlOut, format, exceptionsPath, matrixOut, identity string
 	var emergency []string
 	cmd := &cobra.Command{
 		Use:   "merge <foret1.json> <foret2.json>...",
@@ -57,9 +57,10 @@ func newMergeCommand(_ *app) *cobra.Command {
 					return err
 				}
 			}
+			opener := &inputOpener{identity: identity, secrets: a.secrets()}
 			var inputs []enterprise.ForestInput
 			for _, path := range args {
-				fi, err := analyzeForestFile(path, engine, emergency)
+				fi, err := analyzeForestFile(opener, path, engine, emergency)
 				if err != nil {
 					return err
 				}
@@ -109,6 +110,7 @@ func newMergeCommand(_ *app) *cobra.Command {
 	fl.StringVar(&rulesDir, "rules-dir", "", "répertoire de règles YAML supplémentaires")
 	fl.StringVar(&format, "format", "text", "sortie standard : text, json ou html")
 	fl.StringVarP(&output, "output", "o", "", "écrire aussi le rapport d'entreprise JSON dans ce fichier (droits 0600)")
+	fl.StringVar(&identity, "identity", "", identityHelp)
 	fl.StringVar(&exceptionsPath, "exceptions", "", "fichier exceptions.yaml : seules les exceptions RMP-ENT sont appliquées")
 	fl.StringVar(&matrixOut, "matrix-csv", "", "écrire aussi la matrice de conformité des constats d'entreprise au format CSV (droits 0600)")
 	fl.StringVar(&htmlOut, "html", "", "écrire aussi le rapport d'entreprise HTML dans ce fichier (droits 0600)")
@@ -117,13 +119,8 @@ func newMergeCommand(_ *app) *cobra.Command {
 }
 
 // analyzeForestFile lit une collecte (forêt ou domaine) et l'analyse.
-func analyzeForestFile(path string, engine *rules.Engine, emergency []string) (enterprise.ForestInput, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return enterprise.ForestInput{}, newUsageError("fichier illisible : %v", err)
-	}
-	defer f.Close()
-	in, err := model.ReadInput(f)
+func analyzeForestFile(opener *inputOpener, path string, engine *rules.Engine, emergency []string) (enterprise.ForestInput, error) {
+	in, err := opener.open(path)
 	if err != nil {
 		return enterprise.ForestInput{}, fmt.Errorf("%s : %w", path, err)
 	}
