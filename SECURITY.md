@@ -36,6 +36,7 @@ l'usage de `--insecure-skip-verify`, qui désactive volontairement la vérificat
 
 ## Bonnes pratiques
 
-- Vérifiez l'empreinte SHA-256 du binaire avec le fichier `SHA256SUMS` de la version.
+- Vérifiez la signature de `SHA256SUMS` puis l'empreinte du binaire
+  (voir `docs/RELEASE-SIGNING.md`).
 - Conservez snapshots et rapports comme des documents confidentiels.
 - Relisez chaque script de correction et lancez-le d'abord sans `-Apply`.

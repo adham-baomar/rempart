@@ -6,8 +6,9 @@ embarqués. Il n'a besoin d'aucune connexion Internet, ni pour s'installer, ni p
 ## 1. Vérifier l'intégrité de l'archive
 
 Les empreintes SHA-256 sont dans `SHA256SUMS`. Elles garantissent que les fichiers n'ont pas été
-altérés depuis leur construction ; elles ne remplacent pas une signature. Comparez aussi
-`SHA256SUMS` avec la valeur publiée sur la page de la version, depuis une machine connectée.
+altérés depuis leur construction ; elles ne remplacent pas une signature. Depuis la machine
+connectée, vérifiez d'abord la signature de l'archive (`SHA256SUMS.sig` de la page de la
+version, procédure `docs/RELEASE-SIGNING.md` du dépôt).
 
 Windows (PowerShell) :
 

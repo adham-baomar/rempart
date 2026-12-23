@@ -7,6 +7,8 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ### Ajouté
 
+- Signature des versions : `SHA256SUMS` signé hors ligne (Ed25519, `ssh-keygen`), scripts
+  `sign-release.sh`, `verify-release.sh` et `verify-release.ps1` (`docs/RELEASE-SIGNING.md`).
 - Constats d'entreprise au catalogue (RMP-ENT-001 à 005) : `rempart merge --exceptions` et
   `--matrix-csv`, matrice de conformité dans les rapports texte, JSON et HTML.
 - `rempart merge` : chemins à travers les approbations (RMP-ENT-004, d'un compte d'une forêt vers
