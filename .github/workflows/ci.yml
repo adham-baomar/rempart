@@ -75,6 +75,9 @@ jobs:
       - name: Tests (Windows)
         if: runner.os == 'Windows'
         run: go test -count=1 ./...
+      - name: Scripts de signature des versions
+        shell: bash
+        run: ./scripts/test-release-signature.sh
       - name: Fuzzing court du décodeur de descripteurs de sécurité
         if: runner.os == 'Linux'
         run: go test -run '^$' -fuzz FuzzParseSecurityDescriptor -fuzztime 30s ./internal/winsec
