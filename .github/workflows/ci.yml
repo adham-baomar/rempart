@@ -47,6 +47,12 @@ jobs:
           GOOS=darwin go vet ./...
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: gosec
+        # Exclusions : G115 (conversions des encodeurs binaires, bornées par le
+        # format), G304 (chemins fournis par l'utilisateur de la ligne de
+        # commande), G401/G501/G505 (MD5 et SHA-1 imposés par le channel
+        # binding, OCSP et les empreintes de certificats).
+        run: go run github.com/securego/gosec/v2/cmd/gosec@v2.31.0 -quiet -severity medium -confidence medium -exclude=G115,G304,G401,G501,G505 ./...
 
   test:
     name: Tests (${{ matrix.os }})

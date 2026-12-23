@@ -3,6 +3,14 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+### Ajouté
+
+- Fuzzing des analyseurs SYSVOL (INF, GPP, registry.pol, audit, scripts) et des éléments
+  `winsec` (SID, GUID, ACE, ACL), en complément du descripteur de sécurité complet.
+- CI : analyse statique gosec (version 2.31.0).
+
 ## [2.0.0] - 2026-12-19
 
 Version 2.0 : conformité ANSSI/CIS, graphe d'attaque multi-sauts, traçabilité, vues d'entreprise et
