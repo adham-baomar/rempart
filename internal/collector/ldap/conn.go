@@ -581,7 +581,7 @@ func captureVerification(cfg *tls.Config) (*tls.Config, func() error) {
 	}
 	var verr error
 	c := cfg.Clone()
-	c.InsecureSkipVerify = true //nolint:gosec // la vérification complète est faite dans VerifyConnection
+	c.InsecureSkipVerify = true // #nosec G402 -- la vérification complète est faite dans VerifyConnection
 	c.VerifyConnection = func(cs tls.ConnectionState) error {
 		if len(cs.PeerCertificates) == 0 {
 			verr = errors.New("le DC n'a présenté aucun certificat")
