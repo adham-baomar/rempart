@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"time"
 
 	"github.com/adham75/rempart/internal/winsec"
@@ -176,11 +177,7 @@ func (s *Snapshot) WriteJSON(w io.Writer, indent bool) error {
 		s.SchemaVersion = SchemaVersion
 	}
 	bw := bufio.NewWriterSize(w, 1<<20)
-	enc := json.NewEncoder(bw)
-	if indent {
-		enc.SetIndent("", "  ")
-	}
-	if err := enc.Encode(s); err != nil {
+	if err := writeStream(bw, s, indent); err != nil {
 		return fmt.Errorf("écriture du snapshot : %w", err)
 	}
 	return bw.Flush()
@@ -190,16 +187,23 @@ func (s *Snapshot) WriteJSON(w io.Writer, indent bool) error {
 func ReadSnapshot(r io.Reader) (*Snapshot, error) {
 	dec := json.NewDecoder(bufio.NewReaderSize(r, 1<<20))
 	var s Snapshot
-	if err := dec.Decode(&s); err != nil {
-		return nil, fmt.Errorf("lecture du snapshot : %w", err)
+	if err := readValue(dec, reflect.ValueOf(&s).Elem()); err != nil {
+		return nil, fmt.Errorf("lecture du snapshot : %w", unexpectedEOF(err))
 	}
-	switch {
-	case s.SchemaVersion == 0:
-		return nil, errors.New("fichier sans schema_version : ce n'est pas un snapshot rempart")
-	case s.SchemaVersion > SchemaVersion:
-		return nil, fmt.Errorf("snapshot au format %d, plus récent que ce binaire (format %d) : mettre rempart à jour", s.SchemaVersion, SchemaVersion)
-	case s.SchemaVersion < SchemaVersion:
-		return nil, fmt.Errorf("snapshot au format %d, plus pris en charge (format %d) : refaire la collecte", s.SchemaVersion, SchemaVersion)
+	if err := checkSnapshotVersion(s.SchemaVersion); err != nil {
+		return nil, err
 	}
 	return &s, nil
+}
+
+func checkSnapshotVersion(v int) error {
+	switch {
+	case v == 0:
+		return errors.New("fichier sans schema_version : ce n'est pas un snapshot rempart")
+	case v > SchemaVersion:
+		return fmt.Errorf("snapshot au format %d, plus récent que ce binaire (format %d) : mettre rempart à jour", v, SchemaVersion)
+	case v < SchemaVersion:
+		return fmt.Errorf("snapshot au format %d, plus pris en charge (format %d) : refaire la collecte", v, SchemaVersion)
+	}
+	return nil
 }

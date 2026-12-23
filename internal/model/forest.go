@@ -13,11 +13,11 @@ package model
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -176,11 +176,7 @@ func (b *ForestBundle) WriteJSON(w io.Writer, indent bool) error {
 		}
 	}
 	bw := bufio.NewWriterSize(w, 1<<20)
-	enc := json.NewEncoder(bw)
-	if indent {
-		enc.SetIndent("", "  ")
-	}
-	if err := enc.Encode(b); err != nil {
+	if err := writeStream(bw, b, indent); err != nil {
 		return fmt.Errorf("écriture du fichier de forêt : %w", err)
 	}
 	return bw.Flush()
@@ -220,34 +216,78 @@ func (in Input) Select(name string) (*Snapshot, error) {
 }
 
 // ReadInput lit un snapshot de domaine ou un fichier de forêt et vérifie sa
-// version (celle du fichier et celle de chaque snapshot).
+// version (celle du fichier et celle de chaque snapshot). Le fichier est décodé
+// en flux : il n'est jamais chargé d'un bloc en mémoire.
 func ReadInput(r io.Reader) (Input, error) {
-	data, err := io.ReadAll(bufio.NewReaderSize(r, 1<<20))
+	var (
+		s              Snapshot
+		b              ForestBundle
+		kind           string
+		meta, forest   json.RawMessage
+		dec            = json.NewDecoder(bufio.NewReaderSize(r, 1<<20))
+		snapshot       = reflect.ValueOf(&s).Elem()
+		fields, stream = streamFields(snapshot.Type())
+	)
+	if !stream {
+		return Input{}, errors.New("lecture du snapshot : format interne non pris en charge")
+	}
+	if err := expectDelim(dec, '{'); err != nil {
+		return Input{}, fmt.Errorf("lecture du snapshot : %w", err)
+	}
+	// Le type du fichier n'est connu qu'à la lecture de « kind » : « meta » et
+	// « forest », présents dans les deux formats avec des types différents ou
+	// non, sont gardés bruts (ils sont petits) et décodés à la fin.
+	err := readObject(dec, func(key string) error {
+		switch {
+		case strings.EqualFold(key, "kind"):
+			return dec.Decode(&kind)
+		case strings.EqualFold(key, "domains"):
+			return readValue(dec, reflect.ValueOf(&b.Domains).Elem())
+		case strings.EqualFold(key, "meta"):
+			return dec.Decode(&meta)
+		case strings.EqualFold(key, "forest"):
+			return dec.Decode(&forest)
+		}
+		if f, ok := lookupField(fields, key); ok {
+			return readValue(dec, snapshot.Field(f.index))
+		}
+		var skip json.RawMessage
+		return dec.Decode(&skip)
+	})
+	if err == nil {
+		if _, e := dec.Token(); !errors.Is(e, io.EOF) {
+			err = errors.New("données après la fin du document")
+		}
+	}
 	if err != nil {
 		return Input{}, fmt.Errorf("lecture du snapshot : %w", err)
 	}
-	var probe struct {
-		SchemaVersion int    `json:"schema_version"`
-		Kind          string `json:"kind"`
+	decode := func(raw json.RawMessage, v any) error {
+		if raw == nil {
+			return nil
+		}
+		if err := json.Unmarshal(raw, v); err != nil {
+			return fmt.Errorf("lecture du snapshot : %w", err)
+		}
+		return nil
 	}
-	if err := json.Unmarshal(data, &probe); err != nil {
-		return Input{}, fmt.Errorf("lecture du snapshot : %w", err)
-	}
-	switch probe.Kind {
+	switch kind {
 	case "":
-		s, err := ReadSnapshot(bytes.NewReader(data))
-		if err != nil {
+		if err := errors.Join(decode(meta, &s.Meta), decode(forest, &s.Forest)); err != nil {
 			return Input{}, err
 		}
-		return Input{Snapshot: s}, nil
+		if err := checkSnapshotVersion(s.SchemaVersion); err != nil {
+			return Input{}, err
+		}
+		return Input{Snapshot: &s}, nil
 	case KindForest:
-		if err := checkVersion(probe.SchemaVersion, "fichier de forêt"); err != nil {
+		if err := checkVersion(s.SchemaVersion, "fichier de forêt"); err != nil {
 			return Input{}, err
 		}
-		var b ForestBundle
-		if err := json.Unmarshal(data, &b); err != nil {
-			return Input{}, fmt.Errorf("lecture du fichier de forêt : %w", err)
+		if err := errors.Join(decode(meta, &b.Meta), decode(forest, &b.Forest)); err != nil {
+			return Input{}, err
 		}
+		b.SchemaVersion, b.Kind = s.SchemaVersion, kind
 		if len(b.Domains) == 0 {
 			return Input{}, errors.New("fichier de forêt sans aucun domaine collecté")
 		}
@@ -261,7 +301,7 @@ func ReadInput(r io.Reader) (Input, error) {
 		}
 		return Input{Forest: &b}, nil
 	default:
-		return Input{}, fmt.Errorf("type de fichier %q inconnu : mettre rempart à jour", probe.Kind)
+		return Input{}, fmt.Errorf("type de fichier %q inconnu : mettre rempart à jour", kind)
 	}
 }
 
