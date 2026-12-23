@@ -48,8 +48,10 @@ sha256sum -c SHA256SUMS
 |---|---|
 | `rempart.exe`, `rempart-linux-amd64` | binaires (CGO désactivé) |
 | `SHA256SUMS` | empreintes de tous les fichiers de l'archive |
+| `README.md` | documentation complète |
+| `QUICKSTART.md` | guide de prise en main |
 | `RULES.md` | catalogue des règles |
 | `exceptions.example.yaml` | modèle de fichier d'exceptions (acceptation de risque) |
 | `schemas/` | schémas JSON des règles et des rapports |
 | `demo/` | deux collectes factices pour essayer `rempart merge` |
-| `CHANGELOG.md`, `LICENSE`, `SECURITY.md` | historique, licence, signalement de vulnérabilité |
+| `CHANGELOG.md`, `CONTRIBUTING.md`, `LICENSE`, `SECURITY.md` | historique, contribution, licence, signalement de vulnérabilité |

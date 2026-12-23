@@ -18,9 +18,12 @@ cp "$builds/rempart_windows_amd64/rempart.exe" "$dir/rempart.exe"
 cp "$builds/rempart_linux_amd64/rempart" "$dir/rempart-linux-amd64"
 cp "$root/docs/AIRGAP.md" "$dir/LISEZMOI-AIRGAP.md"
 cp "$root/docs/QUICKSTART.md" "$root/docs/RULES.md" "$root/docs/exceptions.example.yaml" "$dir/"
-cp "$root/CHANGELOG.md" "$root/LICENSE" "$root/SECURITY.md" "$root/README.md" "$dir/"
+cp "$root/CHANGELOG.md" "$root/CONTRIBUTING.md" "$root/LICENSE" "$root/SECURITY.md" "$root/README.md" "$dir/"
 cp "$root"/schemas/*.json "$dir/schemas/"
 cp "$root"/docs/demo/*.json "$dir/demo/"
+# Les liens relatifs du dépôt (docs/…) deviennent ceux de l'archive, à plat.
+sed -i 's|](docs/AIRGAP\.md)|](LISEZMOI-AIRGAP.md)|g; s|](docs/|](|g' "$dir/README.md"
+sed -i 's|](\.\./README\.md)|](README.md)|g' "$dir/QUICKSTART.md"
 (cd "$dir" && find . -type f ! -name SHA256SUMS | sort | sed 's|^\./||' | xargs sha256sum > SHA256SUMS)
 (cd "$stage" && zip -qr "$out/$name.zip" "$name")
 echo "$out/$name.zip"
