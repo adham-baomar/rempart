@@ -23,12 +23,14 @@ import (
 	"strings"
 	"time"
 
+	"filippo.io/age"
 	"github.com/spf13/cobra"
 
 	"github.com/adham-baomar/rempart/internal/collector"
 	ldapc "github.com/adham-baomar/rempart/internal/collector/ldap"
 	"github.com/adham-baomar/rempart/internal/fsutil"
 	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/snapcrypt"
 )
 
 type collectFlags struct {
@@ -65,6 +67,8 @@ type collectFlags struct {
 	output string
 	pretty bool
 	force  bool
+	// encryptTo : clés publiques (ou fichiers) pour chiffrer le snapshot.
+	encryptTo []string
 }
 
 func newCollectCommand(a *app) *cobra.Command {
@@ -127,6 +131,7 @@ saisie masquée.`,
 
 	fl.StringVarP(&f.output, "output", "o", "", "fichier de sortie (défaut : rempart-<domaine>-<date>.json, rempart-foret-<racine>-<date>.json avec --forest)")
 	fl.BoolVar(&f.pretty, "pretty", false, "JSON indenté (fichier plus gros)")
+	fl.StringArrayVar(&f.encryptTo, "encrypt-to", nil, "chiffrer le snapshot pour cette clé publique (« age1… » ou fichier .pub de « rempart keygen » ; répétable) ; ce poste ne pourra pas le relire")
 	fl.BoolVar(&f.force, "force", false, "écraser le fichier de sortie s'il existe")
 	return cmd
 }
@@ -210,6 +215,11 @@ func (a *app) runCollect(cmd *cobra.Command, f collectFlags) error {
 	if err != nil {
 		return err
 	}
+	// Avant toute connexion : une clé illisible ne doit pas coûter une collecte.
+	to, err := snapcrypt.Recipients(f.encryptTo)
+	if err != nil {
+		return newUsageError("--encrypt-to : %v", err)
+	}
 	if f.output != "" && !f.force {
 		if _, err := os.Stat(f.output); err == nil {
 			return newUsageError("%s existe déjà (utiliser --force pour l'écraser)", f.output)
@@ -232,9 +242,9 @@ func (a *app) runCollect(cmd *cobra.Command, f collectFlags) error {
 		}
 		out := f.output
 		if out == "" {
-			out = defaultForestName(b)
+			out = defaultForestName(b) + encryptedSuffix(to)
 		}
-		if err := writeJSONFile(out, func(w io.Writer) error { return b.WriteJSON(w, f.pretty) }, f.force || f.output == ""); err != nil {
+		if err := writeJSONFile(out, sealed(to, func(w io.Writer) error { return b.WriteJSON(w, f.pretty) }), f.force || f.output == ""); err != nil {
 			return err
 		}
 		printForestSummary(a.stdout, b, out)
@@ -248,9 +258,9 @@ func (a *app) runCollect(cmd *cobra.Command, f collectFlags) error {
 
 	out := f.output
 	if out == "" {
-		out = defaultSnapshotName(snap)
+		out = defaultSnapshotName(snap) + encryptedSuffix(to)
 	}
-	if err := writeSnapshotFile(out, snap, f.pretty, f.force || f.output == ""); err != nil {
+	if err := writeSnapshotFile(out, snap, f.pretty, f.force || f.output == "", to...); err != nil {
 		return err
 	}
 	printCollectSummary(a.stdout, snap, out)
@@ -277,8 +287,33 @@ func defaultSnapshotName(s *model.Snapshot) string {
 
 // writeSnapshotFile écrit de façon atomique (fichier temporaire puis
 // renommage) avec des droits restreints : le snapshot décrit tout l'annuaire.
-func writeSnapshotFile(path string, s *model.Snapshot, pretty, overwrite bool) error {
-	return writeJSONFile(path, func(w io.Writer) error { return s.WriteJSON(w, pretty) }, overwrite)
+func writeSnapshotFile(path string, s *model.Snapshot, pretty, overwrite bool, to ...age.Recipient) error {
+	return writeJSONFile(path, sealed(to, func(w io.Writer) error { return s.WriteJSON(w, pretty) }), overwrite)
+}
+
+func encryptedSuffix(to []age.Recipient) string {
+	if len(to) == 0 {
+		return ""
+	}
+	return ".age"
+}
+
+// sealed chiffre ce que write produit, au fil de l'eau ; sans destinataire,
+// write est rendu tel quel.
+func sealed(to []age.Recipient, write func(io.Writer) error) func(io.Writer) error {
+	if len(to) == 0 {
+		return write
+	}
+	return func(w io.Writer) error {
+		enc, err := snapcrypt.Encrypt(w, to)
+		if err != nil {
+			return fmt.Errorf("chiffrement : %w", err)
+		}
+		if err := write(enc); err != nil {
+			return err
+		}
+		return enc.Close()
+	}
 }
 
 // writeJSONFile écrit le fichier path avec write, de façon atomique.

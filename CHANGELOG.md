@@ -7,6 +7,8 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ### Ajouté
 
+- Chiffrement des snapshots : `rempart keygen`, `collect --encrypt-to`, `--identity` pour
+  `analyze`, `inspect` et `merge` (format age, clés hybrides X25519 + ML-KEM-768).
 - Signature des versions : `SHA256SUMS` signé hors ligne (Ed25519, `ssh-keygen`), scripts
   `sign-release.sh`, `verify-release.sh` et `verify-release.ps1` (`docs/RELEASE-SIGNING.md`).
 - Constats d'entreprise au catalogue (RMP-ENT-001 à 005) : `rempart merge --exceptions` et

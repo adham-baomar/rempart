@@ -10,7 +10,6 @@ package cli
 import (
 	"fmt"
 	"io"
-	"os"
 	"sort"
 	"strings"
 
@@ -22,18 +21,14 @@ import (
 
 func newInspectCommand(a *app) *cobra.Command {
 	var tier0OUs, tier1OUs, tier2OUs, emergency []string
-	var domain string
+	var domain, identity string
 	cmd := &cobra.Command{
 		Use:   "inspect <snapshot.json>",
 		Short: "Affiche les données enrichies d'un snapshot (sans connexion au domaine)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			f, err := os.Open(args[0])
-			if err != nil {
-				return newUsageError("snapshot illisible : %v", err)
-			}
-			defer f.Close()
-			in, err := model.ReadInput(f)
+			opener := &inputOpener{identity: identity, secrets: a.secrets()}
+			in, err := opener.open(args[0])
 			if err != nil {
 				return err
 			}
@@ -61,6 +56,7 @@ func newInspectCommand(a *app) *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&identity, "identity", "", identityHelp)
 	cmd.Flags().StringVar(&domain, "domain", "", "collecte de forêt : n'afficher que ce domaine")
 	cmd.Flags().StringArrayVar(&tier1OUs, "tier1-ou", nil, "DN d'une UO Tier 1 (répétable) ; remplace la détection automatique")
 	cmd.Flags().StringArrayVar(&tier0OUs, "tier0-ou", nil, "DN d'une UO Tier 0 (répétable) ; remplace la détection automatique")
