@@ -3,7 +3,10 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [2.1.0] - 2026-12-23
+
+Version 2.1 : chiffrement des snapshots, signature des versions, chemins à travers les approbations,
+mémoire réduite à grande échelle. 125 règles de domaine et 5 constats d'entreprise.
 
 ### Ajouté
 
@@ -28,6 +31,13 @@ selon [SemVer](https://semver.org/lang/fr/).
 - Module Go renommé `github.com/adham-baomar/rempart`.
 - Snapshot et fichier de forêt écrits et lus en flux, format inchangé. À 500 000 objets, le pic
   mémoire passe de 7,2 à 1,9 Go à la lecture et de 5,1 à 2,8 Go à l'écriture.
+
+### Limites connues
+
+- Les chemins à travers les approbations (RMP-ENT-004 et 005) n'ont été testés que sur des
+  collectes factices (`docs/demo/`), jamais entre deux forêts réelles.
+- Seuls les snapshots peuvent être chiffrés : les rapports restent en clair.
+- L'état du locataire Entra ID n'est pas lu.
 
 ## [2.0.1] - 2026-12-23
 
