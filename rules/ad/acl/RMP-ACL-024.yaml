@@ -1,0 +1,67 @@
+# rules/ad/acl/RMP-ACL-024.yaml
+id: RMP-ACL-024
+schema_version: 1
+revision: 1
+status: stable
+title: Chemin vers le Tier 0 passant par un administrateur local imposé par GPO
+description: >
+  Un principal non privilégié atteint le Tier 0 en étant ajouté par GPO au
+  groupe Administrateurs local d'un ordinateur : il prend le contrôle de la
+  machine et de son compte, puis suit les droits de ce compte (ou la machine est
+  elle-même du Tier 0). Les administrateurs ajoutés à la main et les sessions
+  ouvertes ne sont pas collectés. Le chemin rapporté est le plus court ; les
+  chemins qui ne tiennent que par une condition non vérifiée sont affichés sans
+  compter dans le score.
+i18n:
+  en:
+    title: Path to Tier 0 through a GPO-enforced local administrator
+category: acl_delegation
+severity: high
+anssi_level: 2
+weight: 8
+saturation: 3
+tiering: any
+tags: [acl, tier0, attack-path, gpo, local-admin]
+references:
+  mitre:
+    - T1078.002
+    - T1484.001
+target:
+  collection: attack_paths
+  requires: [ldap, ldap_sd, smb_gpo_content]
+condition:
+  engine: expr
+  # Chemins certains uniquement : les chemins conditionnels sont affichés dans
+  # le rapport (section « Chemins d'attaque ») mais ne comptent pas.
+  where: |
+    obj.viaLocalAdmin && !obj.conditional && !obj.sourceForeignAdmin
+evidence:
+  fields:
+    - name
+    - sourceKind
+    - target
+    - length
+    - steps
+  message: >-
+    {{ .name }} ({{ .sourceKind }}) atteint {{ .target }} en {{ .length }} pas : {{ join .steps " ; " }}.
+remediation:
+  summary: >
+    Retirer le principal du groupe Administrateurs local dans la GPO citée
+    (groupes restreints ou préférences), ou réserver l'administration de la
+    machine à un groupe du même tier. Couper sinon le maillon suivant du chemin.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules GroupPolicy
+    <#
+    .SYNOPSIS
+        RMP-ACL-024 - Liste les GPO et leurs liens.
+    .DESCRIPTION
+        Lecture seule : aucun changement n'est effectué. La GPO à corriger est
+        nommée dans les pas du constat.
+    #>
+    [CmdletBinding()]
+    param()
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    Get-GPO -All | Select-Object DisplayName, GpoStatus, ModificationTime | Format-Table -AutoSize

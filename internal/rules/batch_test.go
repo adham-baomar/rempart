@@ -1083,6 +1083,13 @@ func batchCases() []batchCase {
 			}),
 			path("ok_conditional", func(p *enrich.ControlPath) { p.Techniques, p.ViaADCS, p.Conditional = []string{"adcs"}, true, true }),
 		), []string{"hit_esc"}, "hit_esc (group) atteint Domain Admins en 1 pas"},
+		{"RMP-ACL-024", attackPaths(
+			path("hit_admin", func(p *enrich.ControlPath) { p.Techniques, p.ViaLocalAdmin = []string{"localadmin"}, true }),
+			path("ok_conditional", func(p *enrich.ControlPath) {
+				p.Techniques, p.ViaLocalAdmin, p.Conditional = []string{"localadmin"}, true, true
+			}),
+			path("ok_adcs", func(p *enrich.ControlPath) { p.Techniques, p.ViaADCS = []string{"adcs"}, true }),
+		), []string{"hit_admin"}, "hit_admin (group) atteint Domain Admins en 1 pas"},
 		{"RMP-ACL-003", paths(
 			path("hit_helpdesk", func(p *enrich.ControlPath) {}),
 			path("ok_dcsync", func(p *enrich.ControlPath) { p.DCSync = true }),
@@ -1392,8 +1399,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 124 {
-		t.Errorf("%d règles intégrées, 124 attendues", len(rs))
+	if len(rs) != 125 {
+		t.Errorf("%d règles intégrées, 125 attendues", len(rs))
 	}
 }
 

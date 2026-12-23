@@ -7,6 +7,8 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ### Ajouté
 
+- Graphe d'attaque : les administrateurs locaux imposés par GPO prennent le contrôle des
+  ordinateurs visés (hors DC). Nouvelle règle RMP-ACL-024 (125 règles).
 - Fuzzing des analyseurs SYSVOL (INF, GPP, registry.pol, audit, scripts) et des éléments
   `winsec` (SID, GUID, ACE, ACL), en complément du descripteur de sécurité complet.
 - CI : analyse statique gosec (version 2.31.0).
@@ -15,6 +17,7 @@ selon [SemVer](https://semver.org/lang/fr/).
 
 ### Modifié
 
+- Module Go renommé `github.com/adham-baomar/rempart`.
 - Snapshot et fichier de forêt écrits et lus en flux, format inchangé. À 500 000 objets, le pic
   mémoire passe de 7,2 à 1,9 Go à la lecture et de 5,1 à 2,8 Go à l'écriture.
 

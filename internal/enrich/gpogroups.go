@@ -44,6 +44,9 @@ const (
 	SourceGroupPreferences = "preferences"
 )
 
+// sidLocalAdministrators : groupe BUILTIN\Administrateurs.
+const sidLocalAdministrators = "S-1-5-32-544"
+
 // localGroupRoles : groupes BUILTIN suivis et leur rôle.
 var localGroupRoles = map[string]string{
 	"S-1-5-32-544": "admin",
@@ -131,6 +134,11 @@ type GPOLocalGroup struct {
 	Tier1HostsCount   int      `json:"tier1HostsCount" expr:"tier1HostsCount"`
 	OtherHosts        []string `json:"otherHosts" expr:"otherHosts"`
 	OtherHostsCount   int      `json:"otherHostsCount" expr:"otherHostsCount"`
+
+	// admins et hosts alimentent le graphe d'attaque (hops.go) : membres
+	// résolus ajoutés au groupe Administrateurs local et ordinateurs atteints.
+	admins []string
+	hosts  []*Computer
 }
 
 // localGroupTarget décrit le groupe visé par une ligne de GPO.
@@ -418,6 +426,10 @@ func enrichGPOLocalGroups(snap *model.Snapshot, d *Directory, t *Tiering, comput
 				o.Members = append(o.Members, rt.name)
 				if local || rt.service {
 					continue
+				}
+				if e.target.sid == sidLocalAdministrators && rt.resolved && rt.sid != "" {
+					o.admins = append(o.admins, rt.sid)
+					o.hosts = hosts
 				}
 				if !rt.privileged {
 					o.OutsideTier0 = append(o.OutsideTier0, rt.name)

@@ -120,6 +120,21 @@ func TestEnrichGPOLocalGroups(t *testing.T) {
 		t.Errorf("GPO examinées : %d", r.Examined["gpo_local_groups"])
 	}
 
+	// Graphe d'attaque : Utilisateurs du domaine, administrateurs par GPO d'un
+	// serveur Tier 0, l'atteignent ; préférence ciblée, donc conditionnel.
+	var open *ControlPath
+	// Sans les modèles AD CS, qui donnent à ce principal un chemin certain.
+	paths := r.Directory.AttackPaths(r.ControlEdges, r.Directory.HopEdges(snap, nil, nil, nil, r.GPOLocalGroups))
+	for i := range paths {
+		if paths[i].Name == "Domain Users" {
+			open = &paths[i]
+		}
+	}
+	if open == nil || !open.ViaLocalAdmin || !open.Conditional || !open.OpenToAll || open.Length != 1 ||
+		(open.Target != "CA01$" && open.Target != "SRV-T0$") {
+		t.Errorf("administrateur local dans le graphe : %+v", open)
+	}
+
 	// Sans UO Tier 1 : BelowTier1 vide.
 	snap2 := tier1Snapshot(t)
 	snap2.Containers.GPOs = append(snap2.Containers.GPOs, snap.Containers.GPOs[len(snap.Containers.GPOs)-2])

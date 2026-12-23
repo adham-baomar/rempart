@@ -107,7 +107,7 @@ func TestAttackPathUnconstrained(t *testing.T) {
 	}
 	// Avec une sonde de coercition positive sur DC01.
 	hops := r.Directory.HopEdges(snap, r.Templates, r.Authorities,
-		[]DCHardening{{Name: "DC01$", CoercionProbed: true, CoercionExposed: []string{"MS-EFSR (\\pipe\\lsarpc)"}}})
+		[]DCHardening{{Name: "DC01$", CoercionProbed: true, CoercionExposed: []string{"MS-EFSR (\\pipe\\lsarpc)"}}}, nil)
 	paths := r.Directory.AttackPaths(r.ControlEdges, hops)
 	var got *ControlPath
 	for i := range paths {
@@ -119,7 +119,7 @@ func TestAttackPathUnconstrained(t *testing.T) {
 		t.Errorf("sonde positive : %+v", got)
 	}
 	// Sonde négative : toujours conditionnel, avec une autre note.
-	hops = r.Directory.HopEdges(snap, r.Templates, r.Authorities, []DCHardening{{Name: "DC01$", CoercionProbed: true}})
+	hops = r.Directory.HopEdges(snap, r.Templates, r.Authorities, []DCHardening{{Name: "DC01$", CoercionProbed: true}}, nil)
 	for _, p := range r.Directory.AttackPaths(r.ControlEdges, hops) {
 		if p.Name == "APP01$" && (!p.Conditional || !strings.Contains(p.ConditionalNotes[0], "aucune interface")) {
 			t.Errorf("sonde négative : %+v", p)
@@ -271,5 +271,47 @@ func TestAttackPathESC5IgnoresCAHost(t *testing.T) {
 	}
 	if p := findPath(r, "alice"); p == nil || !strings.Contains(p.Steps[0], "ESC5") {
 		t.Errorf("alice : %+v", p)
+	}
+}
+
+// Administrateur local imposé par GPO : un hôte Tier 0 est une cible, un hôte
+// ordinaire ne sert que de relais, les DC sont ignorés.
+func TestAttackPathLocalAdmin(t *testing.T) {
+	snap := attackSnapshot(t)
+	r := Build(snap, collectNow)
+	admin := sidSvc.String()
+	hosts := func(tier string) []*Computer {
+		var out []*Computer
+		for i := range r.Computers {
+			c := r.Computers[i]
+			if c.SAMAccountName == "SRV01$" || c.DomainController {
+				c.Tier = tier
+				out = append(out, &c)
+			}
+		}
+		return out
+	}
+	run := func(tier string, filtered bool) []ControlPath {
+		g := []GPOLocalGroup{{GPO: "Admins", Filtered: filtered, admins: []string{admin}, hosts: hosts(tier)}}
+		return r.Directory.AttackPaths(r.ControlEdges, r.Directory.HopEdges(snap, nil, nil, nil, g))
+	}
+	find := func(ps []ControlPath) *ControlPath {
+		for i := range ps {
+			if ps[i].Name == "svc_pki" {
+				return &ps[i]
+			}
+		}
+		return nil
+	}
+	p := find(run(Tier0, false))
+	if p == nil || p.Length != 1 || p.Target != "SRV01$" || !p.ViaLocalAdmin || p.ViaKerberos || p.Conditional ||
+		!strings.Contains(p.Steps[0], "svc_pki : administrateur local (GPO Admins) sur SRV01$") {
+		t.Fatalf("hôte Tier 0 : %+v", p)
+	}
+	if p := find(run(Tier0, true)); p == nil || !p.Conditional {
+		t.Errorf("préférence ciblée : %+v", p)
+	}
+	if p := find(run(Tier1, false)); p != nil {
+		t.Errorf("hôte ordinaire sans suite : %+v", p)
 	}
 }

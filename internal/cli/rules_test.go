@@ -15,13 +15,13 @@ import (
 
 func TestRulesText(t *testing.T) {
 	code, out, errOut := run(t, "rules")
-	if code != ExitOK || !strings.Contains(out, "RMP-PKI-010") || !strings.Contains(out, "124 règles") ||
+	if code != ExitOK || !strings.Contains(out, "RMP-PKI-010") || !strings.Contains(out, "125 règles") ||
 		!strings.Contains(out, "Comptes privilégiés\n") {
 		t.Fatalf("code %d : %s / %s", code, out, errOut)
 	}
 	code, out, _ = run(t, "rules", "--format", "json")
 	var rs []map[string]any
-	if code != ExitOK || json.Unmarshal([]byte(out), &rs) != nil || len(rs) != 124 {
+	if code != ExitOK || json.Unmarshal([]byte(out), &rs) != nil || len(rs) != 125 {
 		t.Errorf("json : code %d, %d règles", code, len(rs))
 	}
 	if code, _, _ := run(t, "rules", "--format", "pdf"); code != ExitUsage {
