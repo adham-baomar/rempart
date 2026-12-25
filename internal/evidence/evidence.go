@@ -40,6 +40,7 @@ type Set struct {
 	// subjects : par SID de détenteur, les comptes non privilégiés qui
 	// exercent ses droits (lui-même, ou ses membres).
 	subjects map[string][]string
+	graph    enrich.Graph
 }
 
 // Paths est le nombre de chemins ouverts.
@@ -75,7 +76,7 @@ func Build(snap *model.Snapshot, er *enrich.Result) *Set {
 	}
 	objects := objectsByDN(snap)
 
-	s := &Set{Domain: snap.Domain.DNSName, subjects: map[string][]string{}}
+	s := &Set{Domain: snap.Domain.DNSName, subjects: map[string][]string{}, graph: er.AttackGraph()}
 	seen := map[string]bool{}
 	for _, list := range [][]enrich.ControlPath{er.ControlPaths, er.AttackPaths} {
 		for _, cp := range list {
