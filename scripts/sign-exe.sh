@@ -19,6 +19,9 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 if [ -z "${CODESIGN_PASS:-}" ]; then
   read -rsp "Phrase de passe de la clé de signature : " CODESIGN_PASS; echo
 fi
+export CODESIGN_PASS
+openssl pkey -in "$pki/signature.key" -passin env:CODESIGN_PASS -noout 2> /dev/null ||
+  { echo "phrase de passe incorrecte pour $pki/signature.key : rien n'est signé" >&2; exit 1; }
 (umask 077; printf '%s' "$CODESIGN_PASS" > "$tmp/pass")
 
 stamp=()
