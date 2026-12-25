@@ -11,7 +11,8 @@
 //     nTDSDSA (« NTDS Settings ») : msDS-HasDomainNCs donne son domaine,
 //     options & 1 indique un catalogue global, la classe nTDSDSARO un RODC.
 //
-// Lecture seule, sans descripteur de sécurité.
+// Lecture seule. Seul le descripteur des clés racine KDS est lu ; leur
+// contenu (msKds-RootKeyData) n'est jamais demandé.
 package ldap
 
 import (
@@ -66,6 +67,12 @@ func (c *Conn) CollectForest(ctx context.Context, rd *RootDSE, opts CollectOptio
 	}
 	rb, w := c.collectRecycleBin(ctx, rd)
 	f.RecycleBin = rb
+	warnings = append(warnings, w...)
+	ds, w := c.collectDSHeuristics(ctx, rd)
+	f.DSHeuristics = ds
+	warnings = append(warnings, w...)
+	keys, w := c.collectKDSRootKeys(ctx, rd, opts)
+	f.KDSRootKeys = keys
 	warnings = append(warnings, w...)
 	f.Sort()
 	c.log.Info("collection terminée", "collection", "forêt", "domaines", len(f.Domains), "avertissements", len(warnings))
@@ -247,4 +254,45 @@ func recycleBinFromEntry(e *goldap.Entry) *model.RecycleBinState {
 		st.FunctionalLevelRequired = v
 	}
 	return st
+}
+
+// DirectoryServiceDN renvoie le DN de l'objet qui porte dSHeuristics.
+func DirectoryServiceDN(rd *RootDSE) string {
+	return "CN=Directory Service,CN=Windows NT,CN=Services," + rd.ConfigurationNamingContext
+}
+
+// KDSRootKeysDN renvoie le conteneur des clés racine KDS.
+func KDSRootKeysDN(rd *RootDSE) string {
+	return "CN=Master Root Keys,CN=Group Key Distribution Service,CN=Services," + rd.ConfigurationNamingContext
+}
+
+// collectDSHeuristics lit dSHeuristics. Non bloquant : nil si illisible.
+func (c *Conn) collectDSHeuristics(ctx context.Context, rd *RootDSE) (*string, []string) {
+	req := goldap.NewSearchRequest(DirectoryServiceDN(rd), goldap.ScopeBaseObject, goldap.NeverDerefAliases, 0, 0, false,
+		"(objectClass=*)", []string{"dSHeuristics"}, nil)
+	res, err := c.Search(ctx, req)
+	if err != nil {
+		return nil, []string{fmt.Sprintf("dSHeuristics illisible : %v", err)}
+	}
+	if len(res.Entries) != 1 {
+		return nil, []string{"dSHeuristics : objet Directory Service introuvable"}
+	}
+	v := res.Entries[0].GetEqualFoldAttributeValue("dSHeuristics")
+	return &v, nil
+}
+
+// collectKDSRootKeys lit le nom et le descripteur des clés racine KDS. Le
+// conteneur est réservé aux administrateurs : un autre compte ne voit aucune
+// clé, et la règle reste « non évaluée ».
+func (c *Conn) collectKDSRootKeys(ctx context.Context, rd *RootDSE, opts CollectOptions) ([]model.Object, []string) {
+	opts.SecurityDescriptors = true
+	keys, w, err := optional(collection[model.Object]{
+		name: "clés racine KDS", baseDN: KDSRootKeysDN(rd), filter: "(objectClass=msKds-ProvRootKey)",
+		attrs:   objectAttributes,
+		convert: func(r *attrReader) model.Object { return r.object() },
+	}.run(ctx, c, opts))
+	if err != nil {
+		return nil, append(w, fmt.Sprintf("clés racine KDS illisibles : %v", err))
+	}
+	return keys, w
 }

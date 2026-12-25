@@ -1,0 +1,81 @@
+# rules/ad/acl/RMP-ACL-025.yaml
+id: RMP-ACL-025
+schema_version: 1
+revision: 1
+status: stable
+title: "Clé racine KDS accessible hors administrateurs de la forêt (Golden gMSA)"
+description: >
+  Un principal autre que SYSTEM, les administrateurs du domaine ou de
+  l'entreprise et les contrôleurs de domaine peut lire ou contrôler une clé
+  racine du service de distribution de clés. Avec cette clé, il calcule hors
+  ligne les mots de passe de tous les gMSA et dMSA de la forêt, et ce tant que
+  la clé n'est pas remplacée. Non évaluée si le compte de collecte ne voit
+  aucune clé (lecture réservée aux administrateurs).
+i18n:
+  en:
+    title: "KDS root key accessible to unexpected principals (Golden gMSA)"
+category: acl_delegation
+severity: critical
+anssi_level: 1
+weight: 8
+saturation: 5
+tiering: any
+tags: [gmsa, kds]
+references:
+  mitre:
+    - T1555
+  links:
+    - https://learn.microsoft.com/troubleshoot/windows-server/windows-security/recover-from-golden-gmsa-attack
+target:
+  collection: kds_root_keys
+  requires: [ldap_kds]
+condition:
+  engine: expr
+  where: |
+    len(obj.foreignPrincipals) > 0
+evidence:
+  fields:
+    - name
+    - distinguishedName
+    - foreignPrincipals
+  message: >-
+    Clé racine KDS {{ .name }} : lisible ou contrôlable par {{ join .foreignPrincipals ", " }}.
+remediation:
+  summary: >
+    Rétablir les permissions par défaut de la clé et du conteneur Master Root
+    Keys. Si une lecture a pu avoir lieu, créer une nouvelle clé racine et
+    recréer les gMSA selon la procédure Microsoft « Golden gMSA ».
+  effort: 3
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-ACL-025 - Affiche puis rétablit les permissions des clés racine KDS.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply retire les ACE explicites du principal
+        donné. La DACL d'origine est enregistrée en SDDL avant modification
+        (retour arrière : Set-Acl avec ce SDDL).
+    .EXAMPLE
+        .\RMP-ACL-025.ps1 -Principal 'SECURITY\helpdesk' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $Principal,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    Import-Module ActiveDirectory
+    $base = "CN=Master Root Keys,CN=Group Key Distribution Service,CN=Services,$((Get-ADRootDSE).configurationNamingContext)"
+    foreach ($k in Get-ADObject -SearchBase $base -LDAPFilter '(objectClass=msKds-ProvRootKey)') {
+        $path = "AD:\$($k.DistinguishedName)"
+        $acl = Get-Acl -Path $path
+        $aces = @($acl.Access | Where-Object { $_.IdentityReference.Value -eq $Principal -and -not $_.IsInherited })
+        if (-not $aces) { Write-Host "[$($k.Name)] aucune ACE explicite pour $Principal (vérifier le conteneur)."; continue }
+        Write-Host "[$($k.Name)] SDDL avant : $($acl.Sddl)"
+        if ($PSCmdlet.ShouldProcess($k.DistinguishedName, "Retirer $($aces.Count) ACE de $Principal")) {
+            foreach ($a in $aces) { [void] $acl.RemoveAccessRule($a) }
+            Set-Acl -Path $path -AclObject $acl
+        }
+    }

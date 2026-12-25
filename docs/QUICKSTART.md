@@ -140,7 +140,7 @@ sc.exe \\DC01 start RemoteRegistry
 
 | Règle « non évaluée » (raison affichée dessous) | Il faut |
 |---|---|
-| Règles PSO | un compte Admins du domaine |
+| Règles PSO, RMP-ACL-025 (clés KDS) | un compte Admins du domaine |
 | RMP-AUDIT-001 à 004 | le registre des DC lu |
 | RMP-AUDIT-005 à 007 | `--collect-sacl` et `SeSecurityPrivilege` |
 | RMP-PROTO-033 | `--rpc-coercion-probe` |

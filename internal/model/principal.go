@@ -87,6 +87,10 @@ type Account struct {
 	// la création du domaine et augmente de 1 à chaque changement de mot de
 	// passe : il sert à estimer le nombre de rotations. Nil si illisible.
 	KeyVersionNumber *uint32 `json:"key_version_number,omitempty"`
+
+	// AltSecurityIdentities : mappages explicites de certificats ou de comptes
+	// (v2.2, source ldap_certmap).
+	AltSecurityIdentities []string `json:"alt_security_identities,omitempty"`
 }
 
 // HasUAC indique si un bit de userAccountControl est positionné.

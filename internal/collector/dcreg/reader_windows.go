@@ -119,6 +119,8 @@ func (winReader) Read(host string) (*model.DCRegistry, error) {
 		{model.RegLanManWorkstation, model.ValSMBRequireEncryption, &out.SMBClientRequireEncryption},
 		{model.RegPolicyLanManWorkstation, model.ValSMBRequireEncryption, &out.SMBClientRequireEncPolicy},
 		{model.RegSpooler, model.ValServiceStart, &out.SpoolerStart},
+		{model.RegLanManServer, model.ValSMB1, &out.SMB1},
+		{model.RegWDigest, model.ValUseLogonCredential, &out.WDigestUseLogonCredential},
 		{model.RegLsa, model.ValNoLMHash, &out.NoLMHash},
 		{model.RegMSV10, model.ValNTLMMinClientSec, &out.NTLMMinClientSec},
 		{model.RegMSV10, model.ValNTLMMinServerSec, &out.NTLMMinServerSec},
@@ -148,7 +150,7 @@ func (winReader) Read(host string) (*model.DCRegistry, error) {
 	if out.EventForwarding, err = valueCount(hklm, model.RegPolicySubscription); err != nil {
 		return nil, err
 	}
-	out.LogsRead = true
+	out.LogsRead, out.LegacyRead = true, true
 	if out.BuildNumber, err = str(hklm, model.RegWindowsNTCurrentVersion, model.ValCurrentBuildNumber); err != nil {
 		return nil, err
 	}

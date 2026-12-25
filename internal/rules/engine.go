@@ -93,6 +93,8 @@ func collections(r *enrich.Result) map[string]any {
 		"laps_readers":             r.LAPSReaders,
 		"tier2_paths":              r.Tier2Paths,
 		"delegations":              r.Delegations,
+		"directory_settings":       r.DirectorySettings,
+		"kds_root_keys":            r.KDSRootKeys,
 		"crls":                     r.CRLs,
 		"ntauth_certificates":      r.NTAuthCertificates,
 		"pki_endpoints":            r.PKIEndpoints,

@@ -1,0 +1,77 @@
+# rules/ad/protocols/RMP-PROTO-039.yaml
+id: RMP-PROTO-039
+schema_version: 1
+revision: 1
+status: stable
+title: "SMBv1 activé ou non désactivé sur un ordinateur Windows"
+description: >
+  Le serveur SMBv1 est activé (valeur SMB1), ou n'est pas désactivé sur une
+  version de Windows qui l'active par défaut (antérieure au build 16299). SMBv1
+  n'a ni intégrité de pré-authentification ni chiffrement et a porté EternalBlue.
+  Limites : sur Windows Server 2019 et ultérieur, une installation conservée par
+  mise à niveau n'est pas visible sans la valeur ; le registre des membres n'est
+  connu que par les GPO.
+i18n:
+  en:
+    title: "SMBv1 enabled or not disabled on a Windows computer"
+category: protocols_gpo
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 5
+tiering: any
+tags: [smb, smbv1]
+references:
+  mitre:
+    - T1210
+    - T1557.001
+  links:
+    - https://learn.microsoft.com/windows-server/storage/file-server/troubleshoot/detect-enable-and-disable-smbv1-v2-v3
+target:
+  collection: host_hardening
+  requires: [smb_gpo_content, legacy_protocols]
+condition:
+  engine: expr
+  where: |
+    obj.smb1Enabled
+evidence:
+  fields:
+    - name
+    - roleLabel
+    - tier
+    - operatingSystem
+    - smb1Origin
+    - smb1Label
+  message: >-
+    {{ .name }} ({{ .roleLabel }}{{ if .tier }}, {{ .tier }}{{ end }}) : {{ .smb1Label }} (source : {{ .smb1Origin }}).
+remediation:
+  summary: >
+    Auditer les accès SMB1 (Set-SmbServerConfiguration -AuditSmb1Access $true),
+    puis désinstaller la fonctionnalité SMB1 et fixer SMB1 = 0 par GPO.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-PROTO-039 - Désactive le serveur SMBv1 par GPO.
+    .DESCRIPTION
+        Écrit SMB1 = 0 dans une GPO existante (préférence de stratégie). La
+        liaison de la GPO reste à votre main. Simulation par défaut ; -Apply pour
+        écrire. Retour arrière : Remove-GPRegistryValue avec la même clé.
+    .EXAMPLE
+        .\RMP-PROTO-039.ps1 -GpoName 'SEC-Protocoles' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $GpoName,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    Import-Module GroupPolicy
+    $key = 'HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters'
+    if ($PSCmdlet.ShouldProcess($GpoName, "SMB1 = 0")) {
+        Set-GPRegistryValue -Name $GpoName -Key $key -ValueName 'SMB1' -Type DWord -Value 0 | Out-Null
+        Write-Host "SMB1 = 0 écrit dans la GPO $GpoName."
+    }

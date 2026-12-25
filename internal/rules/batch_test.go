@@ -902,6 +902,27 @@ func batchCases() []batchCase {
 			hh("DC01$"),
 		), []string{"PC01$", "SRV01$"}, "PC01$ (poste de travail, Windows 11 Entreprise) : Credential Guard désactivé par GPO (LsaCfgFlags : GPO « Legacy VPN »)."},
 
+		{"RMP-PKI-027", accounts(
+			acct("hit_weak", func(a *enrich.Account) { a.WeakCertMappings = []string{"X509:<S>CN=x"} }),
+			acct("ok_disabled", func(a *enrich.Account) { a.Enabled, a.WeakCertMappings = false, []string{"X509:<S>CN=y"} }),
+			acct("ok_none"),
+		), []string{"hit_weak"}, "X509:<S>CN=x"},
+		{"RMP-ACL-025", enrich.Result{KDSRootKeys: []enrich.KDSRootKey{
+			{Name: "HitKey", ForeignPrincipals: []string{"CORP\\helpdesk"}},
+			{Name: "OkKey", ForeignPrincipals: []string{}},
+		}}, []string{"HitKey"}, "helpdesk"},
+		{"RMP-PROTO-038", enrich.Result{DirectorySettings: []enrich.DirectorySettings{
+			{Name: "hit.local", DSHeuristics: "0000002", Issues: []string{"anonyme"}},
+			{Name: "ok.local", Issues: []string{}},
+		}}, []string{"hit.local"}, "anonyme"},
+		{"RMP-PROTO-039", hosts(
+			hh("HIT$", func(h *enrich.HostHardening) { h.SMB1Enabled, h.SMB1Label = true, "SMBv1 activé" }),
+			hh("OK$"),
+		), []string{"HIT$"}, "SMBv1 activé"},
+		{"RMP-PROTO-040", hosts(
+			hh("HIT$", func(h *enrich.HostHardening) { h.WDigestEnabled, h.WDigestLabel = true, "WDigest actif" }),
+			hh("OK$"),
+		), []string{"HIT$"}, "WDigest actif"},
 		{"RMP-PKI-026", enrich.Result{Templates: []enrich.Template{
 			v1("HitWeb"),
 			v1("OkV2", func(t *enrich.Template) { t.SchemaVersion = 2 }),
@@ -1329,7 +1350,7 @@ func TestBatchRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema, model.SourceLDAPForest, model.SourceLDAPAuthN, model.SourceLDAPCDP, model.SourceHTTPPKI, model.SourceRPCDCRegistry, model.SourceRPCCoercion, model.SourceLDAPSACL}}}
+	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema, model.SourceLDAPForest, model.SourceLDAPAuthN, model.SourceLDAPCDP, model.SourceHTTPPKI, model.SourceRPCDCRegistry, model.SourceRPCCoercion, model.SourceLDAPSACL, model.SourceLDAPCertMap, model.SourceLDAPDSHeuristics, model.SourceLDAPKDS, model.SourceLegacyProtocols}}}
 	for _, tc := range batchCases() {
 		t.Run(tc.id, func(t *testing.T) {
 			c, err := Compile(byID(t, rs, tc.id))
@@ -1392,6 +1413,8 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.MemberServers = slices.DeleteFunc(slices.Clone(er.MemberServers), func(m enrich.MemberServer) bool { return in(m.SAMAccountName) })
 	er.GPOUserRights = slices.DeleteFunc(slices.Clone(er.GPOUserRights), func(g enrich.GPOUserRight) bool { return in(g.Name) })
 	er.DCHardening = slices.DeleteFunc(slices.Clone(er.DCHardening), func(h enrich.DCHardening) bool { return in(h.Name) })
+	er.DirectorySettings = slices.DeleteFunc(slices.Clone(er.DirectorySettings), func(d enrich.DirectorySettings) bool { return in(d.Name) })
+	er.KDSRootKeys = slices.DeleteFunc(slices.Clone(er.KDSRootKeys), func(k enrich.KDSRootKey) bool { return in(k.Name) })
 	er.HostHardening = slices.DeleteFunc(slices.Clone(er.HostHardening), func(h enrich.HostHardening) bool { return in(h.Name) })
 	er.GPOLocalGroups = slices.DeleteFunc(slices.Clone(er.GPOLocalGroups), func(g enrich.GPOLocalGroup) bool { return in(g.Name) })
 	er.ScriptSecrets = slices.DeleteFunc(slices.Clone(er.ScriptSecrets), func(g enrich.ScriptSecret) bool { return in(g.Name) })
@@ -1427,8 +1450,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 127 {
-		t.Errorf("%d règles intégrées, 127 attendues", len(rs))
+	if len(rs) != 132 {
+		t.Errorf("%d règles intégrées, 132 attendues", len(rs))
 	}
 }
 

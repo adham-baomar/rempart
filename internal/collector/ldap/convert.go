@@ -202,6 +202,7 @@ func (r *attrReader) account() model.Account {
 		// Attributs absents du schéma avant 2012 R2 : simplement vides.
 		AssignedAuthNPolicySilo: r.str("msDS-AssignedAuthNPolicySilo"),
 		AssignedAuthNPolicy:     r.str("msDS-AssignedAuthNPolicy"),
+		AltSecurityIdentities:   r.strs("altSecurityIdentities"),
 	}
 	if v, ok := r.uint32v("msDS-SupportedEncryptionTypes"); ok {
 		a.SupportedEncryptionTypes = &v

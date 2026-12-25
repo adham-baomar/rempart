@@ -223,6 +223,8 @@
             "laps_readers",
             "tier2_paths",
             "delegations",
+            "directory_settings",
+            "kds_root_keys",
             "external_tier0_members",
             "forest_tier0_members",
             "forest_admin_groups",
@@ -255,7 +257,11 @@
               "http_pki",
               "rpc_dc_registry",
               "rpc_coercion",
-              "ldap_sacl"
+              "ldap_sacl",
+              "ldap_certmap",
+              "ldap_dsheuristics",
+              "ldap_kds",
+              "legacy_protocols"
             ]
           }
         }

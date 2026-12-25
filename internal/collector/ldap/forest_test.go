@@ -74,6 +74,12 @@ func TestCollectForest(t *testing.T) {
 			return refs, nil
 		case "CN=Sites," + testConfigDN:
 			return sites, nil
+		case "CN=Directory Service,CN=Windows NT,CN=Services," + testConfigDN:
+			return []fakeEntry{{dn: req.base, attrs: map[string][]string{"dSHeuristics": {"0000002"}}}}, nil
+		case "CN=Master Root Keys,CN=Group Key Distribution Service,CN=Services," + testConfigDN:
+			return []fakeEntry{{dn: "CN=clef," + req.base, attrs: map[string][]string{
+				"name": {"clef"}, "nTSecurityDescriptor": {"sd"}, "objectClass": {"top", "msKds-ProvRootKey"},
+			}}}, nil
 		}
 		return nil, nil
 	}
@@ -84,6 +90,12 @@ func TestCollectForest(t *testing.T) {
 	}
 	if len(warnings) != 1 || !strings.Contains(warnings[0], "1 objet(s) NTDS Settings") {
 		t.Errorf("avertissements : %v", warnings)
+	}
+	if f.DSHeuristics == nil || *f.DSHeuristics != "0000002" {
+		t.Errorf("dSHeuristics : %v", f.DSHeuristics)
+	}
+	if len(f.KDSRootKeys) != 1 || f.KDSRootKeys[0].Name != "clef" || string(f.KDSRootKeys[0].SecurityDescriptor) != "sd" {
+		t.Errorf("clés KDS : %+v", f.KDSRootKeys)
 	}
 	if f.RootDomain != "corp.test" || f.FunctionalLevel != 7 {
 		t.Errorf("forêt : %+v", f)

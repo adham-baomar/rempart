@@ -26,6 +26,19 @@ import (
 // SourceLDAPForest : domaines de la forêt lus dans la partition de configuration.
 const SourceLDAPForest = "ldap_forest"
 
+// Sources ajoutées en v2.2. Un snapshot antérieur ne les porte pas : les
+// règles qui les exigent y sont « non évaluées », jamais « conformes ».
+const (
+	// SourceLDAPCertMap : altSecurityIdentities des comptes lu.
+	SourceLDAPCertMap = "ldap_certmap"
+	// SourceLDAPDSHeuristics : dSHeuristics de CN=Directory Service lu.
+	SourceLDAPDSHeuristics = "ldap_dsheuristics"
+	// SourceLDAPKDS : au moins une clé racine KDS lue avec son descripteur.
+	SourceLDAPKDS = "ldap_kds"
+	// SourceLegacyProtocols : SMBv1 et WDigest relevés (GPO et registre des DC).
+	SourceLegacyProtocols = "legacy_protocols"
+)
+
 // KindForest identifie un fichier de collecte de forêt (champ kind).
 const KindForest = "forest"
 
@@ -39,6 +52,12 @@ type Forest struct {
 	// RecycleBin : état de la corbeille Active Directory (fonctionnalité
 	// facultative « Recycle Bin Feature », v1.8). Nil si illisible ou non lue.
 	RecycleBin *RecycleBinState `json:"recycle_bin,omitempty"`
+	// DSHeuristics : valeur de dSHeuristics ; nil = non lue, vide = non
+	// définie (v2.2).
+	DSHeuristics *string `json:"ds_heuristics,omitempty"`
+	// KDSRootKeys : clés racine du service de distribution de clés (gMSA,
+	// dMSA). Seuls le nom et le descripteur sont lus, jamais la clé (v2.2).
+	KDSRootKeys []Object `json:"kds_root_keys,omitempty"`
 }
 
 // RecycleBinState est l'état de la fonctionnalité facultative de la corbeille
