@@ -17,10 +17,11 @@ jobs:
     permissions:
       contents: write # création de la version GitHub uniquement
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7
+          fetch-depth: 0 # le SBOM tire la version de l'étiquette Git
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: "1.26.x" # dernier correctif de la série
           check-latest: true
@@ -52,6 +53,8 @@ jobs:
               tar -C build -czf "dist/${name}.tar.gz" "${name}"
             fi
           done
+          ./scripts/sbom.sh "${VERSION}" build/sbom
+          cp build/sbom/*.cdx.json dist/
           ./scripts/package-airgap.sh "${VERSION}" build dist
           (cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS)
 
