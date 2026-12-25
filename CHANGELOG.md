@@ -3,6 +3,29 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.3.0-alpha.1]
+
+Étape 1 de la v2.3 : hygiène de l'annuaire, sans nouvelle collecte (138 règles). Un snapshot
+collecté avec la v2.2 peut être réanalysé.
+
+### Ajouté
+
+- RMP-PROTO-041 et RMP-PROTO-042 : contrôleurs de domaine, serveurs et postes sous un Windows
+  hors support à la date de la collecte.
+- RMP-PRIV-017 : compte Invité activé.
+- RMP-PRIV-018 et RMP-PRIV-019 : comptes utilisateur et ordinateur inutilisés depuis plus de
+  180 jours.
+- RMP-PRIV-020 : mot de passe apparent dans la description d'un compte. La valeur n'est pas
+  recopiée dans les rapports.
+
+Le score d'un domaine déjà audité peut baisser : ces règles comptent comme les autres.
+
+### Limites connues
+
+- Les mises à jour étendues (ESU) ne sont pas visibles dans l'annuaire : utiliser une exception.
+- RMP-PRIV-020 ne voit pas un mot de passe écrit sans aucun mot qui l'annonce.
+- Le snapshot contient les descriptions en clair : le protéger ou le chiffrer.
+
 ## [2.2.0] - 2026-12-25
 
 Version 2.2 : preuves traçables et signées, sept règles de plus. 132 règles de domaine et

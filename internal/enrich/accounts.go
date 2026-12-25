@@ -72,6 +72,10 @@ type Account struct {
 	// Tier : tier0, tier1 ou vide (voir tier1.go).
 	Tier string `json:"tier" expr:"tier"`
 
+	// DescriptionSecret : la description paraît contenir un mot de passe (la
+	// valeur n'est pas recopiée, voir hygiene.go).
+	DescriptionSecret bool `json:"descriptionSecret" expr:"descriptionSecret"`
+
 	PrimaryGroupID uint32 `json:"primaryGroupId" expr:"primaryGroupId"`
 	CreatedDays    int    `json:"createdDays" expr:"createdDays"` // -1 si whenCreated inconnu
 
@@ -117,6 +121,11 @@ type Computer struct {
 	// longtemps sur un ordinateur actif signale un client LAPS qui ne le
 	// renouvelle plus.
 	LAPSExpiredDays int `json:"lapsExpiredDays" expr:"lapsExpiredDays"`
+	// OSSupportEnd : fin de support Microsoft (vide si inconnue) ;
+	// OSUnsupported : dépassée à la date de la collecte.
+	OperatingSystemVersion string `json:"operatingSystemVersion" expr:"operatingSystemVersion"`
+	OSSupportEnd           string `json:"osSupportEnd" expr:"osSupportEnd"`
+	OSUnsupported          bool   `json:"osUnsupported" expr:"osUnsupported"`
 }
 
 // Group est un groupe enrichi.
@@ -154,7 +163,8 @@ func (d *Directory) account(kind string, p model.Principal, a model.Account, dcs
 		KeyCredentials: a.KeyCredentialLinks, SIDHistoryCount: len(p.SIDHistory),
 		SIDHistory: sidStrings(p.SIDHistory), DangerousSIDHistory: d.dangerousSIDHistory(p.SIDHistory),
 		PrivilegedVia: []string{}, MemberOf: []string{}, RBCDPrincipals: []string{},
-		WeakCertMappings: weakCertMappings(a.AltSecurityIdentities),
+		WeakCertMappings:  weakCertMappings(a.AltSecurityIdentities),
+		DescriptionSecret: descriptionHasSecret(p.Description),
 
 		PrimaryGroupID: a.PrimaryGroupID, CreatedDays: -1,
 		PasswordNeverExpires:    a.HasUAC(model.UACDontExpirePassword),
@@ -219,10 +229,12 @@ func enrichAccounts(snap *model.Snapshot, d *Directory, now time.Time) ([]User, 
 	}
 	computers := make([]Computer, 0, len(snap.Computers))
 	for _, c := range snap.Computers {
+		osEnd := osSupportEnd(c.OperatingSystem, c.OperatingSystemVersion)
 		computers = append(computers, Computer{
 			Account:     d.account(AccountComputer, c.Principal, c.Account, dcs, now),
 			DNSHostName: c.DNSHostName, OperatingSystem: c.OperatingSystem, LAPS: c.LAPSKind,
-			LAPSExpiredDays: lapsExpiredDays(c.LAPSExpiration, now),
+			LAPSExpiredDays:        lapsExpiredDays(c.LAPSExpiration, now),
+			OperatingSystemVersion: c.OperatingSystemVersion, OSSupportEnd: osEnd, OSUnsupported: unsupportedAt(osEnd, now),
 		})
 	}
 	groups := make([]Group, 0, len(snap.Groups))

@@ -1,0 +1,70 @@
+# rules/ad/hygiene/RMP-PROTO-041.yaml
+id: RMP-PROTO-041
+schema_version: 1
+revision: 1
+status: stable
+title: Contrôleur de domaine sous un système hors support
+description: >
+  Un contrôleur de domaine actif exécute une version de Windows Server dont le
+  support Microsoft est terminé à la date de la collecte : les failles publiées
+  depuis ne sont plus corrigées sur la machine qui détient tous les secrets du
+  domaine. Les mises à jour étendues (ESU) ne sont pas visibles dans l'annuaire.
+i18n:
+  en:
+    title: Domain controller running an unsupported operating system
+category: protocols_gpo
+severity: critical
+anssi_level: 1
+weight: 8
+saturation: 2
+tiering: any
+tags: [obsolete-os, domain-controller]
+references:
+  anssi:
+    - id: vuln1_warning_dc_obsolete
+      relation: related
+  mitre:
+    - T1210
+  links:
+    - https://learn.microsoft.com/lifecycle/faq/windows
+target:
+  collection: computers
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.enabled && obj.domainController && obj.osUnsupported
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - operatingSystem
+    - operatingSystemVersion
+    - osSupportEnd
+  message: >-
+    {{ .sAMAccountName }} : {{ .operatingSystem }} ({{ .operatingSystemVersion }}), support terminé le {{ .osSupportEnd }}.
+remediation:
+  summary: >
+    Installer un contrôleur de domaine sous une version supportée, transférer les rôles,
+    puis rétrograder l'ancien. Si la machine est couverte par des mises à jour étendues
+    (ESU), le déclarer dans une exception datée.
+  effort: 3
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PROTO-041 - Liste les DC et les rôles FSMO avant remplacement.
+    .DESCRIPTION
+        Lecture seule : aucun changement.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    Get-ADDomainController -Filter * -Server $Server |
+        Select-Object HostName, OperatingSystem, OperatingSystemVersion, OperationMasterRoles

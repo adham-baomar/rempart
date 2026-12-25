@@ -1,0 +1,69 @@
+# rules/ad/hygiene/RMP-PRIV-020.yaml
+id: RMP-PRIV-020
+schema_version: 1
+revision: 1
+status: stable
+title: Mot de passe apparent dans la description d'un compte
+description: >
+  La description d'un compte d'utilisateur ou d'ordinateur paraît contenir un
+  mot de passe. Tout utilisateur authentifié peut la lire par LDAP. La détection
+  repose sur les mots qui annoncent un mot de passe : la valeur n'est ni testée ni
+  recopiée dans le rapport. Le fichier de collecte, lui, contient la description.
+i18n:
+  en:
+    title: Apparent password in an account description
+category: privileged_accounts
+severity: high
+anssi_level: 1
+weight: 7
+saturation: 3
+tiering: any
+tags: [password, account-hygiene]
+references:
+  mitre:
+    - T1552
+    - T1087.002
+target:
+  collection: accounts
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.descriptionSecret
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - enabled
+    - privileged
+  message: >-
+    {{ .sAMAccountName }} : la description paraît contenir un mot de passe{{ if .privileged }}, compte privilégié{{ end }}{{ if not .enabled }} (compte désactivé){{ end }}.
+remediation:
+  summary: >
+    Changer le mot de passe du compte, puis effacer la description. L'effacer seule ne
+    suffit pas : la valeur a pu être lue.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-020 - Efface la description des comptes indiqués.
+    .DESCRIPTION
+        Simulation par défaut. Changer le mot de passe d'abord : ce script ne le fait pas.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    foreach ($sam in $SamAccountName) {
+        $o = Get-ADObject -LDAPFilter "(sAMAccountName=$sam)" -Server $Server
+        if ($PSCmdlet.ShouldProcess($o.DistinguishedName, 'Effacer la description')) {
+            Set-ADObject -Identity $o -Server $Server -Clear description
+        }
+    }

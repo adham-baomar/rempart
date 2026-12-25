@@ -1,0 +1,72 @@
+# rules/ad/hygiene/RMP-PRIV-019.yaml
+id: RMP-PRIV-019
+schema_version: 1
+revision: 1
+status: stable
+title: Comptes d'ordinateur actifs inutilisés depuis plus de 180 jours
+description: >
+  Un compte d'ordinateur reste activé sans authentification depuis plus de 180
+  jours : machine retirée dont le compte, et son secret, restent utilisables. Les
+  contrôleurs de domaine sont exclus.
+i18n:
+  en:
+    title: Enabled computer accounts unused for more than 180 days
+category: privileged_accounts
+severity: low
+anssi_level: 3
+weight: 3
+saturation: 20
+tiering: any
+tags: [dormant, account-hygiene]
+references:
+  anssi:
+    - id: vuln3_password_change_inactive_servers
+      relation: related
+  mitre:
+    - T1078.002
+target:
+  collection: computers
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.enabled && !obj.domainController
+    && (obj.lastLogonDays > 180 || (obj.lastLogonDays < 0 && obj.createdDays > 180))
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - operatingSystem
+    - lastLogonDays
+    - createdDays
+  message: >-
+    {{ .sAMAccountName }} : {{ if lt .lastLogonDays 0 }}jamais connecté (créé il y a {{ .createdDays }} jours){{ else }}dernière connexion il y a {{ .lastLogonDays }} jours{{ end }}.
+remediation:
+  summary: >
+    Désactiver les comptes des machines retirées, puis les supprimer après une période de garde.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-019 - Désactive les comptes d'ordinateur inactifs indiqués.
+    .DESCRIPTION
+        Simulation par défaut ; retour arrière : Enable-ADAccount.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    foreach ($sam in $SamAccountName) {
+        $o = Get-ADComputer -Identity $sam -Server $Server -Properties LastLogonDate
+        Write-Host "[$sam] dernière connexion : $($o.LastLogonDate)"
+        if ($PSCmdlet.ShouldProcess($o.DistinguishedName, 'Désactiver le compte d''ordinateur')) {
+            Disable-ADAccount -Identity $o -Server $Server
+        }
+    }
