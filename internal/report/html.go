@@ -80,6 +80,19 @@ var htmlFuncs = template.FuncMap{
 		}
 		return t.Local().Format("02/01/2006 15:04 MST")
 	},
+	"fmtDay": func(t time.Time) string {
+		if t.IsZero() {
+			return "date inconnue"
+		}
+		return t.Local().Format("02/01/2006")
+	},
+	// sevCount accorde la sévérité avec le nombre de défauts.
+	"sevCount": func(s string, n int) string {
+		if n > 1 && s != "info" {
+			return labelOr(severityLabels, s) + "s"
+		}
+		return labelOr(severityLabels, s)
+	},
 	"fmtDate": func(t time.Time) string {
 		if t.IsZero() {
 			return "date inconnue"

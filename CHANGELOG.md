@@ -3,6 +3,15 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.0.0-alpha.3]
+
+### Ajouté
+
+- Rapport HTML d'un domaine : synthèse de deux pages imprimables en tête, pour la direction.
+  Page 1 : score, tendance (`--baseline`), comptes pouvant atteindre le Tier 0, risques
+  métier. Page 2 : chemins à couper en priorité et plan d'action à 30, 90 et 180 jours.
+  Le rapport JSON ne change pas. Le rapport de forêt n'a pas cette synthèse (`--domain`).
+
 ## [3.0.0-alpha.2]
 
 ### Ajouté

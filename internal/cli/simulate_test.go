@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -59,6 +60,33 @@ func TestSimulateCommand(t *testing.T) {
 	code, out, _ = runApp(t, "simulate", snap, "--remove-member", "bob>Domain Admins", "--format", "json")
 	if code != ExitOK || !json.Valid([]byte(out)) {
 		t.Fatalf("json : %d %s", code, out)
+	}
+	// La synthèse COMEX (et ses coupures) ne change pas le rapport JSON.
+	dir := filepath.Dir(snap)
+	read := func(name string) map[string]any {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
+		delete(m, "generated_at")
+		return m
+	}
+	if code, _, errOut = runApp(t, "analyze", snap, "-o", filepath.Join(dir, "a.json")); code != ExitOK {
+		t.Fatal(errOut)
+	}
+	if code, _, errOut = runApp(t, "analyze", snap, "-o", filepath.Join(dir, "b.json"), "--html", filepath.Join(dir, "b.html")); code != ExitOK {
+		t.Fatal(errOut)
+	}
+	if a, b := read("a.json"), read("b.json"); !reflect.DeepEqual(a, b) {
+		t.Error("le rapport JSON change avec --html")
+	}
+	html, err := os.ReadFile(filepath.Join(dir, "b.html"))
+	if err != nil || !strings.Contains(string(html), "Synthèse pour la direction") {
+		t.Errorf("synthèse absente : %v", err)
 	}
 	if after, _ := os.ReadFile(snap); string(after) != string(data) {
 		t.Error("le snapshot a été modifié")

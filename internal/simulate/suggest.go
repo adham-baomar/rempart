@@ -29,6 +29,8 @@ const MaxSuggestions = 20
 // Step est une coupure du plan et l'état qui la suit.
 type Step struct {
 	Applied
+	// Action : la coupure à faire, en une phrase pour la direction.
+	Action string `json:"action"`
 	// Flag : option de « simulate » qui rejoue la coupure.
 	Flag      string   `json:"flag"`
 	Exposed   int      `json:"exposed_after"`
@@ -59,6 +61,7 @@ type candidate struct {
 	cuts   []enrich.Cut // arêtes que le retrait ôte
 	change Change
 	flag   string
+	action string
 	uses   int // chemins qui empruntent ce pas
 }
 
@@ -93,6 +96,7 @@ func candidates(snap *model.Snapshot, er *enrich.Result) []candidate {
 				cut := enrich.Cut{From: h.FromSID, To: h.ToSID, Member: h.Kind == "member"}
 				change := Change{Kind: KindRemoveMember, Source: from.SID, Target: to.SID}
 				flag := fmt.Sprintf(`--remove-member "%s>%s"`, from.Name, to.Name)
+				action := fmt.Sprintf("Retirer %s du groupe %s", from.Name, to.Name)
 				cuts := []enrich.Cut{cut}
 				if !cut.Member {
 					target := to.DN
@@ -107,10 +111,11 @@ func candidates(snap *model.Snapshot, er *enrich.Result) []candidate {
 					}
 					change = Change{Kind: KindRemoveACE, Source: from.SID, Target: target}
 					flag = fmt.Sprintf(`--remove-ace "%s>%s"`, from.Name, target)
+					action = fmt.Sprintf("Retirer les droits de %s sur %s", from.Name, shortName(target))
 				}
 				c := byKey[change]
 				if c == nil {
-					c = &candidate{change: change, flag: flag}
+					c = &candidate{change: change, flag: flag, action: action}
 					byKey[change] = c
 				}
 				for _, x := range cuts {
@@ -128,6 +133,27 @@ func candidates(snap *model.Snapshot, er *enrich.Result) []candidate {
 	}
 	slices.SortFunc(out, func(a, b candidate) int { return cmp.Compare(a.flag, b.flag) })
 	return out
+}
+
+// shortName : le nom d'un objet désigné par son DN (« CN=x,… » -> « x »).
+func shortName(dn string) string {
+	upper := strings.ToUpper(dn)
+	switch {
+	case strings.HasPrefix(upper, "DC="):
+		return "la racine du domaine"
+	case !strings.HasPrefix(upper, "CN=") && !strings.HasPrefix(upper, "OU="):
+		return dn
+	}
+	rdn := dn[3:]
+	for i := 0; i < len(rdn); i++ {
+		switch rdn[i] {
+		case '\\':
+			i++
+		case ',':
+			return rdn[:i]
+		}
+	}
+	return rdn
 }
 
 // rank trie les coupures : moins de comptes exposés, puis moins de détenteurs
@@ -168,7 +194,7 @@ func Suggest(snap *model.Snapshot, max int, analyze Analyze) *Plan {
 			if err != nil {
 				continue
 			}
-			step = &Step{Applied: applied[0], Flag: c.flag, Fixed: []string{}, Regressed: []string{}}
+			step = &Step{Applied: applied[0], Flag: c.flag, Action: c.action, Fixed: []string{}, Regressed: []string{}}
 			break
 		}
 		if step == nil {

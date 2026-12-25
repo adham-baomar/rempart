@@ -62,6 +62,9 @@ type Report struct {
 	// le seul rapport HTML. Jamais écrite dans le JSON : le rapport reste le
 	// même avec ou sans baseline.
 	Trend *Diff `json:"-"`
+	// Executive : complément de la synthèse COMEX du rapport HTML (v3.0).
+	// Jamais écrit dans le JSON.
+	Executive *Executive `json:"-"`
 }
 
 // ExceptionsSection résume les exceptions d'un domaine.

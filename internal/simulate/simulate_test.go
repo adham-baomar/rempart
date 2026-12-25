@@ -250,6 +250,11 @@ func TestSuggestFermeTousLesChemins(t *testing.T) {
 	if !strings.Contains(text, "Helpdesk>"+ouDN) || strings.Contains(text, "Helpdesk>CN=adm") {
 		t.Errorf("plan : %s", text)
 	}
+	for _, s := range p.Steps {
+		if !strings.HasPrefix(s.Action, "Retirer ") || strings.Contains(s.Action, "DC=") {
+			t.Errorf("action : %q", s.Action)
+		}
+	}
 	// Les options affichées rejouent le plan.
 	var changes []simulate.Change
 	for _, s := range p.Steps {
