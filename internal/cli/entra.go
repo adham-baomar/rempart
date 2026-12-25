@@ -15,6 +15,7 @@ import (
 
 	"github.com/adham-baomar/rempart/internal/enrich"
 	"github.com/adham-baomar/rempart/internal/entra"
+	"github.com/adham-baomar/rempart/internal/fsutil"
 )
 
 // maxEntraExport borne la lecture de l'export Entra.
@@ -77,7 +78,7 @@ domaine ne change pas.
 				_, err = io.WriteString(cmd.OutOrStdout(), b.String())
 				return err
 			}
-			if err := os.WriteFile(output, []byte(b.String()), 0o600); err != nil {
+			if err := fsutil.WriteFile(output, []byte(b.String())); err != nil {
 				return fmt.Errorf("--output : %w", err)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Rapport Entra : %s (%d constat(s))\n", output, len(report.Findings))

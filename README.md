@@ -227,7 +227,7 @@ comptent pas dans le score. Elles ne sont jamais comptées comme conformes.
 
 | Commande | Rôle |
 |---|---|
-| `rempart collect` | Collecte en lecture seule et écrit un snapshot JSON (droits 0600). `--forest` collecte tous les domaines de la forêt dans un seul fichier `rempart-foret-<racine>-<date>.json` (`--domain-server domaine=DC` pour imposer un DC). `--rpc-coercion-probe` teste les interfaces RPC de coercition des DC ; `--collect-sacl` lit les SACL des objets sensibles (RMP-AUDIT-005 à 007, compte avec `SeSecurityPrivilege`) ; `--no-pki-http`, `--no-web-enrollment`, `--no-ca-registry`, `--no-dc-registry`, `--no-gpo-content`, `--no-sysvol`, `--no-acl` désactivent une collecte. |
+| `rempart collect` | Collecte en lecture seule et écrit un snapshot JSON réservé au compte courant. `--forest` collecte tous les domaines de la forêt dans un seul fichier `rempart-foret-<racine>-<date>.json` (`--domain-server domaine=DC` pour imposer un DC). `--rpc-coercion-probe` teste les interfaces RPC de coercition des DC ; `--collect-sacl` lit les SACL des objets sensibles (RMP-AUDIT-005 à 007, compte avec `SeSecurityPrivilege`) ; `--no-pki-http`, `--no-web-enrollment`, `--no-ca-registry`, `--no-dc-registry`, `--no-gpo-content`, `--no-sysvol`, `--no-acl` désactivent une collecte. |
 | `rempart inspect <snapshot>` | Affiche les données enrichies : comptes privilégiés, tiering détecté (UO, objets et serveurs Tier 1, chemins vers le Tier 1), autorités, modèles. Sur une collecte de forêt : liste des domaines puis chaque domaine (`--domain` pour n'en afficher qu'un). |
 | `rempart keygen` | Crée la paire de clés qui chiffre les snapshots : `collect --encrypt-to rempart-cle.txt.pub` chiffre (le poste de collecte ne peut pas relire), `analyze`, `inspect` et `merge` lisent avec `--identity rempart-cle.txt`. Format [age](https://age-encryption.org), clés hybrides X25519 + ML-KEM-768. La phrase de passe est demandée au terminal ou lue dans `RMP_KEY_PASSPHRASE`. Les rapports restent en clair. |
 | `rempart sign <fichier>… --key <clé>` | Signe des preuves (snapshot, rapports) avec la clé Ed25519 de l'auditeur (`keygen --sign`, ou une clé `ssh-keygen`) : écrit `<fichier>.sig`. |
@@ -345,7 +345,7 @@ décrit par [schemas/rule.schema.json](schemas/rule.schema.json), et
 
 - Le snapshot contient des données sensibles (comptes, groupes, ACL, configuration PKI)
   mais **aucun secret** : ni mot de passe, ni empreinte, ni ticket. Rempart écrit snapshots
-  et rapports avec les droits 0600, de façon atomique. Traitez-les tout de même comme des
+  et rapports pour le seul compte courant ([détails](docs/QUICKSTART.md#1-avant-de-commencer)), de façon atomique. Traitez-les tout de même comme des
   documents confidentiels.
 - Les scripts de correction ne font qu'une **simulation** par défaut. Ils ne modifient
   quelque chose qu'avec `-Apply`, et sauvegardent l'état avant toute modification. Pour une

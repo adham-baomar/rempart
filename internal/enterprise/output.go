@@ -9,8 +9,6 @@ import (
 	"fmt"
 	"html/template"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/adham-baomar/rempart/internal/fsutil"
@@ -106,25 +104,13 @@ func (r *Report) WriteText(w io.Writer) {
 }
 
 func writeAtomic(path, pattern string, write func(io.Writer) error) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), pattern)
-	if err != nil {
-		return fmt.Errorf("écriture du rapport : %w", err)
-	}
-	defer os.Remove(tmp.Name())
-	if err := write(tmp); err != nil {
-		tmp.Close()
-		return fmt.Errorf("écriture du rapport : %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("écriture du rapport : %w", err)
-	}
-	if err := fsutil.Replace(tmp.Name(), path); err != nil {
+	if err := fsutil.WriteAtomic(path, pattern, write); err != nil {
 		return fmt.Errorf("écriture du rapport : %w", err)
 	}
 	return nil
 }
 
-// WriteFile écrit le JSON dans un fichier (0600). WriteHTMLFile : le HTML.
+// WriteFile écrit le JSON dans un fichier réservé au compte courant. WriteHTMLFile : le HTML.
 func (r *Report) WriteFile(path string) error {
 	return writeAtomic(path, ".rempart-enterprise-*.json", r.WriteJSON)
 }

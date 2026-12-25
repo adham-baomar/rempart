@@ -3,6 +3,24 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.2.0-alpha.1]
+
+### Sécurité
+
+- Windows : snapshots, rapports, exports, clés privées et nouveaux journaux sont créés avec une
+  ACL réservée au compte courant, sans héritage du dossier. Auparavant, ils héritaient des
+  droits du dossier.
+- `collect` refuse d'écrire un snapshot en clair sur un volume sans ACL (FAT32, exFAT) ; les
+  autres écritures y affichent un avertissement.
+
+### Ajouté
+
+- Option globale `--inherit-permissions` : garder les droits du dossier.
+
+### À savoir
+
+- Un rapport écrit sous un autre compte (`runas`, tâche planifiée) n'est lisible que par lui.
+
 ## [3.1.0] - 2026-12-25
 
 Version 3.1 : prouver les corrections et les montrer. Tout se fait hors ligne, à partir des

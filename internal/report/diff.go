@@ -343,7 +343,7 @@ func (d *Diff) WriteJSON(w io.Writer) error {
 	return enc.Encode(d)
 }
 
-// WriteFile écrit la comparaison JSON de façon atomique, avec les droits 0600.
+// WriteFile écrit la comparaison JSON de façon atomique, réservée au compte courant.
 func (d *Diff) WriteFile(path string) error {
 	return writeAtomic(path, ".rempart-diff-*.json", d.WriteJSON)
 }
