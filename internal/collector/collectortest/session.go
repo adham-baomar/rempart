@@ -276,6 +276,21 @@ func (s *Session) ReadSACLs(_ context.Context, objs []model.SACLObject) ([]model
 	return out, w, nil
 }
 
+// CollectInfra renvoie un sous-réseau, une sauvegarde récente, aucun RODC et
+// une zone DNS en mises à jour sécurisées.
+func (s *Session) CollectInfra(context.Context, *ldapc.RootDSE, ldapc.CollectOptions) (*model.Infra, []string, error) {
+	last := time.Now().UTC().AddDate(0, 0, -1)
+	return &model.Infra{
+		Subnets: []string{"10.0.0.0/24"}, Backup: &model.BackupState{LastBackup: &last}, RODCs: []model.RODC{},
+		DNSZones: []model.DNSZone{{Name: "corp.test", DN: "DC=corp.test,CN=MicrosoftDNS,DC=DomainDnsZones,DC=corp,DC=test", AllowUpdate: model.DNSUpdateSecure}},
+	}, nil, nil
+}
+
+// ResolveHost renvoie une adresse fixe.
+func (s *Session) ResolveHost(context.Context, string) ([]string, error) {
+	return []string{"10.0.0.10"}, nil
+}
+
 // CollectAuthN renvoie AuthN, sinon aucune stratégie ni silo.
 func (s *Session) CollectAuthN(context.Context, *ldapc.RootDSE, ldapc.CollectOptions) (*model.AuthNConfig, []string, error) {
 	if s.AuthNErr != nil {

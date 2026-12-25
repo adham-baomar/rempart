@@ -463,6 +463,20 @@ func batchCases() []batchCase {
 			acct("ok_user"),
 		}}, []string{"hit_svc"}, "paraît contenir un mot de passe"},
 
+		{"RMP-PROTO-043", enrich.Result{DCSubnets: []enrich.DCSubnet{
+			{Name: "hit_dc$", Uncovered: "10.0.9.1"}, {Name: "ok_dc$", Covered: true},
+		}}, []string{"hit_dc$"}, "hors de tout sous-réseau"},
+		{"RMP-PROTO-044", enrich.Result{ADBackups: []enrich.ADBackup{
+			{Name: "hit.old", LastBackup: "2026-01-01", AgeDays: 31}, {Name: "hit.never", AgeDays: -1}, {Name: "ok.test", AgeDays: 30},
+		}}, []string{"hit.never", "hit.old"}, "aucune sauvegarde"},
+		{"RMP-PRIV-021", enrich.Result{RODCPolicies: []enrich.RODCPolicy{
+			{Name: "hit_rodc$", PrivilegedAllowed: []string{"adm"}, OpenAllowed: []string{}, MissingDenied: []string{}},
+			{Name: "ok_rodc$", PrivilegedAllowed: []string{}, OpenAllowed: []string{}, MissingDenied: []string{}},
+		}}, []string{"hit_rodc$"}, "mis en cache : adm"},
+		{"RMP-PROTO-045", enrich.Result{DNSZones: []enrich.DNSZone{
+			{Name: "hit.test", NonSecureUpdates: true}, {Name: "ok.test"},
+		}}, []string{"hit.test"}, "non sécurisées"},
+
 		{"RMP-PRIV-016", enrich.Result{Users: users(
 			acct("hit_user", func(a *enrich.Account) { a.PasswordNotRequired = true }),
 			acct("ok_user"),
@@ -1390,7 +1404,7 @@ func TestBatchRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema, model.SourceLDAPForest, model.SourceLDAPAuthN, model.SourceLDAPCDP, model.SourceHTTPPKI, model.SourceRPCDCRegistry, model.SourceRPCCoercion, model.SourceLDAPSACL, model.SourceLDAPCertMap, model.SourceLDAPDSHeuristics, model.SourceLDAPKDS, model.SourceLegacyProtocols}}}
+	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema, model.SourceLDAPForest, model.SourceLDAPAuthN, model.SourceLDAPCDP, model.SourceHTTPPKI, model.SourceRPCDCRegistry, model.SourceRPCCoercion, model.SourceLDAPSACL, model.SourceLDAPCertMap, model.SourceLDAPDSHeuristics, model.SourceLDAPKDS, model.SourceLegacyProtocols, model.SourceLDAPSites, model.SourceLDAPBackup, model.SourceLDAPRODC, model.SourceLDAPDNS}}}
 	for _, tc := range batchCases() {
 		t.Run(tc.id, func(t *testing.T) {
 			c, err := Compile(byID(t, rs, tc.id))
@@ -1436,6 +1450,10 @@ func hybrid(h ...enrich.HybridAsset) enrich.Result { return enrich.Result{Hybrid
 // removeHits retire des collections les objets dont le nom figure dans hits.
 func removeHits(er enrich.Result, hits []string) enrich.Result {
 	in := func(n string) bool { return slices.Contains(hits, n) }
+	er.DCSubnets = slices.DeleteFunc(slices.Clone(er.DCSubnets), func(s enrich.DCSubnet) bool { return in(s.Name) })
+	er.ADBackups = slices.DeleteFunc(slices.Clone(er.ADBackups), func(b enrich.ADBackup) bool { return in(b.Name) })
+	er.RODCPolicies = slices.DeleteFunc(slices.Clone(er.RODCPolicies), func(p enrich.RODCPolicy) bool { return in(p.Name) })
+	er.DNSZones = slices.DeleteFunc(slices.Clone(er.DNSZones), func(z enrich.DNSZone) bool { return in(z.Name) })
 	er.Users = slices.DeleteFunc(slices.Clone(er.Users), func(u enrich.User) bool { return in(u.SAMAccountName) })
 	er.Computers = slices.DeleteFunc(slices.Clone(er.Computers), func(c enrich.Computer) bool { return in(c.SAMAccountName) })
 	er.Accounts = slices.DeleteFunc(slices.Clone(er.Accounts), func(a enrich.Account) bool { return in(a.SAMAccountName) })
@@ -1490,8 +1508,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 138 {
-		t.Errorf("%d règles intégrées, 138 attendues", len(rs))
+	if len(rs) != 142 {
+		t.Errorf("%d règles intégrées, 142 attendues", len(rs))
 	}
 }
 

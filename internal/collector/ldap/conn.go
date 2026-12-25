@@ -141,6 +141,9 @@ type Conn struct {
 	info           ConnInfo
 	requestTimeout time.Duration
 	log            *slog.Logger
+	// dnsServer et dialTimeout : résolution des noms des DC (ResolveHost).
+	dnsServer   string
+	dialTimeout time.Duration
 }
 
 // Info renvoie les caractéristiques de la connexion.
@@ -435,7 +438,7 @@ func dialTarget(ctx context.Context, t Target, opts Options, base *tls.Config) (
 		}
 	}
 
-	return &Conn{c: lc, info: info, requestTimeout: opts.RequestTimeout, log: opts.Logger}, nil
+	return &Conn{c: lc, info: info, requestTimeout: opts.RequestTimeout, log: opts.Logger, dnsServer: opts.DNSServer, dialTimeout: opts.DialTimeout}, nil
 }
 
 // normalize applique les valeurs par défaut et valide les options.
@@ -501,6 +504,17 @@ func (o TLSOptions) build() (*tls.Config, error) {
 		cfg.RootCAs = pool
 	}
 	return cfg, nil
+}
+
+// ResolveHost résout un nom d'hôte avec le DNS utilisé pour la découverte.
+func (c *Conn) ResolveHost(ctx context.Context, host string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.dialTimeout)
+	defer cancel()
+	r := net.DefaultResolver
+	if nr, ok := newResolver(c.dnsServer, c.dialTimeout).(*net.Resolver); ok {
+		r = nr
+	}
+	return r.LookupHost(ctx, host)
 }
 
 // srvResolver est la partie de net.Resolver utilisée pour la découverte.

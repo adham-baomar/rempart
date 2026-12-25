@@ -77,6 +77,8 @@ type Snapshot struct {
 	// AuthN : stratégies et silos d'authentification (source ldap_authn). Nil
 	// s'ils n'ont pas été lus (snapshots antérieurs à la v1.8 compris).
 	AuthN *AuthNConfig `json:"authn,omitempty"`
+	// Infra : sous-réseaux, sauvegarde, RODC et zones DNS (v2.3).
+	Infra *Infra `json:"infra,omitempty"`
 }
 
 // Meta décrit la collecte elle-même (preuves et contexte du rapport).

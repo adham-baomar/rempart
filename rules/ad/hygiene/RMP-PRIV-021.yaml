@@ -1,0 +1,72 @@
+# rules/ad/hygiene/RMP-PRIV-021.yaml
+id: RMP-PRIV-021
+schema_version: 1
+revision: 1
+status: stable
+title: Contrôleur en lecture seule autorisé à stocker des secrets sensibles
+description: >
+  La politique de réplication des mots de passe d'un RODC permet de mettre en
+  cache le secret d'un compte privilégié ou d'un groupe ouvert à tous, ou un des
+  refus par défaut (Administrators, groupes d'opérateurs, « Denied RODC Password
+  Replication Group ») a été retiré. Un RODC se trouve sur un site moins protégé :
+  sa compromission livre les secrets qu'il conserve.
+i18n:
+  en:
+    title: Read-only domain controller allowed to cache sensitive secrets
+category: privileged_accounts
+severity: high
+anssi_level: 3
+weight: 6
+saturation: 2
+tiering: any
+tags: [rodc, credential-theft]
+references:
+  anssi:
+    - id: vuln3_rodc_never_reveal
+      relation: related
+  mitre:
+    - T1003.006
+target:
+  collection: rodc_policies
+  requires: [ldap, ldap_rodc]
+condition:
+  engine: expr
+  where: |
+    len(obj.privilegedAllowed) > 0 || len(obj.openAllowed) > 0 || len(obj.missingDenied) > 0
+evidence:
+  fields:
+    - name
+    - distinguishedName
+    - privilegedAllowed
+    - openAllowed
+    - missingDenied
+  message: >-
+    {{ .name }} :{{ if .privilegedAllowed }} comptes privilégiés pouvant être mis en cache : {{ join .privilegedAllowed ", " }}.{{ end }}{{ if .openAllowed }} Groupes ouverts à tous autorisés : {{ join .openAllowed ", " }}.{{ end }}{{ if .missingDenied }} Refus par défaut retirés : {{ join .missingDenied ", " }}.{{ end }}
+remediation:
+  summary: >
+    Rétablir les refus par défaut, retirer les groupes ouverts et les comptes
+    privilégiés de la liste autorisée, puis changer le mot de passe des comptes déjà
+    mis en cache.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-021 - Affiche la politique de réplication des RODC.
+    .DESCRIPTION
+        Lecture seule : aucun changement.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    Get-ADDomainController -Filter 'IsReadOnly -eq $true' -Server $Server | ForEach-Object {
+        $_.Name
+        Get-ADDomainControllerPasswordReplicationPolicy -Identity $_ -Allowed -Server $Server | Select-Object Name
+        Get-ADDomainControllerPasswordReplicationPolicy -Identity $_ -Denied -Server $Server | Select-Object Name
+    }

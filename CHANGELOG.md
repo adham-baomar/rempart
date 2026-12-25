@@ -3,6 +3,26 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.3.0-alpha.2]
+
+Étape 2 de la v2.3 : quatre règles sur de nouvelles données LDAP (142 règles). Sur un snapshot
+collecté avant cette version, elles sont « non évaluées ».
+
+### Ajouté
+
+- RMP-PROTO-043 : contrôleur de domaine hors des sous-réseaux déclarés.
+- RMP-PROTO-044 : aucune sauvegarde de l'annuaire depuis plus de 30 jours.
+- RMP-PRIV-021 : RODC autorisé à conserver des secrets sensibles.
+- RMP-PROTO-045 : zone DNS acceptant les mises à jour non sécurisées.
+- Collecte : la résolution DNS du nom de chaque DC (avec `--dns-server` s'il est donné).
+
+### Limites connues
+
+- RMP-PROTO-043 ne vérifie que les adresses IPv4 ; elle est « non évaluée » si le nom d'un DC ne
+  se résout pas.
+- ADIDNS : seul le réglage des mises à jour est lu, pas les droits des zones ni les
+  enregistrements génériques.
+
 ## [2.3.0-alpha.1]
 
 Étape 1 de la v2.3 : hygiène de l'annuaire, sans nouvelle collecte (138 règles). Un snapshot

@@ -1,0 +1,61 @@
+# rules/ad/hygiene/RMP-PROTO-043.yaml
+id: RMP-PROTO-043
+schema_version: 1
+revision: 1
+status: stable
+title: Contrôleur de domaine hors des sous-réseaux déclarés
+description: >
+  L'adresse IPv4 d'un contrôleur de domaine n'appartient à aucun sous-réseau
+  déclaré dans Sites et services Active Directory. Les clients de ce réseau ne
+  sont rattachés à aucun site : ils peuvent s'authentifier auprès d'un DC
+  quelconque, et les événements qui les concernent se dispersent. Les adresses
+  sont celles que le DNS rend au moment de la collecte.
+i18n:
+  en:
+    title: Domain controller outside any declared subnet
+category: protocols_gpo
+severity: low
+anssi_level: 3
+weight: 2
+saturation: 5
+tiering: any
+tags: [sites, subnets]
+references:
+  mitre:
+    - T1590.004
+target:
+  collection: dc_subnets
+  requires: [ldap, ldap_sites]
+condition:
+  engine: expr
+  where: |
+    !obj.covered
+evidence:
+  fields:
+    - name
+    - host
+    - uncovered
+  message: >-
+    {{ .name }} : adresse {{ .uncovered }} hors de tout sous-réseau déclaré.
+remediation:
+  summary: >
+    Créer le sous-réseau dans Sites et services Active Directory et le rattacher au bon site.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PROTO-043 - Liste les sous-réseaux déclarés.
+    .DESCRIPTION
+        Lecture seule : aucun changement.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    Get-ADReplicationSubnet -Filter * -Server $Server | Select-Object Name, Site

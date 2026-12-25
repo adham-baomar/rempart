@@ -47,6 +47,8 @@ type Session interface {
 	CollectForest(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.Forest, []string, error)
 	CollectAuthN(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.AuthNConfig, []string, error)
 	ReadSACLs(ctx context.Context, objs []model.SACLObject) ([]model.SACLObject, []string, error)
+	CollectInfra(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.Infra, []string, error)
+	ResolveHost(ctx context.Context, host string) ([]string, error)
 	Close() error
 }
 
@@ -363,6 +365,24 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		}
 	}
 
+	// Sous-réseaux, sauvegarde, RODC et zones DNS (v2.3). Non bloquant.
+	infra, w, err := sess.CollectInfra(ctx, rd, opts.Collect)
+	infraFailed, err := optionalFailed("infra", w, err)
+	if err != nil {
+		return nil, err
+	}
+	allResolved := false
+	if !infraFailed && infra != nil {
+		snap.Infra = infra
+		if computersOK {
+			var w []string
+			infra.DCAddresses, allResolved, w = resolveDCs(ctx, sess, computers)
+			snap.Meta.Warnings = append(snap.Meta.Warnings, w...)
+		}
+		snap.Meta.Stats["subnets"] = len(infra.Subnets)
+		snap.Meta.Stats["dns_zones"] = len(infra.DNSZones)
+	}
+
 	// SYSVOL : après les GPO, sur le DC interrogé. Non bloquant.
 	sysvolOK := false
 	if opts.Sysvol.Enabled && snap.Containers != nil && len(snap.Containers.GPOs) > 0 {
@@ -674,6 +694,20 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	if psoReadable {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPPSO)
 	}
+	if in := snap.Infra; in != nil {
+		if in.Subnets != nil && allResolved {
+			snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPSites)
+		}
+		if in.Backup != nil {
+			snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPBackup)
+		}
+		if in.RODCs != nil {
+			snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPRODC)
+		}
+		if in.DNSZones != nil {
+			snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPDNS)
+		}
+	}
 	if saclOK {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPSACL)
 	}
@@ -713,6 +747,30 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		return snap, fmt.Errorf("aucune collection d'objets n'a abouti (voir les erreurs)")
 	}
 	return snap, nil
+}
+
+// resolveDCs résout par DNS les adresses des contrôleurs de domaine actifs.
+// complete est faux si l'un d'eux n'a pas pu l'être : la couverture par les
+// sous-réseaux ne doit alors pas conclure.
+func resolveDCs(ctx context.Context, sess Session, computers []model.Computer) (out []model.DCAddress, complete bool, warnings []string) {
+	out, complete = []model.DCAddress{}, true
+	for _, c := range computers {
+		if !c.Enabled || (!c.IsDomainController() && c.UserAccountControl&model.UACPartialSecretsAccount == 0) {
+			continue
+		}
+		var addrs []string
+		err := errors.New("dNSHostName absent")
+		if c.DNSHostName != "" {
+			addrs, err = sess.ResolveHost(ctx, c.DNSHostName)
+		}
+		if err != nil || len(addrs) == 0 {
+			complete = false
+			warnings = append(warnings, fmt.Sprintf("adresse du contrôleur de domaine %s non résolue : %v", c.SAMAccountName, err))
+			continue
+		}
+		out = append(out, model.DCAddress{Name: c.SAMAccountName, Host: c.DNSHostName, Addresses: addrs})
+	}
+	return out, complete && len(out) > 0, warnings
 }
 
 // computersFailed indique que la collecte des ordinateurs a échoué.
