@@ -86,6 +86,9 @@ type PathHop struct {
 	Via         string `json:"via,omitempty"`
 	Tech        string `json:"tech,omitempty"`
 	Conditional bool   `json:"conditional,omitempty"`
+	// Nœuds du graphe, pour proposer des coupures (simulate --suggest).
+	FromSID string `json:"-"`
+	ToSID   string `json:"-"`
 }
 
 type pathEdge struct {
@@ -237,7 +240,7 @@ func (g *pathGraph) path(src *Principal, dist map[string]int, next map[string]pa
 		case EdgeMember:
 			memberSteps++
 			cp.Steps = append(cp.Steps, from+" est membre de "+to)
-			cp.Chain = append(cp.Chain, PathHop{From: from, To: to, Kind: "member"})
+			cp.Chain = append(cp.Chain, PathHop{From: from, To: to, Kind: "member", FromSID: cur, ToSID: e.to})
 		case EdgeInherit:
 			cp.Steps = append(cp.Steps, to+" hérite des ACL de "+from)
 			cp.Chain = append(cp.Chain, PathHop{From: from, To: to, Kind: "inherit"})
@@ -263,7 +266,7 @@ func (g *pathGraph) path(src *Principal, dist map[string]int, next map[string]pa
 			}
 			cp.Steps = append(cp.Steps, step)
 			cp.Chain = append(cp.Chain, PathHop{From: from, To: to, Kind: "rights", Via: strings.Join(e.rights, ", "),
-				Tech: e.tech, Conditional: e.cond})
+				Tech: e.tech, Conditional: e.cond, FromSID: cur, ToSID: e.to})
 			if e.tech != "" && !contains(cp.Techniques, e.tech) {
 				cp.Techniques = append(cp.Techniques, e.tech)
 			}

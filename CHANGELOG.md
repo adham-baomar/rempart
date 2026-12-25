@@ -3,6 +3,18 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.0.0-alpha.2]
+
+### Ajouté
+
+- `rempart simulate --suggest N` : plan d'au plus N coupures (appartenance ou droit), dans
+  l'ordre le plus rentable, avec comptes exposés, chemins, score et règles corrigées après
+  chacune, et l'option qui la rejoue. Les chemins non coupables restent listés.
+
+### Corrigé
+
+- `--remove-ace` sans droit à retirer : le message ne suppose plus un groupe.
+
 ## [3.0.0-alpha.1]
 
 Étape 1 de la v3.0 : simulateur « what-if ». Aucune nouvelle collecte, aucune règle nouvelle.

@@ -160,6 +160,54 @@ func sameGrant(a, b winsec.ACE) bool {
 		a.InheritedObjectType == b.InheritedObjectType
 }
 
+// origin remonte d'un objet dont les droits de sid sont tous hérités jusqu'au
+// conteneur qui les pose : c'est là qu'ils se retirent. Sans conteneur
+// identifié, l'objet lui-même.
+func origin(all map[string]*securable, sid winsec.SID, dn string) string {
+	grants := func(s *securable) (explicit, inherited bool) {
+		for _, raw := range s.sds {
+			if len(*raw) == 0 {
+				continue
+			}
+			desc, err := winsec.ParseSecurityDescriptor(*raw)
+			if err != nil || desc.DACL == nil {
+				continue
+			}
+			explicit = explicit || (desc.Owner != nil && desc.Owner.Equal(sid))
+			for _, a := range desc.DACL.ACEs {
+				if a.Type.IsAllow() && a.SID.Equal(sid) {
+					explicit, inherited = explicit || !a.IsInherited(), inherited || a.IsInherited()
+				}
+			}
+		}
+		return explicit, inherited
+	}
+	obj := all[strings.ToLower(dn)]
+	if obj == nil {
+		return dn
+	}
+	if explicit, inherited := grants(obj); explicit || !inherited {
+		return dn
+	}
+	for rest := obj.dn; ; {
+		_, parent, ok := strings.Cut(rest, ",")
+		for ok && strings.HasSuffix(rest[:len(rest)-len(parent)-1], `\`) {
+			var more string
+			_, more, ok = strings.Cut(parent, ",")
+			parent = more
+		}
+		if !ok {
+			return dn
+		}
+		rest = parent
+		if s := all[strings.ToLower(rest)]; s != nil {
+			if explicit, _ := grants(s); explicit {
+				return s.dn
+			}
+		}
+	}
+}
+
 func removeACE(snap *model.Snapshot, dir *enrich.Directory, c Change) (Applied, error) {
 	p, err := principal(snap, dir, c.Source)
 	if err != nil {
@@ -190,7 +238,7 @@ func removeACE(snap *model.Snapshot, dir *enrich.Directory, c Change) (Applied, 
 		removed, ownerChanged = append(removed, r...), ownerChanged || o
 	}
 	if len(removed) == 0 && !ownerChanged {
-		return Applied{}, fmt.Errorf("%s n'a aucune ACE propre sur %s (ses droits viennent d'un de ses groupes : retirer ceux du groupe, ou l'en retirer)", p.Name, obj.dn)
+		return Applied{}, fmt.Errorf("%s ne détient aucun droit en propre sur %s : rien à retirer (s'il y accède, c'est par un de ses groupes)", p.Name, obj.dn)
 	}
 	var explicit []winsec.ACE
 	inherited := false

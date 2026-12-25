@@ -45,7 +45,14 @@ func TestSimulateCommand(t *testing.T) {
 			t.Errorf("%v : code %d", args, code)
 		}
 	}
-	code, out, errOut := runApp(t, "simulate", snap, "--remove-member", "bob>Domain Admins")
+	code, out, errOut := runApp(t, "simulate", snap, "--suggest", "3")
+	if code != ExitOK || !strings.Contains(out, "Aucune coupure à proposer") {
+		t.Fatalf("suggest : %d %s %s", code, out, errOut)
+	}
+	if code, _, _ := runApp(t, "simulate", snap, "--suggest", "99"); code != ExitUsage {
+		t.Errorf("--suggest 99 : code %d", code)
+	}
+	code, out, errOut = runApp(t, "simulate", snap, "--remove-member", "bob>Domain Admins")
 	if code != ExitOK || !strings.Contains(out, "Rien n'est modifié") || !strings.Contains(out, "Comptes qui quittent le Tier 0 : bob") {
 		t.Fatalf("%d %s %s", code, out, errOut)
 	}

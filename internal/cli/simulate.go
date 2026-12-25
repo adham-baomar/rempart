@@ -15,6 +15,7 @@ import (
 
 	"github.com/adham-baomar/rempart/internal/enrich"
 	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/report"
 	"github.com/adham-baomar/rempart/internal/rules"
 	"github.com/adham-baomar/rempart/internal/simulate"
 )
@@ -23,6 +24,7 @@ func newSimulateCommand(a *app) *cobra.Command {
 	var members, aces, gpos []string
 	var tier0OUs, tier1OUs, tier2OUs, emergency []string
 	var domain, identity, rulesDir, format string
+	var suggest int
 	cmd := &cobra.Command{
 		Use:   "simulate <snapshot.json>",
 		Short: "Simule des retraits (membre, droit, lien de GPO) et mesure leur effet",
@@ -32,7 +34,8 @@ corrigées et score. Rien n'est écrit dans l'annuaire ni dans le snapshot.
 
   rempart simulate snap.json --remove-member "jdupont>Domain Admins"
   rempart simulate snap.json --remove-ace "helpdesk>svc_sql"
-  rempart simulate snap.json --unlink-gpo "Outils>OU=Serveurs,DC=corp,DC=test"`,
+  rempart simulate snap.json --unlink-gpo "Outils>OU=Serveurs,DC=corp,DC=test"
+  rempart simulate snap.json --suggest 5`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if format != "text" && format != "json" {
@@ -55,8 +58,11 @@ corrigées et score. Rien n'est écrit dans l'annuaire ni dans le snapshot.
 					changes = append(changes, c)
 				}
 			}
-			if len(changes) == 0 {
-				return newUsageError("indiquer au moins un --remove-member, --remove-ace ou --unlink-gpo")
+			if suggest < 0 || suggest > simulate.MaxSuggestions {
+				return newUsageError("--suggest : de 1 à %d, reçu %d", simulate.MaxSuggestions, suggest)
+			}
+			if len(changes) == 0 && suggest == 0 {
+				return newUsageError("indiquer au moins un --remove-member, --remove-ace, --unlink-gpo ou --suggest N")
 			}
 			var extra fs.FS
 			if rulesDir != "" {
@@ -83,13 +89,32 @@ corrigées et score. Rien n'est écrit dans l'annuaire ni dans le snapshot.
 			if err != nil {
 				return newUsageError("%v", err)
 			}
-			state := func(snap *model.Snapshot) simulate.State {
+			analyze := func(snap *model.Snapshot) analysis {
 				eopts := enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs, EmergencyAccounts: emergency}
 				if in.Forest != nil {
 					eopts.Forest = enrich.NewForestContext(in.Forest)
 				}
-				r := analyzeOne(snap, engine, eopts, nil, false)
+				return analyzeOne(snap, engine, eopts, nil, false)
+			}
+			state := func(snap *model.Snapshot) simulate.State {
+				r := analyze(snap)
 				return simulate.Capture(r.er, r.rep)
+			}
+			if suggest > 0 {
+				// Les retraits demandés, s'il y en a, sont faits avant le plan.
+				applied, err := simulate.Apply(snap, changes)
+				if err != nil {
+					return newUsageError("%v", err)
+				}
+				plan := simulate.Suggest(snap, suggest, func(snap *model.Snapshot) (*enrich.Result, *report.Report) {
+					r := analyze(snap)
+					return r.er, r.rep
+				})
+				plan.Changes = applied
+				if format == "json" {
+					return plan.WriteJSON(cmd.OutOrStdout())
+				}
+				return plan.WriteText(cmd.OutOrStdout())
 			}
 			// L'état initial est figé avant que le snapshot ne soit modifié.
 			before := state(snap)
@@ -111,6 +136,7 @@ corrigées et score. Rien n'est écrit dans l'annuaire ni dans le snapshot.
 	fl.StringArrayVar(&members, "remove-member", nil, "« membre>groupe » : retirer un membre direct (répétable)")
 	fl.StringArrayVar(&aces, "remove-ace", nil, "« qui>objet » : retirer les droits d'un principal sur un objet, propriété comprise (répétable)")
 	fl.StringArrayVar(&gpos, "unlink-gpo", nil, "« gpo>conteneur » : supprimer le lien d'une GPO (répétable)")
+	fl.IntVar(&suggest, "suggest", 0, "proposer jusqu'à N coupures, dans l'ordre le plus rentable, avec le score et les comptes exposés après chacune")
 	fl.StringVar(&format, "format", "text", "sortie : text ou json")
 	fl.StringVar(&domain, "domain", "", "collecte de forêt : domaine à simuler")
 	fl.StringVar(&rulesDir, "rules-dir", "", "répertoire de règles YAML supplémentaires")
