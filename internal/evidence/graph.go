@@ -46,7 +46,16 @@ type graphData struct {
 func graphOf(domain string, g enrich.Graph) graphData {
 	d := graphData{Domain: domain, Accounts: g.Accounts, MaxSteps: enrich.MaxPathSteps,
 		Nodes: []graphNode{}, Edges: []graphEdge{}}
-	for _, n := range g.Nodes {
+	link := map[int]bool{}
+	for _, e := range g.Edges {
+		if e.Kind == enrich.EdgeImplies {
+			link[e.To] = true
+		}
+	}
+	for i, n := range g.Nodes {
+		if link[i] {
+			n.Kind = "gplink"
+		}
 		d.Nodes = append(d.Nodes, graphNode{Name: n.Name, Kind: n.Kind, Tier0: n.Tier0, Weight: n.Weight, Everyone: n.Everyone})
 	}
 	for _, e := range g.Edges {
@@ -60,6 +69,14 @@ func graphOf(domain string, g enrich.Graph) graphData {
 			}
 		case e.Tech != "":
 			x.Label = e.Tech
+		case e.Kind == enrich.EdgeImplies:
+			x.Label = "peut lier une GPO"
+		case e.Kind == enrich.EdgeInherit:
+			x.Label = "transmet ses droits"
+		case e.Kind == enrich.EdgeGPLink:
+			x.Label = "GPO liable"
+		case e.Kind == enrich.EdgeGPO:
+			x.Label = "s'applique à"
 		case e.Kind == enrich.EdgeRights:
 			if strings.HasPrefix(from.SID, "S-1-") && to.DN != "" {
 				x.Cut = "--remove-ace " + psQuote(from.SID+">"+to.DN)

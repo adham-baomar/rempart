@@ -136,6 +136,26 @@ func TestSigma(t *testing.T) {
 	}
 }
 
+// Une GPO que personne ne contrôle atteint le Tier 0 et s'applique à des
+// comptes : elle ne doit pas être dessinée.
+func TestGraphOmitsUncontrolledStructure(t *testing.T) {
+	snap := lab(t)
+	er := enrich.BuildWith(snap, snap.Meta.StartedAt, enrich.Options{})
+	before := er.AttackGraph()
+	var from, to *enrich.Principal
+	for _, e := range er.ControlEdges {
+		from, to = e.Trustee, e.Target
+	}
+	gpo := &enrich.Principal{SID: "gpo:libre", Name: "GPO libre", Kind: "gpo"}
+	er.HopEdges = append(er.HopEdges,
+		enrich.ControlEdge{Trustee: gpo, Target: to, Kind: enrich.EdgeGPO},
+		enrich.ControlEdge{Trustee: gpo, Target: from, Kind: enrich.EdgeGPO})
+	after := er.AttackGraph()
+	if len(after.Nodes) != len(before.Nodes) || len(after.Edges) != len(before.Edges) {
+		t.Errorf("structure dessinée : %d/%d nœuds, %d/%d liens", len(after.Nodes), len(before.Nodes), len(after.Edges), len(before.Edges))
+	}
+}
+
 func TestGraph(t *testing.T) {
 	snap := lab(t)
 	er := enrich.BuildWith(snap, snap.Meta.StartedAt, enrich.Options{})

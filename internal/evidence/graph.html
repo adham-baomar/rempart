@@ -54,7 +54,7 @@ button{font:inherit;padding:5px 12px;border:1px solid #d0d5dd;border-radius:6px;
 "use strict";
 const data = JSON.parse(document.getElementById("data").textContent);
 const NS = "http://www.w3.org/2000/svg", W = 190, H = 40, GX = 100, GY = 18, LIMIT = 300;
-const KINDS = {user: "compte", computer: "ordinateur", group: "groupe", domain: "domaine", ou: "unité d'organisation", gpo: "GPO", msa: "compte de service"};
+const KINDS = {user: "compte", computer: "ordinateur", group: "groupe", domain: "domaine", ou: "unité d'organisation", gpo: "GPO", gplink: "liaison de GPO", msa: "compte de service"};
 const cut = new Set();
 const into = data.nodes.map(() => []);
 data.edges.forEach((e, i) => into[e.t].push(i));

@@ -10,7 +10,7 @@ selon [SemVer](https://semver.org/lang/fr/).
 - `rempart export --graph <graphe.html>` : graphe interactif des chemins certains vers le
   Tier 0, en un seul fichier sans ressource externe. Un clic coupe un droit ou une
   appartenance à l'écran, recompte les comptes exposés et donne la commande `simulate`
-  correspondante.
+  correspondante. Les GPO, UO et conteneurs que personne ne contrôle ne sont pas dessinés.
 - `rempart timestamp request` et `rempart timestamp verify` : horodatage RFC 3161 d'un
   rapport ou d'un snapshot, par échange de fichiers avec une autorité de temps.
 

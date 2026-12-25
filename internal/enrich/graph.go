@@ -45,6 +45,15 @@ type Graph struct {
 	Accounts int
 }
 
+// actor : un principal qui peut agir de lui-même.
+func actor(kind string) bool {
+	switch kind {
+	case KindUser, KindComputer, KindGroup, KindWellKnown, KindUnknown:
+		return true
+	}
+	return false
+}
+
 // AttackGraph construit le graphe. Les comptes que rien ne contrôle et qui ont
 // exactement les mêmes arêtes sont regroupés en un seul nœud.
 func (r *Result) AttackGraph() Graph {
@@ -68,8 +77,29 @@ func (r *Result) AttackGraph() Graph {
 	// Arêtes utiles, fusionnées par (source, cible, nature, technique).
 	type key struct{ from, to, kind, tech string }
 	edges := map[key][]string{}
+	// Ne sont dessinés que les chemins qui partent d'un compte ou d'un groupe :
+	// une GPO, une UO ou un conteneur que personne ne contrôle atteint le Tier 0
+	// par construction, et noierait le graphe.
+	var queue []string
+	drawn := map[string]bool{}
+	for sid := range g.out {
+		if p := g.node(sid); p != nil && dist[sid] > 0 && !isSeed[sid] && actor(p.Kind) {
+			queue = append(queue, sid)
+			drawn[sid] = true
+		}
+	}
+	for len(queue) > 0 {
+		sid := queue[0]
+		queue = queue[1:]
+		for _, e := range g.out[sid] {
+			if d, ok := dist[e.to]; ok && d > 0 && !isSeed[e.to] && !drawn[e.to] {
+				drawn[e.to] = true
+				queue = append(queue, e.to)
+			}
+		}
+	}
 	for from, list := range g.out {
-		if d, ok := dist[from]; !ok || d == 0 || isSeed[from] {
+		if !drawn[from] {
 			continue
 		}
 		for _, e := range list {
