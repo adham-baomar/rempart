@@ -147,6 +147,23 @@ func TestApplyStaleExpiredAndSoon(t *testing.T) {
 	}
 }
 
+// Un objet non lu n'est pas « plus en défaut » : ni périmé, ni à retirer.
+func TestApplyUnread(t *testing.T) {
+	s, _ := Parse([]byte(valid), known, now)
+	f := finding("RMP-PRIV-004", rules.StatusFail, "autre")
+	f.Unread = []string{"svc-backup", "SRV-OLD"}
+	a := s.Apply("corp.test", []rules.Finding{f}, now, false)
+	if a.Items[0].Status != StatusNotChecked || hasWarning(a, "périmée") {
+		t.Fatalf("%+v %v", a.Items[0], a.Warnings)
+	}
+	f = finding("RMP-PRIV-004", rules.StatusFail, "svc-backup")
+	f.Unread = []string{"SRV-OLD"}
+	a = s.Apply("corp.test", []rules.Finding{f}, now, false)
+	if a.Items[0].Status != StatusActive || hasWarning(a, "plus en défaut") {
+		t.Fatalf("%+v %v", a.Items[0], a.Warnings)
+	}
+}
+
 func TestApplyDomainScope(t *testing.T) {
 	doc := strings.Replace(valid, "    rule:", "    domain: autre.test\n    rule:", 1)
 	s, err := Parse([]byte(doc), known, now)

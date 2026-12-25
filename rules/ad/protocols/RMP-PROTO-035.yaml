@@ -1,7 +1,7 @@
 # rules/ad/protocols/RMP-PROTO-035.yaml
 id: RMP-PROTO-035
 schema_version: 1
-revision: 1
+revision: 2
 status: stable
 title: Corbeille Active Directory non activée
 description: >
@@ -32,6 +32,9 @@ target:
   requires: [ldap, ldap_forest]
 condition:
   engine: expr
+  # unknown : donnée non lue ; l'objet n'est pas compté comme conforme.
+  unknown: |
+    !obj.recycleBinKnown
   where: |
     obj.recycleBinKnown && obj.recycleBinAvailable && !obj.recycleBinEnabled
 evidence:

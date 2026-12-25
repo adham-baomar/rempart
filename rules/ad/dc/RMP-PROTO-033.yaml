@@ -1,7 +1,7 @@
 # rules/ad/dc/RMP-PROTO-033.yaml
 id: RMP-PROTO-033
 schema_version: 1
-revision: 2
+revision: 3
 status: stable
 title: Interface RPC de coercition (EFSRPC, MS-DFSNM) joignable sur un contrôleur de domaine
 description: >
@@ -48,6 +48,9 @@ target:
   requires: [ldap, rpc_coercion]
 condition:
   engine: expr
+  # unknown : donnée non lue ; l'objet n'est pas compté comme conforme.
+  unknown: |
+    !obj.coercionProbed
   where: |
     obj.coercionProbed && len(obj.coercionExposed) > 0
 evidence:

@@ -1,7 +1,7 @@
 # rules/adcs/authorities/RMP-PKI-011.yaml
 id: RMP-PKI-011
 schema_version: 1
-revision: 1
+revision: 2
 status: stable
 title: "ESC11 : chiffrement des requêtes RPC non exigé par l'autorité"
 description: >
@@ -28,6 +28,9 @@ target:
   requires: [ldap, ldap_adcs, rpc_registry]
 condition:
   engine: expr
+  # unknown : donnée non lue ; l'objet n'est pas compté comme conforme.
+  unknown: |
+    !obj.registryRead
   where: |
     obj.registryRead && !obj.enforceEncryptRequest && obj.autoIssue
 evidence:

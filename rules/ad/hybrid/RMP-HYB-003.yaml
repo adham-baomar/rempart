@@ -1,7 +1,7 @@
 # rules/ad/hybrid/RMP-HYB-003.yaml
 id: RMP-HYB-003
 schema_version: 1
-revision: 1
+revision: 2
 status: stable
 title: Serveur Entra Connect hors du Tier 0
 description: >
@@ -29,6 +29,9 @@ target:
   requires: [ldap]
 condition:
   engine: expr
+  # unknown : donnée non lue ; l'objet n'est pas compté comme conforme.
+  unknown: |
+    obj.role == "sync" && (!obj.tierKnown || obj.host == "" || !obj.hostFound)
   where: |
     obj.role == "sync" && obj.tierKnown && obj.host != "" && obj.hostFound && !obj.hostInTier0
 evidence:

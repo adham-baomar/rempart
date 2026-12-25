@@ -1,7 +1,7 @@
 # rules/ad/dc/RMP-PKI-023.yaml
 id: RMP-PKI-023
 schema_version: 1
-revision: 1
+revision: 2
 status: stable
 title: Mappage fort des certificats (KB5014754) non appliqué par un contrôleur de domaine
 description: >
@@ -43,6 +43,9 @@ target:
   requires: [ldap, rpc_dc_registry]
 condition:
   engine: expr
+  # unknown : donnée non lue ; l'objet n'est pas compté comme conforme.
+  unknown: |
+    obj.strongMapping == "unknown"
   where: |
     obj.strongMapping == "compatibility" || obj.strongMapping == "disabled"
 evidence:

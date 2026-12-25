@@ -1449,8 +1449,15 @@ func TestBatchRules(t *testing.T) {
 
 			// Sans les cas positifs, la règle doit être conforme.
 			pass := removeHits(tc.er, tc.want)
-			if f := c.Evaluate(snap, &pass); f.Status != StatusPass {
-				t.Errorf("sans les cas positifs : %s %v", f.Status, f.Matches)
+			// Un objet non lu interdit « conforme » (voir unknown_test.go).
+			want := StatusPass
+			g := c.Evaluate(snap, &pass)
+			if len(g.Unread) > 0 {
+				want = StatusNotEvaluated
+				t.Logf("non lus : %v", g.Unread)
+			}
+			if g.Status != want {
+				t.Errorf("sans les cas positifs : %s %v", g.Status, g.Matches)
 			}
 		})
 	}

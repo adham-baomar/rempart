@@ -140,9 +140,15 @@ func printFailingFindings(w io.Writer, snap *model.Snapshot, fs []rules.Finding,
 		switch {
 		case f.Status == rules.StatusFail && report.IsForestWide(f.Rule.Category):
 			fmt.Fprintf(w, "  %d objet(s) en défaut sur %d examinés : voir les constats communs à la forêt\n", len(f.Matches), f.Checked)
+			if f.Reason != "" {
+				fmt.Fprintf(w, "  %s\n", f.Reason)
+			}
 		case f.Status == rules.StatusFail:
 			fmt.Fprintf(w, "  %d objet(s) en défaut sur %d examinés\n", len(f.Matches), f.Checked)
 			printMatches(w, f, acc)
+			if f.Reason != "" {
+				fmt.Fprintf(w, "  %s\n", f.Reason)
+			}
 			fmt.Fprintf(w, "  Correction : %s\n", strings.Join(strings.Fields(f.Rule.Remediation.Summary), " "))
 		default:
 			fmt.Fprintf(w, "  %s\n", f.Reason)

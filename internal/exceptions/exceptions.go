@@ -35,6 +35,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -354,7 +355,17 @@ func (s *Set) Apply(domain string, findings []rules.Finding, now time.Time, fore
 				it.Unmatched = append(it.Unmatched, o)
 			}
 		}
+		// Un objet non lu n'est pas « plus en défaut ».
+		var gone []string
+		for _, o := range it.Unmatched {
+			if !slices.ContainsFunc(f.Unread, func(u string) bool { return Normalize(u) == Normalize(o) }) {
+				gone = append(gone, o)
+			}
+		}
 		switch {
+		case len(it.Matched) == 0 && len(gone) < len(it.Unmatched):
+			it.Status = StatusNotChecked
+			a.Warnings = append(a.Warnings, fmt.Sprintf("exception %s : objet non lu pour %s, impossible de vérifier ses objets", e.ID, e.Rule))
 		case len(it.Matched) == 0:
 			it.Status = StatusStale
 			if !(forest && e.Domain == "") {
@@ -362,8 +373,8 @@ func (s *Set) Apply(domain string, findings []rules.Finding, now time.Time, fore
 			}
 		default:
 			it.Status = StatusActive
-			if len(it.Unmatched) > 0 && !forest {
-				a.Warnings = append(a.Warnings, fmt.Sprintf("exception %s : objet(s) plus en défaut pour %s (%s), à retirer du fichier", e.ID, e.Rule, strings.Join(it.Unmatched, ", ")))
+			if len(gone) > 0 && !forest {
+				a.Warnings = append(a.Warnings, fmt.Sprintf("exception %s : objet(s) plus en défaut pour %s (%s), à retirer du fichier", e.ID, e.Rule, strings.Join(gone, ", ")))
 			}
 			if it.DaysLeft <= WarnDays {
 				a.Warnings = append(a.Warnings, fmt.Sprintf("exception %s expire dans %d jour(s) (%s) : à renouveler ou à corriger", e.ID, it.DaysLeft, e.Expires))

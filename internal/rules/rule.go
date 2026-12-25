@@ -71,7 +71,11 @@ type Rule struct {
 		Where  string `yaml:"where" json:"where"`
 		// Scope (facultatif) : objets de la collection concernés par la
 		// règle ; seuls ceux-là sont évalués et comptés comme examinés.
-		Scope     string `yaml:"scope" json:"scope,omitempty"`
+		Scope string `yaml:"scope" json:"scope,omitempty"`
+		// Unknown (facultatif) : objets dont la donnée nécessaire n'a pas été
+		// lue. Ils ne sont pas évalués, et la règle n'est jamais « conforme »
+		// tant qu'il en reste un.
+		Unknown   string `yaml:"unknown" json:"unknown,omitempty"`
 		Aggregate string `yaml:"aggregate" json:"aggregate,omitempty"`
 	} `yaml:"condition" json:"condition"`
 	Evidence struct {

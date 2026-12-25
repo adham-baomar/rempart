@@ -1,7 +1,7 @@
 # rules/ad/dc/RMP-PROTO-037.yaml
 id: RMP-PROTO-037
 schema_version: 1
-revision: 1
+revision: 2
 status: stable
 title: Client SMB d'un contrôleur de domaine sans chiffrement exigé
 description: >
@@ -42,6 +42,9 @@ target:
   requires: [ldap, rpc_dc_registry]
 condition:
   engine: expr
+  # unknown : donnée non lue ; l'objet n'est pas compté comme conforme.
+  unknown: |
+    !obj.registryRead
   where: |
     obj.registryRead && obj.smbClientEncryptionSupported && !obj.smbClientEncryptionRequired
 evidence:

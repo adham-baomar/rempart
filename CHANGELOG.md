@@ -3,6 +3,21 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.4.0-alpha.2]
+
+### Corrigé
+
+- Une donnée non lue sur un objet (autorité éteinte, registre d'un DC inaccessible, EPA non
+  testable, sonde RPC sans réponse) n'est plus comptée comme conforme. La règle est « non
+  évaluée » et nomme les objets ; si d'autres objets sont en défaut, elle reste en défaut et les
+  nomme aussi. Le défaut existait avant la 2.4.
+- `diff` ne compte plus comme « corrigé » un objet qui n'a pas été lu, et une exception qui le
+  vise n'est plus signalée périmée.
+
+### Ajouté
+
+- Format des règles : `condition.unknown` désigne les objets dont la donnée manque.
+
 ## [2.4.0-alpha.1]
 
 Étape 1 de la v2.4 : confusions d'identité Kerberos, sans nouvelle collecte (146 règles). Un

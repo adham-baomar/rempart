@@ -295,6 +295,11 @@
           "minLength": 1,
           "description": "Objets concernés (expr) : seuls ceux-là sont évalués et comptés comme examinés."
         },
+        "unknown": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Objets dont la donnée n'a pas été lue (expr) : non évalués ; la règle n'est alors jamais conforme."
+        },
         "aggregate": {
           "type": "string"
         }

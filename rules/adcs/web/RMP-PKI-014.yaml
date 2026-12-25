@@ -1,7 +1,7 @@
 # rules/adcs/web/RMP-PKI-014.yaml
 id: RMP-PKI-014
 schema_version: 1
-revision: 1
+revision: 2
 status: stable
 title: "ESC8 : inscription web AD CS en HTTPS sans protection étendue (EPA)"
 description: >
@@ -36,6 +36,9 @@ target:
   requires: [ldap, ldap_adcs, http_ca]
 condition:
   engine: expr
+  # unknown : donnée non lue ; l'objet n'est pas compté comme conforme.
+  unknown: |
+    obj.reachable && obj.ntlmOffered && obj.epa == "unknown"
   scope: |
     obj.https
   where: |

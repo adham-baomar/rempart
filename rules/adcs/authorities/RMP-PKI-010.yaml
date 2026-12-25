@@ -1,7 +1,7 @@
 # rules/adcs/authorities/RMP-PKI-010.yaml
 id: RMP-PKI-010
 schema_version: 1
-revision: 1
+revision: 2
 status: stable
 title: "ESC7 : gestion de l'autorité de certification déléguée hors Tier 0"
 description: >
@@ -32,6 +32,9 @@ target:
   requires: [ldap, ldap_adcs, rpc_registry]
 condition:
   engine: expr
+  # unknown : donnée non lue ; l'objet n'est pas compté comme conforme.
+  unknown: |
+    !obj.registryRead
   where: |
     obj.registryRead && (len(obj.lowPrivManagers) > 0 || len(obj.lowPrivOfficers) > 0)
 evidence:

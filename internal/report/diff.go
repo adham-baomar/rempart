@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -243,14 +244,15 @@ func compareRule(of, nf Finding, existed bool) RuleDelta {
 	for o := range newObjs {
 		if oldObjs[o] {
 			rd.StillFailing = append(rd.StillFailing, o)
-		} else if of.Status != "not_evaluated" && of.Status != "error" {
+		} else if of.Status != "not_evaluated" && of.Status != "error" && !slices.Contains(of.Unread, o) {
 			// Un objet n'est « nouveau » que si l'ancien audit pouvait le voir.
 			rd.NewObjects = append(rd.NewObjects, o)
 		}
 	}
 	if nf.Status != "not_evaluated" && nf.Status != "error" {
 		for o := range oldObjs {
-			if !newObjs[o] {
+			// Un objet non lu n'est pas « corrigé ».
+			if !newObjs[o] && !slices.Contains(nf.Unread, o) {
 				rd.FixedObjects = append(rd.FixedObjects, o)
 			}
 		}
