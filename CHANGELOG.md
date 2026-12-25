@@ -3,6 +3,28 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.3.0] - 2026-12-25
+
+Version 2.3 : hygiène de l'annuaire et preuve de détection. 142 règles de domaine et 5 constats
+d'entreprise. Détail des étapes dans les sections alpha ci-dessous.
+
+### Ajouté
+
+- Hygiène : Windows hors support, compte Invité activé, comptes et ordinateurs inutilisés, mot de
+  passe apparent dans une description.
+- Infrastructure : sous-réseaux des contrôleurs de domaine, ancienneté de la sauvegarde de
+  l'annuaire, réplication des mots de passe des RODC, mises à jour DNS non sécurisées.
+- Preuve de détection sur un domaine Samba jetable, jouée par la CI (`scripts/lab-samba.sh`).
+
+### À savoir en venant de la 2.2
+
+- Dix règles de plus : à annuaire inchangé, le nombre de défauts peut augmenter et le score
+  baisser.
+- Les quatre règles d'infrastructure demandent une nouvelle collecte ; sur un snapshot plus
+  ancien, elles sont « non évaluées ».
+- Les mises à jour de sécurité étendues (ESU) ne sont pas visibles dans l'annuaire : un Windows
+  sous ESU reste signalé, à traiter par une exception.
+
 ## [2.3.0-alpha.3]
 
 Étape 3 de la v2.3 : preuve de détection sur un annuaire réel et jetable. Aucun changement du

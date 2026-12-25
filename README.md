@@ -19,10 +19,10 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 
 > English summary: Rempart is a read-only Active Directory and AD CS security auditing tool.
 > It collects a JSON snapshot over LDAP (plus SYSVOL ACLs and GPO content, and CA registry on Windows), then
-> evaluates 127 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16 including ESC8 web enrollment relay and ESC10, control
+> evaluates 142 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16 including ESC8 web enrollment relay and ESC10, control
 > paths to Tier 0 and Tier 1 (OU-based tiering model), trusts, SID history, password policies including PSOs, LAPS, gMSA and LAPS password readers, cross-domain and cross-forest Tier 0 membership in multi-domain forests,
 > authentication policy silos and Kerberos armoring for Tier 0, emergency accounts, offline PKI health (CRL, NTAuth, CDP/AIA/OCSP over HTTP),
-> strong certificate mapping (KB5014754), RPC coercion interfaces on DCs, advanced audit policy of DCs and CAs, SMB encryption on DCs, AD Recycle Bin and krbtgt rotation, multi-hop attack paths, domain controller event logs and SACLs, Entra ID hybrid traces read from AD). It outputs a 0–100 maturity score, JSON, standalone
+> strong certificate mapping (KB5014754), RPC coercion interfaces on DCs, advanced audit policy of DCs and CAs, SMB encryption on DCs, AD Recycle Bin and krbtgt rotation, multi-hop attack paths, domain controller event logs and SACLs, Entra ID hybrid traces read from AD, directory hygiene: unsupported Windows, inactive accounts, AD backup age, RODC password replication, insecure DNS updates). It outputs a 0–100 maturity score, JSON, standalone
 > HTML and SARIF reports, and PowerShell remediation scripts that only simulate unless run
 > with `-Apply`. Apache-2.0 licensed. The user interface is in French.
 
@@ -333,7 +333,7 @@ Go 1.26 ou plus récent est nécessaire.
 go mod download
 go vet ./...
 go test -race ./...
-go build -trimpath -ldflags "-s -w -X github.com/adham-baomar/rempart/internal/cli.version=v2.2.0" -o rempart ./cmd/rempart
+go build -trimpath -ldflags "-s -w -X github.com/adham-baomar/rempart/internal/cli.version=v2.3.0" -o rempart ./cmd/rempart
 ```
 
 Compilation pour Windows depuis Linux ou macOS :
