@@ -12,6 +12,8 @@ import (
 	"runtime/debug"
 
 	"github.com/spf13/cobra"
+
+	"github.com/adham-baomar/rempart/internal/rules"
 )
 
 // Renseignées par :
@@ -34,6 +36,9 @@ type BuildInfo struct {
 	GoVersion string `json:"go_version"`
 	Platform  string `json:"platform"`
 	Modified  bool   `json:"modified,omitempty"`
+	// CatalogueSHA256 : empreinte des règles intégrées, à comparer à celle
+	// d'un rapport. Renseignée par « version » seulement.
+	CatalogueSHA256 string `json:"catalogue_sha256,omitempty"`
 }
 
 // CurrentBuildInfo combine les valeurs injectées et les métadonnées Go.
@@ -78,6 +83,11 @@ func newVersionCommand(a *app) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			bi := CurrentBuildInfo()
+			loaded, err := rules.Load(nil)
+			if err != nil {
+				return err
+			}
+			bi.CatalogueSHA256 = rules.Fingerprint(loaded)
 			if asJSON {
 				enc := json.NewEncoder(a.stdout)
 				enc.SetIndent("", "  ")
@@ -93,8 +103,8 @@ func newVersionCommand(a *app) *cobra.Command {
 			if bi.Modified {
 				commit += " (modifié)"
 			}
-			_, err := fmt.Fprintf(a.stdout, "rempart %s\n  commit : %s\n  date   : %s\n  go     : %s (%s)\n",
-				bi.Version, commit, orUnknown(bi.Date), bi.GoVersion, bi.Platform)
+			_, err = fmt.Fprintf(a.stdout, "rempart %s\n  commit : %s\n  date   : %s\n  go     : %s (%s)\n  règles : %d (SHA-256 %s)\n",
+				bi.Version, commit, orUnknown(bi.Date), bi.GoVersion, bi.Platform, len(loaded), bi.CatalogueSHA256)
 			return err
 		},
 	}

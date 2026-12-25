@@ -214,6 +214,11 @@ comptent pas dans le score. Elles ne sont jamais comptées comme conformes.
 | `rempart rules` | Liste les règles (`--format text`, `markdown` ou `json`) et valide celles de `--rules-dir`. |
 | `rempart version` | Affiche la version, le commit et la date de compilation. |
 
+Chaque rapport porte un bloc « Traçabilité de la preuve » : SHA-256 des fichiers analysés (à
+recalculer avec `sha256sum` ou `Get-FileHash`), du catalogue de règles (celui d'origine est
+affiché par `rempart version`) et du fichier d'exceptions. Une règle remplacée ou ajoutée par
+`--rules-dir` est signalée en tête du rapport.
+
 `rempart <commande> --help` donne toutes les options. Codes de sortie : 0 succès, 1 erreur,
 2 erreur d'utilisation, 3 régression détectée par `diff`, 130 interruption.
 

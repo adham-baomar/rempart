@@ -20,6 +20,7 @@
   </div>
 </header>
 <main>
+  {{ template "modified" .R.Provenance }}
   <h2>Synthèse</h2>
   {{ template "synthesis" .V }}
 
@@ -49,6 +50,8 @@
   {{ template "tiering" .V }}
 
   {{ template "collection" .V }}
+
+  {{ template "provenance" .R.Provenance }}
 </main>
 <footer class="muted">
   Rapport confidentiel : il décrit les faiblesses du domaine. Score selon la méthode de Rempart inspirée des niveaux de maturité ANSSI ; ce n'est pas une évaluation officielle de l'ANSSI.
@@ -302,6 +305,36 @@
     {{ with .R.Collection.Errors }}<h3>Collections en échec</h3><ul>{{ range . }}<li>{{ .Collection }} : {{ .Message }}</li>{{ end }}</ul>{{ end }}
     {{ with .R.Collection.Warnings }}<h3>Avertissements</h3><ul>{{ range . }}<li>{{ . }}</li>{{ end }}</ul>{{ end }}
   </div>
+{{- end }}
+
+{{- define "modified" }}
+  {{ with . }}{{ range .Warnings }}<div class="warn" role="alert">{{ . }}</div>{{ end }}{{ end }}
+{{- end }}
+
+{{- define "provenance" }}
+  {{ with . }}
+  <h2>Traçabilité de la preuve</h2>
+  <div class="panel">
+    <dl class="meta">
+      {{ range .Inputs }}<dt>Fichier analysé</dt><dd>{{ .Name }}{{ if .Encrypted }} (chiffré){{ end }}<br><code>SHA-256 {{ .SHA256 }}</code></dd>{{ end }}
+      <dt>Catalogue</dt><dd>{{ .Catalogue.Rules }} règles<br><code>SHA-256 {{ .Catalogue.SHA256 }}</code></dd>
+      {{ with .ExceptionsSHA256 }}<dt>Exceptions</dt><dd><code>SHA-256 {{ . }}</code></dd>{{ end }}
+      {{ with .EmergencyAccounts }}<dt>Comptes de secours déclarés</dt><dd>{{ join . ", " }}</dd>{{ end }}
+      {{ with .Tier0OUs }}<dt>UO Tier 0 imposées</dt><dd>{{ join . " ; " }}</dd>{{ end }}
+      {{ with .Tier1OUs }}<dt>UO Tier 1 imposées</dt><dd>{{ join . " ; " }}</dd>{{ end }}
+      {{ with .Tier2OUs }}<dt>UO Tier 2 imposées</dt><dd>{{ join . " ; " }}</dd>{{ end }}
+    </dl>
+    {{ if or .Catalogue.Added .Catalogue.Replaced }}
+    <table>
+      <thead><tr><th>Règle</th><th>Origine</th><th>Fichier</th><th>SHA-256</th></tr></thead>
+      <tbody>
+      {{ range .Catalogue.Replaced }}<tr><td>{{ .ID }}</td><td>remplace la règle intégrée</td><td>{{ .File }}</td><td><code>{{ .SHA256 }}</code></td></tr>{{ end }}
+      {{ range .Catalogue.Added }}<tr><td>{{ .ID }}</td><td>ajoutée</td><td>{{ .File }}</td><td><code>{{ .SHA256 }}</code></td></tr>{{ end }}
+      </tbody>
+    </table>
+    {{ end }}
+  </div>
+  {{ end }}
 {{- end }}
 
 {{- define "trend" }}

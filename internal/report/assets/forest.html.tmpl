@@ -19,6 +19,7 @@
   </div>
 </header>
 <main>
+  {{ template "modified" .F.Provenance }}
   <h2>Synthèse de la forêt</h2>
   <div class="grid">
     <section class="panel score" aria-label="Score de la forêt">
@@ -113,6 +114,7 @@
     {{ template "collection" .V }}
   </section>
   {{ end }}
+  {{ template "provenance" .F.Provenance }}
 </main>
 <footer class="muted">
   Rapport confidentiel : il décrit les faiblesses de la forêt. Score selon la méthode de Rempart inspirée des niveaux de maturité ANSSI ; ce n'est pas une évaluation officielle de l'ANSSI.

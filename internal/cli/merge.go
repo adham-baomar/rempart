@@ -70,6 +70,15 @@ func newMergeCommand(a *app) *cobra.Command {
 			if err != nil {
 				return newUsageError("%v", err)
 			}
+			ent, err := rules.LoadEnterprise()
+			if err != nil {
+				return err
+			}
+			rep.Provenance = report.NewProvenance(opener.read, append(append([]*rules.Rule(nil), loaded...), ent...))
+			rep.Provenance.EmergencyAccounts = emergency
+			if set != nil {
+				rep.Provenance.ExceptionsSHA256 = set.SHA256
+			}
 			if output != "" {
 				if err := rep.WriteFile(output); err != nil {
 					return err
@@ -94,6 +103,8 @@ func newMergeCommand(a *app) *cobra.Command {
 				return rep.WriteHTML(out)
 			}
 			rep.WriteText(out)
+			fmt.Fprintln(out)
+			printProvenance(out, rep.Provenance)
 			if output != "" {
 				fmt.Fprintf(out, "\nRapport JSON : %s\n", output)
 			}

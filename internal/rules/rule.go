@@ -11,6 +11,8 @@ package rules
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -86,6 +88,12 @@ type Rule struct {
 	// Source est le chemin d'origine (« builtin:ad/kerberos/RMP-KRB-001.yaml »
 	// ou chemin du fichier externe).
 	Source string `yaml:"-" json:"source"`
+	// SHA256 est l'empreinte du fichier de la règle, fins de ligne ramenées à LF.
+	SHA256 string `yaml:"-" json:"-"`
+	// External : règle lue dans --rules-dir. Replaces : elle remplace une règle
+	// intégrée par un contenu différent.
+	External bool `yaml:"-" json:"-"`
+	Replaces bool `yaml:"-" json:"-"`
 }
 
 // LoadError regroupe les règles refusées.
@@ -120,7 +128,7 @@ func Load(extra fs.FS) ([]*Rule, error) {
 	}
 	byID := map[string]*Rule{}
 	var problems []string
-	load := func(fsys fs.FS, prefix string) {
+	load := func(fsys fs.FS, prefix string, external bool) {
 		files, err := yamlFiles(fsys)
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("%s : %v", prefix, err))
@@ -145,12 +153,20 @@ func Load(extra fs.FS) ([]*Rule, error) {
 			}
 			seen[r.ID] = src
 			r.Source = src
+			r.SHA256 = Digest(data)
+			r.External = external
+			if prev := byID[r.ID]; external && prev != nil {
+				if prev.SHA256 == r.SHA256 {
+					continue // copie à l'identique : la règle intégrée reste
+				}
+				r.Replaces = true
+			}
 			byID[r.ID] = r // une règle externe remplace la règle intégrée
 		}
 	}
-	load(ruleset.FS, "builtin:")
+	load(ruleset.FS, "builtin:", false)
 	if extra != nil {
-		load(extra, "")
+		load(extra, "", true)
 	}
 	if len(problems) > 0 {
 		return nil, &LoadError{Problems: problems}
@@ -161,6 +177,25 @@ func Load(extra fs.FS) ([]*Rule, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
+}
+
+// Digest est l'empreinte SHA-256 d'un fichier texte, fins de ligne ramenées à
+// LF (une règle copiée sous Windows garde la même empreinte).
+func Digest(data []byte) string {
+	sum := sha256.Sum256(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")))
+	return hex.EncodeToString(sum[:])
+}
+
+// Fingerprint est l'empreinte d'un catalogue chargé : SHA-256 des lignes
+// « identifiant empreinte », triées par identifiant.
+func Fingerprint(loaded []*Rule) string {
+	lines := make([]string, len(loaded))
+	for i, r := range loaded {
+		lines[i] = r.ID + " " + r.SHA256 + "\n"
+	}
+	sort.Strings(lines)
+	sum := sha256.Sum256([]byte(strings.Join(lines, "")))
+	return hex.EncodeToString(sum[:])
 }
 
 func yamlFiles(fsys fs.FS) ([]string, error) {

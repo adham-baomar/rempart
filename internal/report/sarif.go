@@ -146,6 +146,9 @@ func (r *Report) sarifRun() sarifRun {
 			"score": r.Score.Score, "maturityLevel": r.Score.Level, "indicative": r.Score.Indicative,
 		},
 	}
+	if r.Provenance != nil {
+		run.Properties["provenance"] = r.Provenance
+	}
 	inv := sarifInvocation{ExecutionSuccessful: true}
 	if !r.Collection.StartedAt.IsZero() {
 		inv.StartTimeUTC = r.Collection.StartedAt.UTC().Format("2006-01-02T15:04:05.000Z")

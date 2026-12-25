@@ -16,6 +16,7 @@ import (
 	"github.com/adham-baomar/rempart/internal/collector/collectortest"
 	ldapc "github.com/adham-baomar/rempart/internal/collector/ldap"
 	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/schemas"
 )
 
 // twoDomainForest : corp.test (racine, découverte DNS) et emea.corp.test
@@ -151,6 +152,11 @@ func TestCollectForestInspectAnalyze(t *testing.T) {
 	if h, _ := os.ReadFile(htmlOut); !strings.Contains(string(h), "forêt corp.test") {
 		t.Error("rapport HTML de forêt absent")
 	}
+	// Traçabilité : un seul bloc pour la forêt, conforme au schéma.
+	if h, _ := os.ReadFile(htmlOut); strings.Count(string(h), "Traçabilité de la preuve") != 1 {
+		t.Error("bloc de traçabilité absent ou répété")
+	}
+	validateSchema(t, schemas.ForestReportSchemaURL, jsonOut)
 	code, _, aerr = analyzeCLI(t, path, "--tier1-ou", "OU=T1,DC=corp,DC=test")
 	if code != ExitUsage || !strings.Contains(aerr, "--domain") {
 		t.Errorf("--tier1-ou sans --domain : %d %s", code, aerr)

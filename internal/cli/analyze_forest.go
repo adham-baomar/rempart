@@ -19,15 +19,17 @@ import (
 	"github.com/adham-baomar/rempart/internal/rules"
 )
 
-func analyzeForest(out, warn io.Writer, b *model.ForestBundle, engine *rules.Engine, eopts enrich.Options, files analyzeOutputs, format string, exc *excContext, base *report.AnyReport) error {
+func analyzeForest(out, warn io.Writer, b *model.ForestBundle, engine *rules.Engine, eopts enrich.Options, files analyzeOutputs, format string, exc *excContext, base *report.AnyReport, prov *report.Provenance) error {
 	results := make([]analysis, 0, len(b.Domains))
 	reports := make([]*report.Report, 0, len(b.Domains))
 	for _, snap := range b.Domains {
 		a := analyzeOne(snap, engine, eopts, exc, true)
+		a.rep.Provenance = prov
 		results = append(results, a)
 		reports = append(reports, a.rep)
 	}
 	fr := report.BuildForest(b, reports, CurrentBuildInfo().Version, time.Now())
+	fr.Provenance = prov
 	if exc != nil {
 		var names []string
 		var per []*exceptions.Applied
@@ -59,6 +61,7 @@ func analyzeForest(out, warn io.Writer, b *model.ForestBundle, engine *rules.Eng
 	}
 
 	printForestScore(out, fr)
+	printProvenance(out, prov)
 	if trend != nil {
 		printForestTrend(out, trend)
 	}

@@ -2,6 +2,8 @@
 package cli
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,6 +35,16 @@ func TestEncryptedSnapshot(t *testing.T) {
 	data, err := os.ReadFile(snap)
 	if err != nil || !strings.HasPrefix(string(data), "age-encryption.org/v1\n") || strings.Contains(string(data), "corp.test") {
 		t.Fatalf("snapshot non chiffré : %v", err)
+	}
+
+	// L'empreinte du rapport porte sur le fichier chiffré, tel que sur le disque.
+	sum := sha256.Sum256(data)
+	rep := filepath.Join(dir, "rapport.json")
+	if code, _, e := run(t, "analyze", snap, "--identity", key, "-o", rep); code != ExitOK {
+		t.Fatalf("analyze -o : %d %s", code, e)
+	}
+	if raw, err := os.ReadFile(rep); err != nil || !strings.Contains(string(raw), hex.EncodeToString(sum[:])) {
+		t.Errorf("empreinte du snapshot chiffré absente du rapport : %v", err)
 	}
 
 	for _, cmd := range []string{"analyze", "inspect", "merge"} {

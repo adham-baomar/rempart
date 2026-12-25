@@ -29,6 +29,7 @@ import (
 	"github.com/adham-baomar/rempart/internal/enrich"
 	"github.com/adham-baomar/rempart/internal/exceptions"
 	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/report"
 )
 
 // Kind identifie un rapport d'entreprise.
@@ -70,6 +71,8 @@ type Report struct {
 	Compliance *compliance.Matrix `json:"compliance"`
 	// Exceptions : exceptions RMP-ENT confrontées aux constats.
 	Exceptions []exceptions.ItemStatus `json:"exceptions,omitempty"`
+	// Provenance : empreintes des collectes et du catalogue (v2.2).
+	Provenance *report.Provenance `json:"provenance,omitempty"`
 }
 
 // Forest résume une forêt collectée.
