@@ -1,0 +1,66 @@
+# rules/ad/hygiene/RMP-PROTO-045.yaml
+id: RMP-PROTO-045
+schema_version: 1
+revision: 1
+status: stable
+title: Zone DNS acceptant les mises à jour non sécurisées
+description: >
+  Une zone DNS intégrée à l'Active Directory accepte les mises à jour dynamiques
+  sans authentification : toute machine du réseau peut créer ou remplacer un
+  enregistrement, et détourner le trafic vers elle.
+i18n:
+  en:
+    title: DNS zone accepting nonsecure dynamic updates
+category: protocols_gpo
+severity: high
+anssi_level: 1
+weight: 6
+saturation: 3
+tiering: any
+tags: [dns, adidns]
+references:
+  anssi:
+    - id: vuln1_dnszone_bad_prop
+      relation: related
+  mitre:
+    - T1557
+target:
+  collection: dns_zones
+  requires: [ldap, ldap_dns]
+condition:
+  engine: expr
+  where: |
+    obj.nonSecureUpdates
+evidence:
+  fields:
+    - name
+    - distinguishedName
+  message: >-
+    Zone {{ .name }} : mises à jour dynamiques non sécurisées acceptées.
+remediation:
+  summary: >
+    Régler la zone sur « Sécurisé uniquement », après avoir vérifié les clients qui s'enregistrent sans authentification.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PROTO-045 - Passe la zone indiquée en mises à jour sécurisées.
+    .DESCRIPTION
+        Simulation par défaut ; module DnsServer requis. Retour arrière : -DynamicUpdate NonsecureAndSecure.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string[]] $ZoneName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    foreach ($zone in $ZoneName) {
+        if ($PSCmdlet.ShouldProcess($zone, 'Mises à jour sécurisées uniquement')) {
+            Set-DnsServerPrimaryZone -Name $zone -ComputerName $Server -DynamicUpdate Secure
+        }
+    }

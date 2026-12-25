@@ -93,6 +93,11 @@ type Result struct {
 	// accès aux clés racine KDS (directorysettings.go).
 	DirectorySettings []DirectorySettings
 	KDSRootKeys       []KDSRootKey
+	// DCSubnets, ADBackups, RODCPolicies et DNSZones : infra.go (v2.3).
+	DCSubnets    []DCSubnet
+	ADBackups    []ADBackup
+	RODCPolicies []RODCPolicy
+	DNSZones     []DNSZone
 	// Unavailable : collections qui ne peuvent pas être évaluées sur ce
 	// snapshot, avec la raison (les règles qui les lisent sont non évaluées).
 	Unavailable map[string]string
@@ -214,6 +219,10 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	}
 	r.ForestAdminGroups = enrichForestAdminGroups(snap, r.Directory)
 	r.DirectorySettings = enrichDirectorySettings(snap)
+	r.DCSubnets = enrichDCSubnets(snap)
+	r.ADBackups = enrichADBackup(snap, now)
+	r.RODCPolicies = enrichRODCs(snap, r.Directory)
+	r.DNSZones = enrichDNSZones(snap)
 	var kdsWarns []string
 	r.KDSRootKeys, kdsWarns = enrichKDSRootKeys(snap, r.Directory)
 	r.Warnings = append(r.Warnings, kdsWarns...)

@@ -1,0 +1,62 @@
+# rules/ad/hygiene/RMP-PROTO-044.yaml
+id: RMP-PROTO-044
+schema_version: 1
+revision: 1
+status: stable
+title: Aucune sauvegarde récente de l'annuaire
+description: >
+  La partition du domaine n'a pas été sauvegardée depuis plus de 30 jours, d'après
+  la date d'écriture de dSASignature que les sauvegardes compatibles avec l'AD
+  mettent à jour. Sans sauvegarde de moins de 180 jours (durée de vie des objets
+  supprimés), la forêt ne peut pas être restaurée après une destruction. Un
+  produit de sauvegarde qui ne met pas l'attribut à jour se déclare par exception.
+i18n:
+  en:
+    title: No recent Active Directory backup
+category: protocols_gpo
+severity: medium
+anssi_level: 2
+weight: 5
+saturation: 1
+tiering: any
+tags: [backup, resilience]
+references:
+  mitre:
+    - T1490
+target:
+  collection: ad_backups
+  requires: [ldap, ldap_backup]
+condition:
+  engine: expr
+  where: |
+    obj.ageDays < 0 || obj.ageDays > 30
+evidence:
+  fields:
+    - name
+    - lastBackup
+    - ageDays
+  message: >-
+    {{ .name }} : {{ if lt .ageDays 0 }}aucune sauvegarde enregistrée{{ else }}dernière sauvegarde le {{ .lastBackup }} (il y a {{ .ageDays }} jours){{ end }}.
+remediation:
+  summary: >
+    Sauvegarder chaque jour l'état du système d'au moins deux contrôleurs de domaine,
+    conserver une copie hors ligne et tester la restauration de la forêt.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PROTO-044 - Affiche la dernière sauvegarde de chaque partition.
+    .DESCRIPTION
+        Lecture seule : aucun changement.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    repadmin /showbackup $Server

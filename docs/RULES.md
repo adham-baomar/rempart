@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-138 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+142 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -24,6 +24,10 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | `rpc_coercion` | liaison des interfaces RPC de coercition (MS-EFSR, MS-DFSNM) sur les DC | Windows, `--auth sspi`, avec `--rpc-coercion-probe` |
 | `ldap_forest` | domaines de la forêt et leurs DC (partition de configuration) | toujours (v1.7 et suivantes) |
 | `ldap_authn` | silos et stratégies d'authentification | toujours (v1.8 et suivantes) |
+| `ldap_sites` | sous-réseaux AD et adresses des DC (résolues par DNS) | toujours (v2.3 et suivantes) |
+| `ldap_backup` | date de la dernière sauvegarde de la partition du domaine | toujours (v2.3 et suivantes) |
+| `ldap_rodc` | réplication des mots de passe des RODC | toujours (v2.3 et suivantes) |
+| `ldap_dns` | zones DNS intégrées à l'AD | toujours (v2.3 et suivantes) |
 | `ldap_cdp` | CRL publiées dans l'annuaire (CN=CDP) | toujours (v1.8 et suivantes) |
 | `http_ca` | inscription web AD CS (/certsrv/, CES) | sauf `--no-web-enrollment` |
 | `http_pki` | points HTTP de CDP, AIA et OCSP | sauf `--no-pki-http` (v1.8 et suivantes) |
@@ -46,6 +50,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PRIV-012](#rmp-priv-012) | élevée | Compte d'un autre domaine de la forêt membre d'un groupe Tier 0 |
 | [RMP-PRIV-017](#rmp-priv-017) | élevée | Compte Invité du domaine activé |
 | [RMP-PRIV-020](#rmp-priv-020) | élevée | Mot de passe apparent dans la description d'un compte |
+| [RMP-PRIV-021](#rmp-priv-021) | élevée | Contrôleur en lecture seule autorisé à stocker des secrets sensibles |
 | [RMP-PRIV-004](#rmp-priv-004) | moyenne | Comptes privilégiés actifs mais inutilisés depuis plus de 90 jours |
 | [RMP-PRIV-013](#rmp-priv-013) | moyenne | Membres permanents dans Enterprise Admins ou Schema Admins |
 | [RMP-PRIV-015](#rmp-priv-015) | moyenne | Compte de secours Tier 0 sans protections compensatoires |
@@ -151,6 +156,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-039](#rmp-proto-039) | élevée | SMBv1 activé ou non désactivé sur un ordinateur Windows |
 | [RMP-PROTO-040](#rmp-proto-040) | élevée | WDigest conserve les mots de passe en mémoire |
 | [RMP-PROTO-042](#rmp-proto-042) | élevée | Ordinateurs actifs sous un système hors support |
+| [RMP-PROTO-045](#rmp-proto-045) | élevée | Zone DNS acceptant les mises à jour non sécurisées |
 | [RMP-AUDIT-001](#rmp-audit-001) | moyenne | Journal Sécurité d'un contrôleur de domaine trop petit |
 | [RMP-AUDIT-002](#rmp-audit-002) | moyenne | Ligne de commande des processus non journalisée sur un contrôleur de domaine |
 | [RMP-AUDIT-003](#rmp-audit-003) | moyenne | Journalisation des blocs de script PowerShell absente sur un contrôleur de domaine |
@@ -168,6 +174,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-032](#rmp-proto-032) | moyenne | Credential Guard inactif sur les serveurs et postes |
 | [RMP-PROTO-033](#rmp-proto-033) | moyenne | Interface RPC de coercition (EFSRPC, MS-DFSNM) joignable sur un contrôleur de domaine |
 | [RMP-PROTO-034](#rmp-proto-034) | moyenne | Audit avancé insuffisant sur un contrôleur de domaine |
+| [RMP-PROTO-044](#rmp-proto-044) | moyenne | Aucune sauvegarde récente de l'annuaire |
 | [RMP-AUDIT-004](#rmp-audit-004) | faible | Aucun transfert d'événements natif configuré sur un contrôleur de domaine |
 | [RMP-PROTO-005](#rmp-proto-005) | faible | Niveau fonctionnel du domaine inférieur à Windows Server 2016 |
 | [RMP-PROTO-011](#rmp-proto-011) | faible | Mot de passe LAPS expiré depuis plus de 30 jours sur un ordinateur actif |
@@ -175,6 +182,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-035](#rmp-proto-035) | faible | Corbeille Active Directory non activée |
 | [RMP-PROTO-036](#rmp-proto-036) | faible | Chiffrement SMB non exigé par un contrôleur de domaine |
 | [RMP-PROTO-037](#rmp-proto-037) | faible | Client SMB d'un contrôleur de domaine sans chiffrement exigé |
+| [RMP-PROTO-043](#rmp-proto-043) | faible | Contrôleur de domaine hors des sous-réseaux déclarés |
 
 ## Comptes privilégiés
 
@@ -982,6 +990,60 @@ foreach ($sam in $SamAccountName) {
     if ($PSCmdlet.ShouldProcess($o.DistinguishedName, 'Effacer la description')) {
         Set-ADObject -Identity $o -Server $Server -Clear description
     }
+}
+```
+
+</details>
+
+### RMP-PRIV-021
+
+**Contrôleur en lecture seule autorisé à stocker des secrets sensibles**
+
+*Read-only domain controller allowed to cache sensitive secrets*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 3 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `rodc_policies` |
+| Sources requises | `ldap`, `ldap_rodc` |
+| Références | ANSSI `vuln3_rodc_never_reveal` (related) ; MITRE ATT&CK T1003.006 |
+
+La politique de réplication des mots de passe d'un RODC permet de mettre en cache le secret d'un compte privilégié ou d'un groupe ouvert à tous, ou un des refus par défaut (Administrators, groupes d'opérateurs, « Denied RODC Password Replication Group ») a été retiré. Un RODC se trouve sur un site moins protégé : sa compromission livre les secrets qu'il conserve.
+
+Condition :
+
+```
+len(obj.privilegedAllowed) > 0 || len(obj.openAllowed) > 0 || len(obj.missingDenied) > 0
+```
+
+**Correction** (effort 2) : Rétablir les refus par défaut, retirer les groupes ouverts et les comptes privilégiés de la liste autorisée, puis changer le mot de passe des comptes déjà mis en cache.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-021 - Affiche la politique de réplication des RODC.
+.DESCRIPTION
+    Lecture seule : aucun changement.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+Get-ADDomainController -Filter 'IsReadOnly -eq $true' -Server $Server | ForEach-Object {
+    $_.Name
+    Get-ADDomainControllerPasswordReplicationPolicy -Identity $_ -Allowed -Server $Server | Select-Object Name
+    Get-ADDomainControllerPasswordReplicationPolicy -Identity $_ -Denied -Server $Server | Select-Object Name
 }
 ```
 
@@ -8941,6 +9003,61 @@ Get-ADComputer -Filter 'Enabled -eq $true' -Server $Server -Properties Operating
 
 </details>
 
+### RMP-PROTO-045
+
+**Zone DNS acceptant les mises à jour non sécurisées**
+
+*DNS zone accepting nonsecure dynamic updates*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 1 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `dns_zones` |
+| Sources requises | `ldap`, `ldap_dns` |
+| Références | ANSSI `vuln1_dnszone_bad_prop` (related) ; MITRE ATT&CK T1557 |
+
+Une zone DNS intégrée à l'Active Directory accepte les mises à jour dynamiques sans authentification : toute machine du réseau peut créer ou remplacer un enregistrement, et détourner le trafic vers elle.
+
+Condition :
+
+```
+obj.nonSecureUpdates
+```
+
+**Correction** (effort 1) : Régler la zone sur « Sécurisé uniquement », après avoir vérifié les clients qui s'enregistrent sans authentification.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-045 - Passe la zone indiquée en mises à jour sécurisées.
+.DESCRIPTION
+    Simulation par défaut ; module DnsServer requis. Retour arrière : -DynamicUpdate NonsecureAndSecure.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string[]] $ZoneName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+foreach ($zone in $ZoneName) {
+    if ($PSCmdlet.ShouldProcess($zone, 'Mises à jour sécurisées uniquement')) {
+        Set-DnsServerPrimaryZone -Name $zone -ComputerName $Server -DynamicUpdate Secure
+    }
+}
+```
+
+</details>
+
 ### RMP-AUDIT-001
 
 **Journal Sécurité d'un contrôleur de domaine trop petit**
@@ -10219,6 +10336,56 @@ foreach ($e in $exigences) {
 
 </details>
 
+### RMP-PROTO-044
+
+**Aucune sauvegarde récente de l'annuaire**
+
+*No recent Active Directory backup*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 2 |
+| Poids | 5 |
+| Statut | stable (révision 1) |
+| Collection | `ad_backups` |
+| Sources requises | `ldap`, `ldap_backup` |
+| Références | MITRE ATT&CK T1490 |
+
+La partition du domaine n'a pas été sauvegardée depuis plus de 30 jours, d'après la date d'écriture de dSASignature que les sauvegardes compatibles avec l'AD mettent à jour. Sans sauvegarde de moins de 180 jours (durée de vie des objets supprimés), la forêt ne peut pas être restaurée après une destruction. Un produit de sauvegarde qui ne met pas l'attribut à jour se déclare par exception.
+
+Condition :
+
+```
+obj.ageDays < 0 || obj.ageDays > 30
+```
+
+**Correction** (effort 2) : Sauvegarder chaque jour l'état du système d'au moins deux contrôleurs de domaine, conserver une copie hors ligne et tester la restauration de la forêt.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-044 - Affiche la dernière sauvegarde de chaque partition.
+.DESCRIPTION
+    Lecture seule : aucun changement.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+repadmin /showbackup $Server
+```
+
+</details>
+
 ### RMP-AUDIT-004
 
 **Aucun transfert d'événements natif configuré sur un contrôleur de domaine**
@@ -10733,6 +10900,56 @@ Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant 
 Write-Host "GPO sauvegardée dans $BackupDirectory"
 Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$polKey" -ValueName $name -Type DWord -Value 1 | Out-Null
 Write-Host "$name = 1 écrit dans la GPO « $GpoName » ; appliqué au prochain rafraîchissement (gpupdate /force sur les DC)."
+```
+
+</details>
+
+### RMP-PROTO-043
+
+**Contrôleur de domaine hors des sous-réseaux déclarés**
+
+*Domain controller outside any declared subnet*
+
+| | |
+|---|---|
+| Sévérité | faible |
+| Niveau ANSSI | 3 |
+| Poids | 2 |
+| Statut | stable (révision 1) |
+| Collection | `dc_subnets` |
+| Sources requises | `ldap`, `ldap_sites` |
+| Références | MITRE ATT&CK T1590.004 |
+
+L'adresse IPv4 d'un contrôleur de domaine n'appartient à aucun sous-réseau déclaré dans Sites et services Active Directory. Les clients de ce réseau ne sont rattachés à aucun site : ils peuvent s'authentifier auprès d'un DC quelconque, et les événements qui les concernent se dispersent. Les adresses sont celles que le DNS rend au moment de la collecte.
+
+Condition :
+
+```
+!obj.covered
+```
+
+**Correction** (effort 1) : Créer le sous-réseau dans Sites et services Active Directory et le rattacher au bon site.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-043 - Liste les sous-réseaux déclarés.
+.DESCRIPTION
+    Lecture seule : aucun changement.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+Get-ADReplicationSubnet -Filter * -Server $Server | Select-Object Name, Site
 ```
 
 </details>
