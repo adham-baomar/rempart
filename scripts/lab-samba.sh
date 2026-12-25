@@ -178,6 +178,19 @@ modify "CN=LAB-ANCIEN,CN=Computers,$BASE" operatingSystemVersion "6.3 (9600)"
 modify "CN=DC01,OU=Domain Controllers,$BASE" operatingSystem "Windows Server 2012 R2 Standard"
 modify "CN=DC01,OU=Domain Controllers,$BASE" operatingSystemVersion "6.3 (9600)"
 
+# Confusions d'identité : SPN avec une espace de largeur nulle, délégation vers
+# krbtgt, UPN d'un autre compte, nom du DC porté par un poste.
+for name in lab-hspn lab-krbdeleg lab-upn; do
+	new_user "$name"
+done
+modify "$(user_dn lab-hspn)" servicePrincipalName "$(printf 'HTTP/lab\xe2\x80\x8bfantome.isole.test')"
+modify "$(user_dn lab-krbdeleg)" msDS-AllowedToDelegateTo "krbtgt/$REALM"
+# Samba refuse un UPN déjà pris : le compte visé est donc créé après.
+modify "$(user_dn lab-upn)" userPrincipalName lab-cible
+new_user lab-cible
+local_st computer create LAB-DOUBLE >/dev/null
+modify "CN=LAB-DOUBLE,CN=Computers,$BASE" dNSHostName "$FQDN"
+
 local_st group add lab-pso >/dev/null
 local_st group addmembers lab-pso lab-des >/dev/null
 local_st domain passwordsettings pso create lab-faible 10 --min-pwd-length=8 \
@@ -217,6 +230,10 @@ RMP-KRB-002 lab-asrep-t0
 RMP-KRB-003 lab-asrep
 RMP-KRB-004 LAB-DELEG
 RMP-KRB-005 lab-des
+RMP-KRB-014 lab-hspn
+RMP-KRB-015 lab-krbdeleg
+RMP-PRIV-022 lab-upn
+RMP-PRIV-023 LAB-DOUBLE
 RMP-ACL-003 lab-acl
 RMP-ACL-004 lab-dcsync
 RMP-PROTO-001 isole.test

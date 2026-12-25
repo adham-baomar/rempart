@@ -1,0 +1,78 @@
+# rules/ad/identity/RMP-PRIV-022.yaml
+id: RMP-PRIV-022
+schema_version: 1
+revision: 1
+status: stable
+title: userPrincipalName égal au nom de connexion d'un autre compte
+description: >
+  Le userPrincipalName d'un utilisateur, sans suffixe « @domaine », est le
+  sAMAccountName d'un autre compte. Cette collision permet de se faire passer pour
+  ce compte lors d'un changement de mot de passe Kerberos (CVE-2026-27912,
+  corrigée en avril 2026). L'administration normale ne produit pas cette
+  situation. Seuls les comptes du même domaine sont comparés.
+i18n:
+  en:
+    title: userPrincipalName matching another account's logon name
+category: privileged_accounts
+severity: critical
+anssi_level: 1
+weight: 9
+saturation: 2
+tiering: any
+tags: [upn, impersonation]
+references:
+  mitre:
+    - T1098
+    - T1078.002
+  links:
+    - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-27912
+target:
+  collection: users
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.upnCollision != ""
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - userPrincipalName
+    - upnCollision
+    - upnCollisionPrivileged
+    - enabled
+  message: >-
+    {{ .sAMAccountName }} : userPrincipalName « {{ .userPrincipalName }} » égal au compte {{ .upnCollision }}{{ if .upnCollisionPrivileged }}, privilégié{{ end }}.
+remediation:
+  summary: >
+    Remettre un userPrincipalName de la forme nom@domaine, vérifier qui l'a écrit
+    et installer les mises à jour des contrôleurs de domaine.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-022 - Remplace le userPrincipalName en collision.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. L'ancienne valeur est sauvegardée.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $SamAccountName,
+        [Parameter(Mandatory = $true)] [string] $NewUserPrincipalName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $o = Get-ADObject -Server $Server -LDAPFilter "(sAMAccountName=$SamAccountName)" -Properties servicePrincipalName, userPrincipalName, dNSHostName, 'msDS-AllowedToDelegateTo'
+    if (-not $o) { throw "$SamAccountName introuvable." }
+    $backup = Join-Path $BackupDirectory "RMP-PRIV-022_$($SamAccountName.TrimEnd('$')).txt"
+    if ($NewUserPrincipalName -notmatch '^[^@]+@[^@]+$') { throw 'Forme attendue : nom@domaine.' }
+    [string]$o.userPrincipalName | Set-Content -Path $backup -Encoding UTF8 -WhatIf:$false
+    if ($PSCmdlet.ShouldProcess($o.DistinguishedName, "userPrincipalName = $NewUserPrincipalName")) {
+        Set-ADObject -Identity $o -Server $Server -Replace @{ userPrincipalName = $NewUserPrincipalName }
+    }

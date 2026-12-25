@@ -463,6 +463,23 @@ func batchCases() []batchCase {
 			acct("ok_user"),
 		}}, []string{"hit_svc"}, "paraît contenir un mot de passe"},
 
+		{"RMP-KRB-014", enrich.Result{Accounts: []enrich.Account{
+			acct("hit_svc", func(a *enrich.Account) { a.HiddenSPNs = []string{"HTTP/a<U+200B>b"} }),
+			acct("ok_user"),
+		}}, []string{"hit_svc"}, "HTTP/a<U+200B>b"},
+		{"RMP-KRB-015", enrich.Result{Accounts: []enrich.Account{
+			acct("hit_svc", func(a *enrich.Account) { a.DelegatesToKrbtgt, a.DelegatesTo = true, []string{"krbtgt/CORP.TEST"} }),
+			acct("ok_user"),
+		}}, []string{"hit_svc"}, "krbtgt/CORP.TEST"},
+		{"RMP-PRIV-022", enrich.Result{Users: []enrich.User{
+			{Account: acct("hit_user"), UserPrincipalName: "admin", UPNCollision: "admin", UPNCollisionPrivileged: true},
+			{Account: acct("ok_user"), UserPrincipalName: "ok@corp.test"},
+		}}, []string{"hit_user"}, "égal au compte admin, privilégié"},
+		{"RMP-PRIV-023", enrich.Result{Computers: []enrich.Computer{
+			{Account: acct("hit_pc$"), DNSHostName: "dc01.corp.test", BorrowedDCName: "DC01$"},
+			{Account: acct("ok_pc$"), DNSHostName: "ok.corp.test"},
+		}}, []string{"hit_pc$"}, "contrôleur de domaine DC01$"},
+
 		{"RMP-PROTO-043", enrich.Result{DCSubnets: []enrich.DCSubnet{
 			{Name: "hit_dc$", Uncovered: "10.0.9.1"}, {Name: "ok_dc$", Covered: true},
 		}}, []string{"hit_dc$"}, "hors de tout sous-réseau"},
@@ -1508,8 +1525,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 142 {
-		t.Errorf("%d règles intégrées, 142 attendues", len(rs))
+	if len(rs) != 146 {
+		t.Errorf("%d règles intégrées, 146 attendues", len(rs))
 	}
 }
 

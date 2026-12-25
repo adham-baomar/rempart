@@ -1,0 +1,76 @@
+# rules/ad/identity/RMP-PRIV-023.yaml
+id: RMP-PRIV-023
+schema_version: 1
+revision: 1
+status: stable
+title: dNSHostName d'un contrôleur de domaine porté par un autre ordinateur
+description: >
+  Un ordinateur qui n'est pas un contrôleur de domaine porte le dNSHostName d'un
+  DC. C'est la trace laissée par Certifried (CVE-2022-26923) : un certificat
+  demandé sous ce nom permet de s'authentifier comme le DC. Ce peut aussi être un
+  ancien objet ou un clone mal renommé.
+i18n:
+  en:
+    title: Domain controller dNSHostName borrowed by another computer
+category: privileged_accounts
+severity: critical
+anssi_level: 1
+weight: 9
+saturation: 2
+tiering: any
+tags: [dnshostname, certifried]
+references:
+  mitre:
+    - T1649
+    - T1036.005
+  links:
+    - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2022-26923
+target:
+  collection: computers
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.borrowedDcName != ""
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - dnsHostName
+    - borrowedDcName
+    - enabled
+  message: >-
+    {{ .sAMAccountName }} : porte le nom {{ .dnsHostName }} du contrôleur de domaine {{ .borrowedDcName }}{{ if not .enabled }} (compte désactivé){{ end }}.
+remediation:
+  summary: >
+    Identifier le propriétaire de l'objet. S'il n'est pas légitime, le désactiver,
+    révoquer les certificats émis à son nom et enquêter ; sinon corriger son nom.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-023 - Désactive l'ordinateur qui porte le nom d'un DC.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour désactiver. Rien n'est supprimé. Les certificats
+        déjà émis restent valides : les révoquer sur l'autorité.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $SamAccountName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $o = Get-ADObject -Server $Server -LDAPFilter "(sAMAccountName=$SamAccountName)" -Properties servicePrincipalName, userPrincipalName, dNSHostName, 'msDS-AllowedToDelegateTo'
+    if (-not $o) { throw "$SamAccountName introuvable." }
+    $backup = Join-Path $BackupDirectory "RMP-PRIV-023_$($SamAccountName.TrimEnd('$')).txt"
+    if ((Get-ADObject -Identity $o -Server $Server -Properties userAccountControl).userAccountControl -band 0x2000) { throw "$SamAccountName est un contrôleur de domaine : rien n'est fait." }
+    [string]$o.dNSHostName | Set-Content -Path $backup -Encoding UTF8 -WhatIf:$false
+    if ($PSCmdlet.ShouldProcess($o.DistinguishedName, 'Désactiver le compte')) {
+        Disable-ADAccount -Identity $o.DistinguishedName -Server $Server
+    }
