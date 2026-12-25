@@ -3,6 +3,14 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.2.0-alpha.3]
+
+### Ajouté
+
+- Mention de portée dans le rapport HTML (synthèse COMEX, matrice de conformité, rapport de
+  forêt) et le README : ni qualification, ni certification, ni approbation ANSSI ou CIS, nombre
+  d'exigences réellement couvertes, et rappel qu'un audit PASSI reste nécessaire.
+
 ## [3.2.0-alpha.2]
 
 ### Changement de comportement

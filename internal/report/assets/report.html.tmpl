@@ -87,6 +87,7 @@
         </tbody>
       </table>
       {{ else }}<p>Aucun défaut ouvert parmi les règles évaluées.</p>{{ end }}
+      {{ template "scope" $r.Compliance }}
     </div>
     {{ if $x.Open }}
     <div class="comex-page">
@@ -201,6 +202,12 @@
   {{ end }}
 {{- end }}
 
+{{- define "scope" }}
+  <div class="warn scope"><strong>Portée de cette évaluation.</strong> Rempart est un outil d'aide au rapprochement technique. Il n'est ni qualifié, ni certifié, ni approuvé par l'ANSSI ou le CIS.
+  {{ with . }}{{ with .Coverage }}La matrice couvre {{ . }}, et non l'intégralité de ces référentiels.{{ end }}{{ end }}
+  « Aucun défaut mesuré » ou « Conforme » ne vaut que pour les objets collectés à la date indiquée ; les règles non évaluées ne sont pas couvertes. Ce rapport ne remplace pas un audit mené par un prestataire qualifié PASSI.</div>
+{{- end }}
+
 {{- define "compliance" }}
   {{ with .R.Compliance }}
   <h2>Conformité aux référentiels</h2>
@@ -221,6 +228,7 @@
       </tbody>
     </table>
     <p class="muted">Taux = exigences conformes / (conformes + en défaut). Les numéros de contrôle CIS sont ceux des benchmarks indiqués (versions ci-dessus) ; une exigence « partielle » n'est liée que par des règles qui la recoupent sans la couvrir entièrement.</p>
+    {{ template "scope" . }}
     {{ $prefix := $.Prefix }}
     {{ range $fw := .Frameworks }}
     <details class="comp">

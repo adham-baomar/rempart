@@ -71,7 +71,7 @@ footer { padding: 28px 20px 40px; font-size: 13px; }
   .comex { font-size: 9.5pt; line-height: 1.35; }
   .comex h2 { margin: 6px 0; } .comex h3 { margin: 8px 0 4px; } .comex p { margin: 4px 0; }
   .comex td, .comex th { padding: 3px 6px; } .comex ul, .comex ol { margin: 2px 0; }
-  .comex-score { font-size: 13pt; } .comex-page + .comex-page { margin-top: 0; }
+  .comex-score { font-size: 13pt; } .comex .scope { font-size: 8pt; padding: 4px 8px; margin-top: 6px; } .comex-page + .comex-page { margin-top: 0; }
   .comex-page { break-after: page; }
   body { background: #fff; color: #000; font-size: 11pt; }
   .toolbar, button.copy { display: none; }

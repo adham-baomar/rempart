@@ -26,6 +26,13 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 > HTML and SARIF reports, and PowerShell remediation scripts that only simulate unless run
 > with `-Apply`. Apache-2.0 licensed. The user interface is in French.
 
+> **Portée de l'évaluation.** Rempart est un outil d'aide au rapprochement technique. Il
+> n'est ni qualifié, ni certifié, ni approuvé par l'ANSSI ou le CIS. La matrice de conformité
+> couvre 31 points de contrôle ANSSI Active Directory, 22 exigences du CIS Microsoft Windows
+> Server 2022 Benchmark v5.1.0 et 21 exigences du CIS Microsoft Windows Server 2025 Benchmark
+> v2.1.1, et non l'intégralité de ces référentiels. Ses rapports ne remplacent pas un audit
+> mené par un prestataire qualifié PASSI.
+
 ## Sommaire
 
 1. [Ce que Rempart vérifie](#ce-que-rempart-vérifie)

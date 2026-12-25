@@ -52,6 +52,8 @@
     </section>
   </div>
 
+  {{ with .Sections }}{{ template "scope" (index . 0).V.R.Compliance }}{{ end }}
+
   {{ with .Trend }}
   <h2>Tendance de la forêt depuis l'audit du {{ fmtDate .Old.CollectedAt }}</h2>
   <div class="panel trendbox">
