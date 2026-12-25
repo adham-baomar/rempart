@@ -193,7 +193,7 @@ func TestErreurs(t *testing.T) {
 		{simulate.KindRemoveMember, "eve>Helpdesk", "n'est pas membre direct"},
 		{simulate.KindRemoveMember, "bob>Domain Users", "groupe principal"},
 		{simulate.KindRemoveMember, "zoe>Helpdesk", "introuvable"},
-		{simulate.KindRemoveACE, "bob>adm", "aucune ACE propre"},
+		{simulate.KindRemoveACE, "bob>adm", "aucun droit en propre"},
 		{simulate.KindRemoveACE, "bob>inconnu", "introuvable"},
 		{simulate.KindUnlinkGPO, "Outils>" + base, "n'est pas liée"},
 		{simulate.KindUnlinkGPO, "Absente>" + ouDN, "0 correspondance"},
@@ -210,5 +210,73 @@ func TestErreurs(t *testing.T) {
 		if _, err := simulate.Parse(simulate.KindRemoveACE, bad); err == nil {
 			t.Errorf("%q accepté", bad)
 		}
+	}
+}
+
+func analyzer(t *testing.T) simulate.Analyze {
+	t.Helper()
+	loaded, err := rules.Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine, err := rules.NewEngine(loaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func(snap *model.Snapshot) (*enrich.Result, *report.Report) {
+		er := enrich.Build(snap, now)
+		return er, report.BuildWith(snap, engine.Run(snap, er), "test", now, nil, "")
+	}
+}
+
+func TestSuggestFermeTousLesChemins(t *testing.T) {
+	analyze := analyzer(t)
+	p := simulate.Suggest(snapshot(t), 10, analyze)
+	if p.Exposed == 0 || len(p.Steps) == 0 {
+		t.Fatalf("plan vide : %+v", p)
+	}
+	last := p.Steps[len(p.Steps)-1]
+	if last.Exposed != 0 || len(p.Remaining) != 0 {
+		t.Errorf("restent %d compte(s), chemins %v", last.Exposed, sources(p.Remaining))
+	}
+	// Un droit hérité est proposé sur le conteneur qui le pose.
+	text := ""
+	for _, s := range p.Steps {
+		text += s.Flag + "\n"
+		if len(s.Warnings) != 0 {
+			t.Errorf("%s : %v", s.Flag, s.Warnings)
+		}
+	}
+	if !strings.Contains(text, "Helpdesk>"+ouDN) || strings.Contains(text, "Helpdesk>CN=adm") {
+		t.Errorf("plan : %s", text)
+	}
+	// Les options affichées rejouent le plan.
+	var changes []simulate.Change
+	for _, s := range p.Steps {
+		flag, arg, _ := strings.Cut(s.Flag, " ")
+		kind := map[string]string{"--remove-member": simulate.KindRemoveMember, "--remove-ace": simulate.KindRemoveACE}[flag]
+		c, err := simulate.Parse(kind, strings.Trim(arg, `"`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		changes = append(changes, c)
+	}
+	snap := snapshot(t)
+	if _, err := simulate.Apply(snap, changes); err != nil {
+		t.Fatal(err)
+	}
+	er, _ := analyze(snap)
+	if n := len(er.Tier0Exposure()); n != 0 {
+		t.Errorf("rejeu : %d compte(s) exposé(s)", n)
+	}
+	var out strings.Builder
+	if err := p.WriteText(&out); err != nil || !strings.Contains(out.String(), "à rejouer : --remove-") {
+		t.Errorf("%v %s", err, out.String())
+	}
+}
+
+func TestSuggestRespecteLaBorne(t *testing.T) {
+	if p := simulate.Suggest(snapshot(t), 1, analyzer(t)); len(p.Steps) != 1 || len(p.Remaining) == 0 {
+		t.Errorf("%d étape(s), %d chemin(s) restant(s)", len(p.Steps), len(p.Remaining))
 	}
 }
