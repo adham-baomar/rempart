@@ -45,6 +45,8 @@ sha256sum -c SHA256SUMS
 3. `rempart analyze <fichier> --emergency-account <compte> --html rapport.html -o rapport.json`.
 4. Plusieurs forêts : une collecte par forêt, puis `rempart merge foret1.json foret2.json --html entreprise.html`.
 5. Suivi dans le temps : `rempart analyze … --baseline ancien-rapport.json`, ou `rempart diff`.
+6. Preuve pour l'homologation : `rempart keygen --sign` une fois, puis `rempart sign` sur la
+   collecte et les rapports, et `rempart verify` par le destinataire (README, « Signer les preuves »).
 
 ## 4. Contenu de l'archive
 
@@ -58,4 +60,5 @@ sha256sum -c SHA256SUMS
 | `exceptions.example.yaml` | modèle de fichier d'exceptions (acceptation de risque) |
 | `schemas/` | schémas JSON des règles et des rapports |
 | `demo/` | deux collectes factices pour essayer `rempart merge` |
+| `sbom/` | nomenclature logicielle (CycloneDX) des deux binaires, pour le suivi des vulnérabilités |
 | `CHANGELOG.md`, `CONTRIBUTING.md`, `LICENSE`, `SECURITY.md` | historique, contribution, licence, signalement de vulnérabilité |

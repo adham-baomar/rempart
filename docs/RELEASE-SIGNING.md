@@ -5,6 +5,10 @@ Chaque version publiée porte `SHA256SUMS` (empreintes de tous les fichiers) et
 `SHA256SUMS.sig`, sa signature Ed25519. La clé privée reste chez le mainteneur,
 hors de GitHub : un accès au dépôt ne suffit pas pour signer un faux binaire.
 
+Depuis la 2.2.0, une version porte aussi la nomenclature logicielle de chaque
+binaire (`rempart_vX.Y.Z_<système>_<architecture>.cdx.json`, CycloneDX), couverte
+par `SHA256SUMS`.
+
 ## Vérifier une version
 
 Il faut les fichiers téléchargés, `SHA256SUMS`, `SHA256SUMS.sig` et le fichier des

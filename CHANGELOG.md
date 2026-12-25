@@ -3,6 +3,25 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.2.0] - 2026-12-25
+
+Version 2.2 : preuves traçables et signées, sept règles de plus. 132 règles de domaine et
+5 constats d'entreprise. Détail des étapes dans les sections alpha ci-dessous.
+
+### Ajouté
+
+- Rapport traçable : empreintes des fichiers analysés, du catalogue et des exceptions, règles
+  remplacées ou ajoutées signalées.
+- Signature des preuves : `rempart keygen --sign`, `sign` et `verify`.
+- Règles : `PASSWD_NOTREQD`, ESC14, ESC15, clés racine KDS, `dSHeuristics`, SMBv1, WDigest.
+- Nomenclature logicielle (SBOM CycloneDX) publiée avec chaque binaire et dans l'archive
+  air-gapped.
+
+### Chaîne de construction
+
+- Actions GitHub épinglées par empreinte de commit, `govulncheck` figé à une version.
+- La CI lance les sept cibles de fuzzing (`scripts/fuzz.sh`).
+
 ## [2.2.0-alpha.4]
 
 Étape 4 de la v2.2 : cinq règles sur de nouvelles données collectées (132 règles).

@@ -21,10 +21,10 @@ jobs:
     name: Formatage et analyse
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: "1.26.x" # dernier correctif de la série, pour govulncheck
           check-latest: true
@@ -46,7 +46,7 @@ jobs:
           GOOS=windows go vet ./...
           GOOS=darwin go vet ./...
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - name: gosec
         # Exclusions : G115 (conversions des encodeurs binaires, bornées par le
         # format), G304 (chemins fournis par l'utilisateur de la ligne de
@@ -62,10 +62,10 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: "1.26.x" # dernier correctif de la série, pour govulncheck
           check-latest: true
@@ -78,9 +78,9 @@ jobs:
       - name: Scripts de signature des versions
         shell: bash
         run: ./scripts/test-release-signature.sh
-      - name: Fuzzing court du décodeur de descripteurs de sécurité
+      - name: Fuzzing court de toutes les cibles
         if: runner.os == 'Linux'
-        run: go test -run '^$' -fuzz FuzzParseSecurityDescriptor -fuzztime 30s ./internal/winsec
+        run: ./scripts/fuzz.sh 15s
       - name: Documentation des règles à jour
         if: runner.os == 'Linux'
         run: go test -count=1 -run TestRulesDoc ./internal/cli
