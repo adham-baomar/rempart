@@ -1,0 +1,78 @@
+# rules/ad/identity/RMP-KRB-014.yaml
+id: RMP-KRB-014
+schema_version: 1
+revision: 1
+status: stable
+title: SPN contenant des caractères invisibles
+description: >
+  Un servicePrincipalName contient un caractère qui ne s'affiche pas (espace de
+  largeur nulle, marque de format). Deux SPN paraissent alors identiques sans
+  l'être pour l'annuaire, ce qui permet de détourner les tickets destinés à un
+  service (CVE-2026-25177, corrigée en mars 2026). Le correctif bloque les
+  nouvelles écritures de ce type : une valeur déjà présente reste à retirer.
+i18n:
+  en:
+    title: Service principal name with invisible characters
+category: kerberos
+severity: high
+anssi_level: 2
+weight: 8
+saturation: 2
+tiering: any
+tags: [spn, unicode]
+references:
+  mitre:
+    - T1558
+    - T1098
+  links:
+    - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-25177
+target:
+  collection: accounts
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    len(obj.hiddenSpns) > 0
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - kind
+    - privileged
+    - hiddenSpns
+  message: >-
+    {{ .sAMAccountName }} ({{ .kind }}) : SPN avec caractères invisibles {{ join .hiddenSpns ", " }}.
+remediation:
+  summary: >
+    Retirer les SPN signalés, vérifier qui a pu les écrire (droits d'écriture sur
+    servicePrincipalName) et installer les mises à jour des contrôleurs de domaine.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-KRB-014 - Retire les SPN contenant des caractères invisibles.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Les SPN retirés sont sauvegardés.
+        Sont retirés les SPN contenant un caractère de contrôle, de format ou d'espacement autre que l'espace.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $SamAccountName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $o = Get-ADObject -Server $Server -LDAPFilter "(sAMAccountName=$SamAccountName)" -Properties servicePrincipalName, userPrincipalName, dNSHostName, 'msDS-AllowedToDelegateTo'
+    if (-not $o) { throw "$SamAccountName introuvable." }
+    $backup = Join-Path $BackupDirectory "RMP-KRB-014_$($SamAccountName.TrimEnd('$')).txt"
+    $bad = @($o.servicePrincipalName | Where-Object { $_ -match '[\p{C}\u00A0\u00AD\u034F\u2000-\u200F\u2028-\u202F\u2060-\u206F\u3000\uFE00-\uFE0F]' })
+    if ($bad.Count -eq 0) { Write-Host 'Aucun SPN de ce type.'; return }
+    $bad | Set-Content -Path $backup -Encoding UTF8 -WhatIf:$false
+    if ($PSCmdlet.ShouldProcess($o.DistinguishedName, "Retirer $($bad.Count) SPN")) {
+        Set-ADObject -Identity $o -Server $Server -Remove @{ servicePrincipalName = [string[]]$bad }
+    }

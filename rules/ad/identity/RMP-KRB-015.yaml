@@ -1,0 +1,77 @@
+# rules/ad/identity/RMP-KRB-015.yaml
+id: RMP-KRB-015
+schema_version: 1
+revision: 1
+status: stable
+title: Délégation contrainte vers le service krbtgt
+description: >
+  msDS-AllowedToDelegateTo désigne un SPN krbtgt. Le compte peut alors obtenir un
+  TGT au nom d'autres utilisateurs, administrateurs non protégés compris : c'est
+  un équivalent d'une prise de contrôle du domaine. Aucun usage normal ne
+  l'exige.
+i18n:
+  en:
+    title: Constrained delegation to the krbtgt service
+category: kerberos
+severity: critical
+anssi_level: 1
+weight: 9
+saturation: 2
+tiering: any
+tags: [delegation, krbtgt]
+references:
+  mitre:
+    - T1558
+    - T1134.001
+  links:
+    - https://learn.microsoft.com/windows-server/security/kerberos/kerberos-constrained-delegation-overview
+target:
+  collection: accounts
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.delegatesToKrbtgt
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - kind
+    - enabled
+    - delegatesTo
+    - protocolTransition
+  message: >-
+    {{ .sAMAccountName }} ({{ .kind }}) : délégation vers {{ join .delegatesTo ", " }}{{ if not .enabled }} (compte désactivé){{ end }}.
+remediation:
+  summary: >
+    Retirer le SPN krbtgt de la délégation, puis enquêter : qui l'a ajouté, et le
+    compte a-t-il servi à demander des tickets ?
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-KRB-015 - Retire les SPN krbtgt de la délégation contrainte d'un compte.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Les SPN retirés sont sauvegardés.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $SamAccountName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $o = Get-ADObject -Server $Server -LDAPFilter "(sAMAccountName=$SamAccountName)" -Properties servicePrincipalName, userPrincipalName, dNSHostName, 'msDS-AllowedToDelegateTo'
+    if (-not $o) { throw "$SamAccountName introuvable." }
+    $backup = Join-Path $BackupDirectory "RMP-KRB-015_$($SamAccountName.TrimEnd('$')).txt"
+    $bad = @($o.'msDS-AllowedToDelegateTo' | Where-Object { $_ -like 'krbtgt/*' })
+    if ($bad.Count -eq 0) { Write-Host 'Aucune délégation vers krbtgt.'; return }
+    $bad | Set-Content -Path $backup -Encoding UTF8 -WhatIf:$false
+    if ($PSCmdlet.ShouldProcess($o.DistinguishedName, "Retirer $($bad.Count) SPN krbtgt")) {
+        Set-ADObject -Identity $o -Server $Server -Remove @{ 'msDS-AllowedToDelegateTo' = [string[]]$bad }
+    }

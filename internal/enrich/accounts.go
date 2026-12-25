@@ -76,6 +76,11 @@ type Account struct {
 	// valeur n'est pas recopiée, voir hygiene.go).
 	DescriptionSecret bool `json:"descriptionSecret" expr:"descriptionSecret"`
 
+	// HiddenSPNs : SPN contenant des caractères invisibles, écrits <U+XXXX> ;
+	// DelegatesToKrbtgt : délégation contrainte vers krbtgt (voir identity.go).
+	HiddenSPNs        []string `json:"hiddenSpns" expr:"hiddenSpns"`
+	DelegatesToKrbtgt bool     `json:"delegatesToKrbtgt" expr:"delegatesToKrbtgt"`
+
 	PrimaryGroupID uint32 `json:"primaryGroupId" expr:"primaryGroupId"`
 	CreatedDays    int    `json:"createdDays" expr:"createdDays"` // -1 si whenCreated inconnu
 
@@ -108,6 +113,10 @@ type User struct {
 	IsManagedServiceAccount bool   `json:"isManagedServiceAccount" expr:"isManagedServiceAccount"`
 	UserAuthN
 	UserEmergency
+	// UPNCollision : autre compte dont le nom de connexion est égal à
+	// userPrincipalName (vide sinon, voir identity.go).
+	UPNCollision           string `json:"upnCollision" expr:"upnCollision"`
+	UPNCollisionPrivileged bool   `json:"upnCollisionPrivileged" expr:"upnCollisionPrivileged"`
 }
 
 // Computer est un ordinateur enrichi.
@@ -126,6 +135,9 @@ type Computer struct {
 	OperatingSystemVersion string `json:"operatingSystemVersion" expr:"operatingSystemVersion"`
 	OSSupportEnd           string `json:"osSupportEnd" expr:"osSupportEnd"`
 	OSUnsupported          bool   `json:"osUnsupported" expr:"osUnsupported"`
+	// BorrowedDCName : contrôleur de domaine dont cet ordinateur, qui n'en est
+	// pas un, porte le dNSHostName (vide sinon, voir identity.go).
+	BorrowedDCName string `json:"borrowedDcName" expr:"borrowedDcName"`
 }
 
 // Group est un groupe enrichi.
@@ -165,6 +177,8 @@ func (d *Directory) account(kind string, p model.Principal, a model.Account, dcs
 		PrivilegedVia: []string{}, MemberOf: []string{}, RBCDPrincipals: []string{},
 		WeakCertMappings:  weakCertMappings(a.AltSecurityIdentities),
 		DescriptionSecret: descriptionHasSecret(p.Description),
+		HiddenSPNs:        hiddenSPNs(a.ServicePrincipalNames),
+		DelegatesToKrbtgt: delegatesToKrbtgt(a.AllowedToDelegateTo),
 
 		PrimaryGroupID: a.PrimaryGroupID, CreatedDays: -1,
 		PasswordNeverExpires:    a.HasUAC(model.UACDontExpirePassword),
@@ -264,6 +278,8 @@ func enrichAccounts(snap *model.Snapshot, d *Directory, now time.Time) ([]User, 
 		sort.Strings(eg.WellKnownMembers)
 		groups = append(groups, eg)
 	}
+	markUPNCollisions(users, computers)
+	markBorrowedDCNames(computers)
 	return users, computers, groups
 }
 

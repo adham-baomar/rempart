@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-142 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+146 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -38,6 +38,8 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 |---|---|---|
 | **Comptes privilégiés** | | |
 | [RMP-PRIV-011](#rmp-priv-011) | critique | Principal d'une autre forêt membre d'un groupe Tier 0 |
+| [RMP-PRIV-022](#rmp-priv-022) | critique | userPrincipalName égal au nom de connexion d'un autre compte |
+| [RMP-PRIV-023](#rmp-priv-023) | critique | dNSHostName d'un contrôleur de domaine porté par un autre ordinateur |
 | [RMP-HYB-001](#rmp-hyb-001) | élevée | Compte de synchronisation Entra Connect hors du Tier 0 |
 | [RMP-HYB-003](#rmp-hyb-003) | élevée | Serveur Entra Connect hors du Tier 0 |
 | [RMP-PRIV-001](#rmp-priv-001) | élevée | Comptes privilégiés dont le mot de passe n'expire jamais |
@@ -66,11 +68,13 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-KRB-002](#rmp-krb-002) | critique | Comptes privilégiés sans pré-authentification Kerberos (AS-REP roasting) |
 | [RMP-KRB-004](#rmp-krb-004) | critique | Délégation Kerberos non contrainte hors contrôleurs de domaine |
 | [RMP-KRB-006](#rmp-krb-006) | critique | Délégation contrainte vers un service d'un contrôleur de domaine |
+| [RMP-KRB-015](#rmp-krb-015) | critique | Délégation contrainte vers le service krbtgt |
 | [RMP-HYB-002](#rmp-hyb-002) | élevée | Clé du compte de connexion unique fluide (AZUREADSSOACC$) non renouvelée |
 | [RMP-HYB-004](#rmp-hyb-004) | élevée | Compte de service AD FS qui n'est pas un compte de service géré |
 | [RMP-KRB-003](#rmp-krb-003) | élevée | Comptes sans pré-authentification Kerberos (AS-REP roasting) |
 | [RMP-KRB-005](#rmp-krb-005) | élevée | Comptes autorisant le chiffrement DES pour Kerberos |
 | [RMP-KRB-009](#rmp-krb-009) | élevée | Approbation dont le mot de passe n'est plus renouvelé depuis plus d'un an |
+| [RMP-KRB-014](#rmp-krb-014) | élevée | SPN contenant des caractères invisibles |
 | [RMP-KRB-007](#rmp-krb-007) | moyenne | Comptes de service (SPN) acceptant RC4 |
 | [RMP-KRB-008](#rmp-krb-008) | moyenne | Approbation de forêt entrante autorisant la délégation de TGT |
 | [RMP-KRB-010](#rmp-krb-010) | moyenne | Approbation limitée au chiffrement RC4 |
@@ -257,6 +261,126 @@ foreach ($f in @($found | Where-Object { $_.Membre -eq $Sid })) {
         Set-ADGroup -Identity $f.GroupeDN -Remove @{ member = $f.DN } -Server $Server
         Write-Host "$Sid retiré de $($f.Groupe) (sauvegarde : $backup)"
     }
+}
+```
+
+</details>
+
+### RMP-PRIV-022
+
+**userPrincipalName égal au nom de connexion d'un autre compte**
+
+*userPrincipalName matching another account's logon name*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 9 |
+| Statut | stable (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1098, T1078.002 ; <https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-27912> |
+
+Le userPrincipalName d'un utilisateur, sans suffixe « @domaine », est le sAMAccountName d'un autre compte. Cette collision permet de se faire passer pour ce compte lors d'un changement de mot de passe Kerberos (CVE-2026-27912, corrigée en avril 2026). L'administration normale ne produit pas cette situation. Seuls les comptes du même domaine sont comparés.
+
+Condition :
+
+```
+obj.upnCollision != ""
+```
+
+**Correction** (effort 1) : Remettre un userPrincipalName de la forme nom@domaine, vérifier qui l'a écrit et installer les mises à jour des contrôleurs de domaine.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-022 - Remplace le userPrincipalName en collision.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. L'ancienne valeur est sauvegardée.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $SamAccountName,
+    [Parameter(Mandatory = $true)] [string] $NewUserPrincipalName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$o = Get-ADObject -Server $Server -LDAPFilter "(sAMAccountName=$SamAccountName)" -Properties servicePrincipalName, userPrincipalName, dNSHostName, 'msDS-AllowedToDelegateTo'
+if (-not $o) { throw "$SamAccountName introuvable." }
+$backup = Join-Path $BackupDirectory "RMP-PRIV-022_$($SamAccountName.TrimEnd('$')).txt"
+if ($NewUserPrincipalName -notmatch '^[^@]+@[^@]+$') { throw 'Forme attendue : nom@domaine.' }
+[string]$o.userPrincipalName | Set-Content -Path $backup -Encoding UTF8 -WhatIf:$false
+if ($PSCmdlet.ShouldProcess($o.DistinguishedName, "userPrincipalName = $NewUserPrincipalName")) {
+    Set-ADObject -Identity $o -Server $Server -Replace @{ userPrincipalName = $NewUserPrincipalName }
+}
+```
+
+</details>
+
+### RMP-PRIV-023
+
+**dNSHostName d'un contrôleur de domaine porté par un autre ordinateur**
+
+*Domain controller dNSHostName borrowed by another computer*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 9 |
+| Statut | stable (révision 1) |
+| Collection | `computers` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1649, T1036.005 ; <https://msrc.microsoft.com/update-guide/vulnerability/CVE-2022-26923> |
+
+Un ordinateur qui n'est pas un contrôleur de domaine porte le dNSHostName d'un DC. C'est la trace laissée par Certifried (CVE-2022-26923) : un certificat demandé sous ce nom permet de s'authentifier comme le DC. Ce peut aussi être un ancien objet ou un clone mal renommé.
+
+Condition :
+
+```
+obj.borrowedDcName != ""
+```
+
+**Correction** (effort 2) : Identifier le propriétaire de l'objet. S'il n'est pas légitime, le désactiver, révoquer les certificats émis à son nom et enquêter ; sinon corriger son nom.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-023 - Désactive l'ordinateur qui porte le nom d'un DC.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour désactiver. Rien n'est supprimé. Les certificats
+    déjà émis restent valides : les révoquer sur l'autorité.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$o = Get-ADObject -Server $Server -LDAPFilter "(sAMAccountName=$SamAccountName)" -Properties servicePrincipalName, userPrincipalName, dNSHostName, 'msDS-AllowedToDelegateTo'
+if (-not $o) { throw "$SamAccountName introuvable." }
+$backup = Join-Path $BackupDirectory "RMP-PRIV-023_$($SamAccountName.TrimEnd('$')).txt"
+if ((Get-ADObject -Identity $o -Server $Server -Properties userAccountControl).userAccountControl -band 0x2000) { throw "$SamAccountName est un contrôleur de domaine : rien n'est fait." }
+[string]$o.dNSHostName | Set-Content -Path $backup -Encoding UTF8 -WhatIf:$false
+if ($PSCmdlet.ShouldProcess($o.DistinguishedName, 'Désactiver le compte')) {
+    Disable-ADAccount -Identity $o.DistinguishedName -Server $Server
 }
 ```
 
@@ -2092,6 +2216,66 @@ if ($DisableProtocolTransition -and $PSCmdlet.ShouldProcess($a.DistinguishedName
 
 </details>
 
+### RMP-KRB-015
+
+**Délégation contrainte vers le service krbtgt**
+
+*Constrained delegation to the krbtgt service*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 9 |
+| Statut | stable (révision 1) |
+| Collection | `accounts` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1558, T1134.001 ; <https://learn.microsoft.com/windows-server/security/kerberos/kerberos-constrained-delegation-overview> |
+
+msDS-AllowedToDelegateTo désigne un SPN krbtgt. Le compte peut alors obtenir un TGT au nom d'autres utilisateurs, administrateurs non protégés compris : c'est un équivalent d'une prise de contrôle du domaine. Aucun usage normal ne l'exige.
+
+Condition :
+
+```
+obj.delegatesToKrbtgt
+```
+
+**Correction** (effort 2) : Retirer le SPN krbtgt de la délégation, puis enquêter : qui l'a ajouté, et le compte a-t-il servi à demander des tickets ?
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-KRB-015 - Retire les SPN krbtgt de la délégation contrainte d'un compte.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Les SPN retirés sont sauvegardés.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$o = Get-ADObject -Server $Server -LDAPFilter "(sAMAccountName=$SamAccountName)" -Properties servicePrincipalName, userPrincipalName, dNSHostName, 'msDS-AllowedToDelegateTo'
+if (-not $o) { throw "$SamAccountName introuvable." }
+$backup = Join-Path $BackupDirectory "RMP-KRB-015_$($SamAccountName.TrimEnd('$')).txt"
+$bad = @($o.'msDS-AllowedToDelegateTo' | Where-Object { $_ -like 'krbtgt/*' })
+if ($bad.Count -eq 0) { Write-Host 'Aucune délégation vers krbtgt.'; return }
+$bad | Set-Content -Path $backup -Encoding UTF8 -WhatIf:$false
+if ($PSCmdlet.ShouldProcess($o.DistinguishedName, "Retirer $($bad.Count) SPN krbtgt")) {
+    Set-ADObject -Identity $o -Server $Server -Remove @{ 'msDS-AllowedToDelegateTo' = [string[]]$bad }
+}
+```
+
+</details>
+
 ### RMP-HYB-002
 
 **Clé du compte de connexion unique fluide (AZUREADSSOACC$) non renouvelée**
@@ -2348,6 +2532,67 @@ Get-ADTrust -Filter * -Properties whenChanged | Where-Object { $_.whenChanged -l
     Write-Host ("{0} : inchangée depuis le {1:yyyy-MM-dd}" -f $_.Target, $_.whenChanged)
     & netdom.exe trust $domain "/domain:$($_.Target)" /verify
     Write-Host "  Si le partenaire n'existe plus : netdom trust $domain /domain:$($_.Target) /remove"
+}
+```
+
+</details>
+
+### RMP-KRB-014
+
+**SPN contenant des caractères invisibles**
+
+*Service principal name with invisible characters*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 8 |
+| Statut | stable (révision 1) |
+| Collection | `accounts` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1558, T1098 ; <https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-25177> |
+
+Un servicePrincipalName contient un caractère qui ne s'affiche pas (espace de largeur nulle, marque de format). Deux SPN paraissent alors identiques sans l'être pour l'annuaire, ce qui permet de détourner les tickets destinés à un service (CVE-2026-25177, corrigée en mars 2026). Le correctif bloque les nouvelles écritures de ce type : une valeur déjà présente reste à retirer.
+
+Condition :
+
+```
+len(obj.hiddenSpns) > 0
+```
+
+**Correction** (effort 2) : Retirer les SPN signalés, vérifier qui a pu les écrire (droits d'écriture sur servicePrincipalName) et installer les mises à jour des contrôleurs de domaine.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-KRB-014 - Retire les SPN contenant des caractères invisibles.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Les SPN retirés sont sauvegardés.
+    Sont retirés les SPN contenant un caractère de contrôle, de format ou d'espacement autre que l'espace.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$o = Get-ADObject -Server $Server -LDAPFilter "(sAMAccountName=$SamAccountName)" -Properties servicePrincipalName, userPrincipalName, dNSHostName, 'msDS-AllowedToDelegateTo'
+if (-not $o) { throw "$SamAccountName introuvable." }
+$backup = Join-Path $BackupDirectory "RMP-KRB-014_$($SamAccountName.TrimEnd('$')).txt"
+$bad = @($o.servicePrincipalName | Where-Object { $_ -match '[\p{C}\u00A0\u00AD\u034F\u2000-\u200F\u2028-\u202F\u2060-\u206F\u3000\uFE00-\uFE0F]' })
+if ($bad.Count -eq 0) { Write-Host 'Aucun SPN de ce type.'; return }
+$bad | Set-Content -Path $backup -Encoding UTF8 -WhatIf:$false
+if ($PSCmdlet.ShouldProcess($o.DistinguishedName, "Retirer $($bad.Count) SPN")) {
+    Set-ADObject -Identity $o -Server $Server -Remove @{ servicePrincipalName = [string[]]$bad }
 }
 ```
 

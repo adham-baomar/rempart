@@ -3,6 +3,25 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.4.0-alpha.1]
+
+Étape 1 de la v2.4 : confusions d'identité Kerberos, sans nouvelle collecte (146 règles). Un
+snapshot collecté avec la v2.3 peut être réanalysé.
+
+### Ajouté
+
+- RMP-KRB-014 : SPN contenant des caractères invisibles (CVE-2026-25177).
+- RMP-KRB-015 : délégation contrainte vers krbtgt.
+- RMP-PRIV-022 : userPrincipalName égal au nom de connexion d'un autre compte (CVE-2026-27912).
+- RMP-PRIV-023 : dNSHostName d'un contrôleur de domaine porté par un autre ordinateur.
+- Preuve Samba en CI : 28 règles (les quatre nouvelles comprises).
+
+### Limites connues
+
+- Ces règles cherchent les valeurs présentes dans l'annuaire ; elles ne disent pas si les DC ont
+  les correctifs.
+- RMP-PRIV-022 compare les comptes d'un même domaine seulement.
+
 ## [2.3.0] - 2026-12-25
 
 Version 2.3 : hygiène de l'annuaire et preuve de détection. 142 règles de domaine et 5 constats
