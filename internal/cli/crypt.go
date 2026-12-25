@@ -32,12 +32,15 @@ const minPassphrase = 12
 
 func newKeygenCommand(a *app) *cobra.Command {
 	var out string
-	var noPassphrase bool
+	var noPassphrase, signing bool
 	cmd := &cobra.Command{
 		Use:   "keygen",
-		Short: "Crée la paire de clés qui chiffre les snapshots (collect --encrypt-to)",
+		Short: "Crée une paire de clés : chiffrement des snapshots, ou signature des preuves (--sign)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if signing && !cmd.Flags().Changed("output") {
+				out = "rempart-signature"
+			}
 			pubPath := out + ".pub"
 			for _, p := range []string{out, pubPath} {
 				if _, err := os.Stat(p); err == nil {
@@ -51,7 +54,13 @@ func newKeygenCommand(a *app) *cobra.Command {
 					return err
 				}
 			}
-			private, public, err := snapcrypt.GenerateKey(pw, time.Now())
+			var private, public []byte
+			var err error
+			if signing {
+				private, public, err = generateSigningKey(pw)
+			} else {
+				private, public, err = snapcrypt.GenerateKey(pw, time.Now())
+			}
 			if err != nil {
 				return err
 			}
@@ -62,6 +71,11 @@ func newKeygenCommand(a *app) *cobra.Command {
 				return err
 			}
 			w := cmd.OutOrStdout()
+			if signing {
+				fmt.Fprintf(w, "Clé privée de signature : %s (à garder par l'auditeur, et une copie hors ligne)\n", out)
+				fmt.Fprintf(w, "Clé publique : %s (à remettre à qui vérifie, par un canal sûr)\n", pubPath)
+				return nil
+			}
 			fmt.Fprintf(w, "Clé privée  : %s (à garder sur le poste d'analyse, et une copie hors ligne)\n", out)
 			fmt.Fprintf(w, "Clé publique : %s (à copier sur le poste de collecte)\n", pubPath)
 			fmt.Fprintln(w, "Une clé privée perdue rend les snapshots illisibles.")
@@ -69,6 +83,7 @@ func newKeygenCommand(a *app) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&out, "output", "o", "rempart-cle.txt", "fichier de la clé privée ; la clé publique reçoit le suffixe .pub")
+	cmd.Flags().BoolVar(&signing, "sign", false, "créer une clé de signature Ed25519 (défaut de --output : rempart-signature)")
 	cmd.Flags().BoolVar(&noPassphrase, "no-passphrase", false, "ne pas protéger la clé privée par une phrase de passe")
 	return cmd
 }
