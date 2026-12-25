@@ -61,6 +61,14 @@ func TestSimulateCommand(t *testing.T) {
 	if code != ExitOK || !json.Valid([]byte(out)) {
 		t.Fatalf("json : %d %s", code, out)
 	}
+	if code, _, _ := runApp(t, "export", snap); code != ExitUsage {
+		t.Errorf("export sans sortie : code %d", code)
+	}
+	exp := t.TempDir()
+	code, out, errOut = runApp(t, "export", snap, "--pester", filepath.Join(exp, "c.Tests.ps1"), "--sigma", filepath.Join(exp, "sigma"))
+	if code != ExitOK || !strings.Contains(out, "0 chemin(s) vers le Tier 0") {
+		t.Fatalf("export : %d %s %s", code, out, errOut)
+	}
 	// La synthèse COMEX (et ses coupures) ne change pas le rapport JSON.
 	dir := filepath.Dir(snap)
 	read := func(name string) map[string]any {
