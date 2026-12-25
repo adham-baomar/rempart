@@ -38,7 +38,7 @@ sha256sum -c SHA256SUMS
 
 1. Sur le poste d'administration du domaine : `rempart collect --forest --auth sspi --domain <domaine>`.
 2. Copier le fichier `rempart-foret-<domaine>-*.json` sur la machine d'analyse (il décrit les
-   faiblesses du domaine : le traiter comme confidentiel, droits 0600). Pour le chiffrer : créer
+   faiblesses du domaine : le traiter comme confidentiel, réservé au compte courant). Pour le chiffrer : créer
    la clé sur la machine d'analyse (`rempart keygen`), copier seulement `rempart-cle.txt.pub` sur le
    poste de collecte, ajouter `--encrypt-to rempart-cle.txt.pub` à `collect` puis
    `--identity rempart-cle.txt` à `analyze`, `inspect` et `merge`.

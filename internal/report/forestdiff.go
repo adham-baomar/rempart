@@ -122,7 +122,7 @@ func (d *ForestDiff) WriteJSON(w io.Writer) error {
 	return enc.Encode(d)
 }
 
-// WriteFile écrit la comparaison JSON de façon atomique (droits 0600).
+// WriteFile écrit la comparaison JSON de façon atomique, réservé au compte courant.
 func (d *ForestDiff) WriteFile(path string) error {
 	return writeAtomic(path, ".rempart-diff-*.json", d.WriteJSON)
 }

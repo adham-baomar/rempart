@@ -14,8 +14,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/adham-baomar/rempart/internal/compliance"
@@ -351,29 +349,15 @@ func (r *Report) WriteJSON(w io.Writer) error {
 	return enc.Encode(r)
 }
 
-// WriteFile écrit le rapport JSON de façon atomique, avec les droits 0600 :
+// WriteFile écrit le rapport JSON de façon atomique, réservé au compte courant :
 // il décrit les faiblesses du domaine.
 func (r *Report) WriteFile(path string) error {
 	return writeAtomic(path, ".rempart-report-*.json", r.WriteJSON)
 }
 
-// writeAtomic écrit dans un fichier temporaire du même répertoire (créé en
-// 0600 par os.CreateTemp) puis le renomme : un lecteur ne voit jamais de
-// fichier partiel, et une erreur laisse l'éventuel fichier précédent intact.
+// writeAtomic écrit path de façon atomique, réservé au compte courant.
 func writeAtomic(path, pattern string, write func(io.Writer) error) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), pattern)
-	if err != nil {
-		return fmt.Errorf("écriture du rapport : %w", err)
-	}
-	defer os.Remove(tmp.Name())
-	if err := write(tmp); err != nil {
-		tmp.Close()
-		return fmt.Errorf("écriture du rapport : %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("écriture du rapport : %w", err)
-	}
-	if err := fsutil.Replace(tmp.Name(), path); err != nil {
+	if err := fsutil.WriteAtomic(path, pattern, write); err != nil {
 		return fmt.Errorf("écriture du rapport : %w", err)
 	}
 	return nil

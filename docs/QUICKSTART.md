@@ -24,6 +24,13 @@ Un compte Tier 0 ne s'utilise que depuis une PAW Tier 0. Ports à ouvrir depuis 
 
 Les snapshots et rapports décrivent les faiblesses du domaine : ils sont confidentiels.
 
+Snapshots, rapports, exports, clés privées et journaux sont créés pour le seul compte qui
+lance Rempart : mode `0600` sous Unix ; sous Windows, ACL sans héritage avec une seule entrée.
+Un administrateur peut toujours s'approprier le fichier : cela ne remplace pas le chiffrement
+(`--encrypt-to`). Pour transmettre un fichier à un collègue : `icacls <fichier> /grant <compte>:R`.
+Pour un dossier d'audit partagé, `--inherit-permissions` garde les droits du dossier. Sur une clé
+FAT32 ou exFAT (sans droits d'accès), `collect` refuse d'écrire un snapshot en clair.
+
 ## 2. Installer
 
 Téléchargez `rempart_windows_amd64.zip` et `SHA256SUMS` (page Releases du dépôt).

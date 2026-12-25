@@ -14,6 +14,7 @@ import (
 
 	"github.com/adham-baomar/rempart/internal/enrich"
 	"github.com/adham-baomar/rempart/internal/evidence"
+	"github.com/adham-baomar/rempart/internal/fsutil"
 )
 
 func newExportCommand(a *app) *cobra.Command {
@@ -53,7 +54,7 @@ Rien n'est lu ni écrit dans l'annuaire.
 				if err := set.WritePester(&b); err != nil {
 					return err
 				}
-				if err := os.WriteFile(pester, b.Bytes(), 0o600); err != nil {
+				if err := fsutil.WriteFile(pester, b.Bytes()); err != nil {
 					return fmt.Errorf("--pester : %w", err)
 				}
 				fmt.Fprintf(out, "Tests Pester : %s (%d chemin(s) testé(s))\n", pester, set.Checkable())
@@ -63,7 +64,7 @@ Rien n'est lu ni écrit dans l'annuaire.
 				if err := set.WriteGraph(&b); err != nil {
 					return err
 				}
-				if err := os.WriteFile(graph, b.Bytes(), 0o600); err != nil {
+				if err := fsutil.WriteFile(graph, b.Bytes()); err != nil {
 					return fmt.Errorf("--graph : %w", err)
 				}
 				fmt.Fprintf(out, "Graphe interactif : %s\n", graph)
@@ -77,7 +78,7 @@ Rien n'est lu ni écrit dans l'annuaire.
 					return fmt.Errorf("--sigma : %w", err)
 				}
 				for _, r := range list {
-					if err := os.WriteFile(filepath.Join(sigma, r.Name), r.Content, 0o600); err != nil {
+					if err := fsutil.WriteFile(filepath.Join(sigma, r.Name), r.Content); err != nil {
 						return fmt.Errorf("--sigma : %w", err)
 					}
 				}

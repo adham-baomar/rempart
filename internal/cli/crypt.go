@@ -20,6 +20,7 @@ import (
 	"filippo.io/age"
 	"github.com/spf13/cobra"
 
+	"github.com/adham-baomar/rempart/internal/fsutil"
 	"github.com/adham-baomar/rempart/internal/model"
 	"github.com/adham-baomar/rempart/internal/report"
 	"github.com/adham-baomar/rempart/internal/snapcrypt"
@@ -64,10 +65,10 @@ func newKeygenCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := writeNewFile(out, private); err != nil {
+			if err := writeNewFile(out, private, fsutil.CreateNew); err != nil {
 				return err
 			}
-			if err := writeNewFile(pubPath, public); err != nil {
+			if err := writeNewFile(pubPath, public, createPublic); err != nil {
 				return err
 			}
 			w := cmd.OutOrStdout()
@@ -88,8 +89,10 @@ func newKeygenCommand(a *app) *cobra.Command {
 	return cmd
 }
 
-func writeNewFile(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+// writeNewFile écrit un fichier qui n'existe pas encore. La clé publique est
+// faite pour être copiée ailleurs : elle garde les droits du dossier.
+func writeNewFile(path string, data []byte, create func(string) (*os.File, error)) error {
+	f, err := create(path)
 	if err != nil {
 		return fmt.Errorf("écriture de la clé : %w", err)
 	}
@@ -98,6 +101,10 @@ func writeNewFile(path string, data []byte) error {
 		return fmt.Errorf("écriture de la clé : %w", err)
 	}
 	return nil
+}
+
+func createPublic(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 }
 
 func newPassphrase(src secretSource) (string, error) {

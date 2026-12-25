@@ -71,6 +71,9 @@ type collectFlags struct {
 	encryptTo []string
 }
 
+// canRestrictOutput est remplacée dans les tests.
+var canRestrictOutput = fsutil.CanRestrict
+
 func newCollectCommand(a *app) *cobra.Command {
 	var f collectFlags
 	cmd := &cobra.Command{
@@ -220,6 +223,20 @@ func (a *app) runCollect(cmd *cobra.Command, f collectFlags) error {
 	if err != nil {
 		return newUsageError("--encrypt-to : %v", err)
 	}
+	// Un snapshot en clair sur un volume sans ACL serait lisible par tous.
+	if len(to) == 0 && !fsutil.InheritPermissions() {
+		dir := "."
+		if f.output != "" {
+			dir = filepath.Dir(f.output)
+		}
+		ok, err := canRestrictOutput(dir)
+		if err != nil {
+			return fmt.Errorf("vérification des droits de %s : %w", dir, err)
+		}
+		if !ok {
+			return newUsageError("%s est sur un volume sans droits d'accès (FAT32, exFAT) : chiffrer le snapshot (--encrypt-to), choisir un volume NTFS, ou accepter avec --inherit-permissions", dir)
+		}
+	}
 	if f.output != "" && !f.force {
 		if _, err := os.Stat(f.output); err == nil {
 			return newUsageError("%s existe déjà (utiliser --force pour l'écraser)", f.output)
@@ -286,7 +303,7 @@ func defaultSnapshotName(s *model.Snapshot) string {
 }
 
 // writeSnapshotFile écrit de façon atomique (fichier temporaire puis
-// renommage) avec des droits restreints : le snapshot décrit tout l'annuaire.
+// renommage), réservé au compte courant : le snapshot décrit tout l'annuaire.
 func writeSnapshotFile(path string, s *model.Snapshot, pretty, overwrite bool, to ...age.Recipient) error {
 	return writeJSONFile(path, sealed(to, func(w io.Writer) error { return s.WriteJSON(w, pretty) }), overwrite)
 }
@@ -323,32 +340,7 @@ func writeJSONFile(path string, write func(io.Writer) error, overwrite bool) err
 			return fmt.Errorf("%s existe déjà", path)
 		}
 	}
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".rempart-*.tmp")
-	if err != nil {
-		return fmt.Errorf("création du fichier temporaire dans %s : %w", dir, err)
-	}
-	tmpName := tmp.Name()
-	cleanup := func() { _ = os.Remove(tmpName) }
-
-	// os.CreateTemp crée le fichier avec les droits 0600 (Unix) ; sous Windows il
-	// hérite des ACL du dossier, à choisir en conséquence.
-	if err := write(tmp); err != nil {
-		tmp.Close()
-		cleanup()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		cleanup()
-		return fmt.Errorf("écriture du snapshot : %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		cleanup()
-		return fmt.Errorf("écriture du snapshot : %w", err)
-	}
-	if err := fsutil.Replace(tmpName, path); err != nil {
-		cleanup()
+	if err := fsutil.WriteAtomic(path, ".rempart-*.tmp", write); err != nil {
 		return fmt.Errorf("enregistrement de %s : %w", path, err)
 	}
 	return nil

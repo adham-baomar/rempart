@@ -11,10 +11,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/adham-baomar/rempart/internal/fsutil"
 
 	"github.com/adham-baomar/rempart/internal/collector"
 	"github.com/adham-baomar/rempart/internal/collector/adcsweb"
@@ -42,9 +43,10 @@ func newUsageError(format string, a ...any) error {
 
 // globalOptions regroupe les options valables pour toutes les sous-commandes.
 type globalOptions struct {
-	logLevel  string
-	logFormat string
-	logFile   string
+	logLevel     string
+	logFormat    string
+	logFile      string
+	inheritPerms bool
 }
 
 // app porte l'état partagé entre les sous-commandes pour une exécution.
@@ -132,6 +134,7 @@ niveaux de maturité ANSSI, et restitués en HTML, JSON ou SARIF.`,
 		SilenceUsage:  true, // pas de pavé d'aide sur une erreur d'exécution
 		SilenceErrors: true, // Execute affiche l'erreur une seule fois
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			fsutil.SetInheritPermissions(a.opts.inheritPerms)
 			return a.setupLogging()
 		},
 	}
@@ -143,6 +146,8 @@ niveaux de maturité ANSSI, et restitués en HTML, JSON ou SARIF.`,
 	f.StringVar(&a.opts.logLevel, "log-level", "info", "niveau de journalisation : debug, info, warn, error")
 	f.StringVar(&a.opts.logFormat, "log-format", "text", "format des journaux : text ou json")
 	f.StringVar(&a.opts.logFile, "log-file", "", "écrit les journaux dans ce fichier au lieu de la sortie d'erreur")
+
+	f.BoolVar(&a.opts.inheritPerms, "inherit-permissions", false, "Windows : les fichiers écrits héritent des droits du dossier au lieu d'être réservés au compte courant")
 
 	cmd.AddCommand(newVersionCommand(a), newCollectCommand(a), newInspectCommand(a), newAnalyzeCommand(a), newSimulateCommand(a), newExportCommand(a), newEntraCommand(a), newTimestampCommand(a), newDiffCommand(a), newRulesCommand(a), newMergeCommand(a), newKeygenCommand(a), newSignCommand(a), newVerifyCommand(a))
 	return cmd
@@ -158,7 +163,7 @@ func (a *app) setupLogging() error {
 
 	var w io.Writer = a.stderr
 	if a.opts.logFile != "" {
-		file, err := os.OpenFile(a.opts.logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		file, err := fsutil.OpenAppend(a.opts.logFile)
 		if err != nil {
 			return fmt.Errorf("ouverture du fichier de log : %w", err)
 		}

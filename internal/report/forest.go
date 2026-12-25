@@ -223,7 +223,7 @@ func (fr *ForestReport) WriteJSON(w io.Writer) error {
 	return enc.Encode(fr)
 }
 
-// WriteFile écrit le rapport JSON de forêt de façon atomique (droits 0600).
+// WriteFile écrit le rapport JSON de forêt de façon atomique, réservé au compte courant.
 func (fr *ForestReport) WriteFile(path string) error {
 	return writeAtomic(path, ".rempart-report-*.json", fr.WriteJSON)
 }
@@ -244,7 +244,7 @@ func (fr *ForestReport) WriteCSV(w io.Writer, opt CSVOptions) error {
 	return cw.Error()
 }
 
-// WriteCSVFile écrit l'export CSV de façon atomique (droits 0600).
+// WriteCSVFile écrit l'export CSV de façon atomique, réservé au compte courant.
 func (fr *ForestReport) WriteCSVFile(path string, opt CSVOptions) error {
 	return writeAtomic(path, ".rempart-report-*.csv", func(w io.Writer) error { return fr.WriteCSV(w, opt) })
 }
@@ -263,7 +263,7 @@ func (fr *ForestReport) WriteSARIF(w io.Writer) error {
 	return enc.Encode(sarifLog{Schema: sarifSchema, Version: sarifVersion, Runs: runs})
 }
 
-// WriteSARIFFile écrit l'export SARIF de façon atomique (droits 0600).
+// WriteSARIFFile écrit l'export SARIF de façon atomique, réservé au compte courant.
 func (fr *ForestReport) WriteSARIFFile(path string) error {
 	return writeAtomic(path, ".rempart-report-*.sarif", fr.WriteSARIF)
 }
@@ -371,7 +371,7 @@ func (fr *ForestReport) WriteHTML(w io.Writer) error {
 	return err
 }
 
-// WriteHTMLFile écrit le rapport HTML de forêt de façon atomique (droits 0600).
+// WriteHTMLFile écrit le rapport HTML de forêt de façon atomique, réservé au compte courant.
 func (fr *ForestReport) WriteHTMLFile(path string) error {
 	return writeAtomic(path, ".rempart-report-*.html", fr.WriteHTML)
 }
