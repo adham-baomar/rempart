@@ -362,6 +362,8 @@ décrit par [schemas/rule.schema.json](schemas/rule.schema.json), et
   action irréversible, Rempart ne fournit qu'un diagnostic en lecture seule. Relisez
   toujours un script avant de l'exécuter.
 - Les binaires publiés sont accompagnés d'un fichier `SHA256SUMS`.
+- `rempart.exe` porte une ressource de version et peut être signé en Authenticode, pour des
+  règles d'éditeur AppLocker ou WDAC : [CODE-SIGNING.md](docs/CODE-SIGNING.md).
 
 Pour signaler une vulnérabilité, suivez [SECURITY.md](SECURITY.md).
 

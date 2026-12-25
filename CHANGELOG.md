@@ -3,6 +3,15 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.2.0-alpha.4]
+
+### Ajouté
+
+- `rempart.exe` porte une ressource de version Windows (produit, nom d'origine, version).
+- Signature Authenticode : `scripts/codesign-ca.sh` (AC interne RSA), `sign-exe.sh`,
+  `sign-authenticode.sh` (archives d'une version) et `test-codesign-rules.ps1`.
+- [Guide](docs/CODE-SIGNING.md) : import sur PAW isolée, AppLocker, WDAC, Linux.
+
 ## [3.2.0-alpha.3]
 
 ### Ajouté

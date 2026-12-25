@@ -4,6 +4,7 @@
 /rempart.exe
 /dist/
 /build/
+*.syso
 *.test
 *.test.exe
 *.out

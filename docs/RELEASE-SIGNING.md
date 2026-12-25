@@ -38,7 +38,8 @@ echo "rempart-release $(cut -d' ' -f1,2 ~/.ssh/rempart-release.pub)" > docs/rele
 `docs/release-signers` ne contient que la clé publique : il se valide dans le dépôt.
 
 À chaque version, après le succès du workflow « Release » : télécharger tous les
-fichiers de la version dans un répertoire vide, puis
+fichiers de la version dans un répertoire vide. Signez d'abord `rempart.exe` en
+Authenticode ([CODE-SIGNING.md](CODE-SIGNING.md)), puis
 
 ```
 ./scripts/sign-release.sh ~/Downloads/rempart-vX.Y.Z
