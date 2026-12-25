@@ -31,6 +31,7 @@ import (
 	"github.com/adham-baomar/rempart/internal/report"
 	"github.com/adham-baomar/rempart/internal/rules"
 	"github.com/adham-baomar/rempart/internal/scoring"
+	"github.com/adham-baomar/rempart/internal/simulate"
 )
 
 var severityOrder = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -144,6 +145,10 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 					return err
 				}
 			}
+			if htmlOut != "" || format == "html" {
+				// En dernier : le calcul des coupures modifie le snapshot en mémoire.
+				a.rep.Executive = executiveOf(a, engine, eopts)
+			}
 			if err := files.write(a.rep, nil); err != nil {
 				return err
 			}
@@ -228,6 +233,32 @@ func analyzeOne(snap *model.Snapshot, engine *rules.Engine, eopts enrich.Options
 		rep.Compliance = m
 	}
 	return analysis{snap: snap, er: er, findings: findings, rep: rep, acc: acc}
+}
+
+// executiveCuts borne les coupures de la synthèse COMEX.
+const executiveCuts = 4
+
+// executiveOf calcule l'exposition du Tier 0 et les coupures à proposer dans
+// la synthèse. a.snap est modifié quand il existe des chemins.
+func executiveOf(a analysis, engine *rules.Engine, eopts enrich.Options) *report.Executive {
+	x := &report.Executive{Exposed: len(a.er.Tier0Exposure())}
+	if a.rep.AttackPaths == nil {
+		return x
+	}
+	first := true
+	plan := simulate.Suggest(a.snap, executiveCuts, func(snap *model.Snapshot) (*enrich.Result, *report.Report) {
+		if first {
+			first = false
+			return a.er, a.rep
+		}
+		r := analyzeOne(snap, engine, eopts, nil, false)
+		return r.er, r.rep
+	})
+	for _, s := range plan.Steps {
+		x.Cuts = append(x.Cuts, report.ExecutiveCut{Action: s.Description, Exposed: s.Exposed, Score: s.Score})
+	}
+	x.PathsLeft = len(plan.Remaining)
+	return x
 }
 
 // analyzeOutputs regroupe les fichiers demandés par -o, --html, --sarif, --csv.

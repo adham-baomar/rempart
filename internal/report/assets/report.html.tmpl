@@ -21,6 +21,8 @@
 </header>
 <main>
   {{ template "modified" .R.Provenance }}
+  {{ template "executive" .V }}
+
   <h2>Synthèse</h2>
   {{ template "synthesis" .V }}
 
@@ -59,6 +61,57 @@
 <script>{{ .JS }}</script>
 </body>
 </html>
+
+{{- define "executive" }}
+  {{ $r := .R }}{{ $x := .R.ExecutiveSummary }}
+  <section class="comex" aria-label="Synthèse exécutive">
+    <div class="comex-page">
+      <h2>Synthèse pour la direction</h2>
+      <div class="panel">
+        <p class="comex-score"><span class="lvl{{ $r.Score.Level }}"><strong>{{ printf "%.0f" $r.Score.Score }}/100</strong> · niveau de maturité {{ $r.Score.Level }}/5</span>
+        {{ with .Trend }}{{ $m := scoreMark .ScoreDelta }} · <span class="{{ $m.Class }}">{{ $m.Arrow }} {{ $m.Label }}</span> depuis le {{ fmtDate .Old.CollectedAt }} ({{ index .Counts "fixed" }} règle(s) corrigée(s), {{ index .Counts "new_failure" }} nouveau(x) défaut(s)){{ else }} <span class="muted">· pas de mesure précédente (option --baseline)</span>{{ end }}</p>
+        <p>{{ $x.Open }} règle(s) en défaut : {{ range $i, $s := .Severities }}{{ with index $x.BySeverity $s }}<span class="badge sev-{{ $s }}">{{ . }} {{ sevLabel $s }}</span> {{ end }}{{ end }}
+        {{ with $r.Executive }}<br><strong>{{ .Exposed }}</strong> compte(s) sans privilège peuvent aujourd'hui prendre le contrôle du cœur de l'annuaire (Tier 0){{ if not $r.AttackPaths }} : aucun chemin détecté{{ end }}.{{ end }}
+        {{ with $r.Exceptions }}<br>{{ .AcceptedCount }} objet(s) en risque accepté, comptés dans le score mesuré ; les règles entièrement acceptées ne figurent ni dans les risques ni dans le plan.{{ end }}
+        {{ with index $r.Summary.ByStatus "not_evaluated" }}<br><span class="muted">{{ . }} règle(s) non évaluée(s) : ces points ne sont pas couverts.</span>{{ end }}
+        {{ if $r.Score.Indicative }}<br><span class="muted">Score indicatif : {{ $r.Score.IndicativeReason }}</span>{{ end }}</p>
+      </div>
+      <h3>Risques métier, du plus grave au moins grave</h3>
+      {{ if $x.Risks }}
+      <table class="panel">
+        <thead><tr><th>Risque</th><th>Conséquence possible</th><th>Gravité</th><th class="num">Règles</th></tr></thead>
+        <tbody>
+        {{ range $x.Risks }}
+          <tr><td><strong>{{ .Title }}</strong></td><td>{{ .Impact }}<br><span class="muted">{{ join .Examples " ; " }}</span></td><td><span class="badge sev-{{ .Severity }}">{{ sevLabel .Severity }}</span></td><td class="num">{{ .Rules }}</td></tr>
+        {{ end }}
+        </tbody>
+      </table>
+      {{ else }}<p>Aucun défaut ouvert parmi les règles évaluées.</p>{{ end }}
+    </div>
+    {{ if $x.Open }}
+    <div class="comex-page">
+      <h2>Plan d'action à 30, 90 et 180 jours</h2>
+      {{ with $r.Executive }}{{ if .Cuts }}
+      <h3>Chemins d'attaque à couper en priorité (sous 30 jours)</h3>
+      <ol class="wins">
+        {{ range .Cuts }}<li>{{ .Action }}<br><span class="muted">ensuite : {{ .Exposed }} compte(s) exposé(s), score {{ printf "%.0f" .Score }}/100</span></li>{{ end }}
+      </ol>
+      {{ if .PathsLeft }}<p class="muted">{{ .PathsLeft }} chemin(s) restent après ces actions : voir le détail technique.</p>{{ end }}
+      {{ end }}{{ end }}
+      {{ range $x.Phases }}
+        <h3>{{ .Label }}</h3>
+        {{ if .Items }}
+        <ul class="wins">
+          {{ range .Items }}<li><a href="#{{ $.Prefix }}{{ .RuleID }}">{{ .RuleID }}</a> {{ .Title }} <span class="muted">({{ len .Matches }} objet(s), effort {{ .Remediation.Effort }}/4)</span></li>{{ end }}
+        </ul>
+        {{ if .More }}<p class="muted">et {{ .More }} autre(s) règle(s) : voir le détail technique.</p>{{ end }}
+        {{ else }}<p class="muted">Rien à cette échéance.</p>{{ end }}
+      {{ end }}
+      <p class="muted">Échéances proposées d'après la gravité et l'effort estimé, à ajuster à vos contraintes. Score inspiré des niveaux ANSSI, sans valeur officielle. Document confidentiel.</p>
+    </div>
+    {{ end }}
+  </section>
+{{- end }}
 
 {{- define "synthesis" }}
   <div class="grid">
