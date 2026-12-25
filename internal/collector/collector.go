@@ -241,6 +241,7 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	// msDS-GroupMSAMembership est demandé avec les comptes : la source
 	// ldap_msa suit le succès de cette collection.
 	msaOK := err == nil
+	usersOK := err == nil
 	if err := record("users", len(users), w, err); err != nil {
 		return nil, err
 	}
@@ -253,6 +254,7 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	snap.Groups = groups
 
 	computers, w, err := sess.CollectComputers(ctx, rd, opts.Collect)
+	computersOK := err == nil
 	if err := record("computers", len(computers), w, err); err != nil {
 		return nil, err
 	}
@@ -675,11 +677,20 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	if saclOK {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPSACL)
 	}
+	if usersOK && computersOK {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPCertMap)
+	}
+	if snap.Forest != nil && snap.Forest.DSHeuristics != nil {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPDSHeuristics)
+	}
+	if opts.Collect.SecurityDescriptors && kdsReadable(snap.Forest) {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPKDS)
+	}
 	if sysvolOK {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceSMBSysvol)
 	}
 	if contentOK {
-		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceSMBGPOContent)
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceSMBGPOContent, model.SourceLegacyProtocols)
 	}
 	if caregOK {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceRPCRegistry)
@@ -712,4 +723,18 @@ func computersFailed(snap *model.Snapshot) bool {
 		}
 	}
 	return false
+}
+
+// kdsReadable indique qu'au moins une clé racine KDS a été lue et que toutes
+// portent leur descripteur : sans cela, la règle ne doit pas conclure.
+func kdsReadable(f *model.Forest) bool {
+	if f == nil || len(f.KDSRootKeys) == 0 {
+		return false
+	}
+	for _, k := range f.KDSRootKeys {
+		if len(k.SecurityDescriptor) == 0 {
+			return false
+		}
+	}
+	return true
 }

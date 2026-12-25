@@ -35,6 +35,7 @@ var accountAttributes = []string{
 	"msDS-SupportedEncryptionTypes", "msDS-AllowedToDelegateTo",
 	"msDS-AllowedToActOnBehalfOfOtherIdentity", "msDS-KeyCredentialLink",
 	"msDS-AssignedAuthNPolicySilo", "msDS-AssignedAuthNPolicy", "msDS-KeyVersionNumber",
+	"altSecurityIdentities",
 }
 
 func attributeList(groups ...[]string) []string {
@@ -51,6 +52,14 @@ func appendMemberOf(p *model.Principal, attr string) func([]string) {
 		return nil
 	}
 	return func(v []string) { p.MemberOf = append(p.MemberOf, v...) }
+}
+
+// appendAltSecID complète altSecurityIdentities quand il est à plage.
+func appendAltSecID(a *model.Account, attr string) func([]string) {
+	if !strings.EqualFold(attr, "altSecurityIdentities") {
+		return nil
+	}
+	return func(v []string) { a.AltSecurityIdentities = append(a.AltSecurityIdentities, v...) }
 }
 
 // CollectUsers lit les comptes utilisateur et de service gérés.
@@ -82,7 +91,12 @@ func (c *Conn) CollectUsers(ctx context.Context, rd *RootDSE, opts CollectOption
 			}
 			return u
 		},
-		ranged: func(u *model.User, attr string) func([]string) { return appendMemberOf(&u.Principal, attr) },
+		ranged: func(u *model.User, attr string) func([]string) {
+			if f := appendAltSecID(&u.Account, attr); f != nil {
+				return f
+			}
+			return appendMemberOf(&u.Principal, attr)
+		},
 	}
 	return col.run(ctx, c, opts)
 }
@@ -113,7 +127,12 @@ func (c *Conn) CollectComputers(ctx context.Context, rd *RootDSE, opts CollectOp
 			}
 			return comp
 		},
-		ranged: func(cp *model.Computer, attr string) func([]string) { return appendMemberOf(&cp.Principal, attr) },
+		ranged: func(cp *model.Computer, attr string) func([]string) {
+			if f := appendAltSecID(&cp.Account, attr); f != nil {
+				return f
+			}
+			return appendMemberOf(&cp.Principal, attr)
+		},
 	}
 	return col.run(ctx, c, opts)
 }

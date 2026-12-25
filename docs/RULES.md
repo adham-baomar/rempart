@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-127 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+132 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -86,6 +86,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PKI-023](#rmp-pki-023) | élevée | Mappage fort des certificats (KB5014754) non appliqué par un contrôleur de domaine |
 | [RMP-PKI-024](#rmp-pki-024) | élevée | ESC10 : mappage des certificats par UPN accepté par Schannel sur un contrôleur de domaine |
 | [RMP-PKI-026](#rmp-pki-026) | élevée | ESC15 : modèle de schéma v1 à sujet fourni, ouvert à l'inscription |
+| [RMP-PKI-027](#rmp-pki-027) | élevée | Mappage de certificat faible dans altSecurityIdentities (ESC14) |
 | [RMP-PKI-011](#rmp-pki-011) | moyenne | ESC11 : chiffrement des requêtes RPC non exigé par l'autorité |
 | [RMP-PKI-016](#rmp-pki-016) | moyenne | Point de distribution HTTP des CRL injoignable, invalide ou en retard sur l'annuaire |
 | [RMP-PKI-018](#rmp-pki-018) | moyenne | Certificat expiré ou d'une autorité hors service d'inscription dans NTAuthCertificates |
@@ -102,6 +103,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-ACL-007](#rmp-acl-007) | critique | Approbation externe sortante sans filtrage des SID |
 | [RMP-ACL-008](#rmp-acl-008) | critique | Approbation de forêt sortante acceptant l'historique des SID |
 | [RMP-ACL-015](#rmp-acl-015) | critique | Mot de passe LAPS d'un serveur Tier 0 lisible hors du Tier 0 |
+| [RMP-ACL-025](#rmp-acl-025) | critique | Clé racine KDS accessible hors administrateurs de la forêt (Golden gMSA) |
 | [RMP-ACL-005](#rmp-acl-005) | élevée | Chemins de contrôle indirects vers le Tier 0 |
 | [RMP-ACL-009](#rmp-acl-009) | élevée | Principaux hors tiering contrôlant directement un objet Tier 1 |
 | [RMP-ACL-012](#rmp-acl-012) | élevée | Mot de passe d'un compte de service géré lisible par tous |
@@ -140,6 +142,9 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-026](#rmp-proto-026) | élevée | Ordinateurs qui envoient des réponses NTLMv1 ou LM |
 | [RMP-PROTO-027](#rmp-proto-027) | élevée | Hachage LM des mots de passe conservé |
 | [RMP-PROTO-030](#rmp-proto-030) | élevée | Protection de LSA absente sur les contrôleurs de domaine et le Tier 0 |
+| [RMP-PROTO-038](#rmp-proto-038) | élevée | Protections de l'annuaire affaiblies par dSHeuristics |
+| [RMP-PROTO-039](#rmp-proto-039) | élevée | SMBv1 activé ou non désactivé sur un ordinateur Windows |
+| [RMP-PROTO-040](#rmp-proto-040) | élevée | WDigest conserve les mots de passe en mémoire |
 | [RMP-AUDIT-001](#rmp-audit-001) | moyenne | Journal Sécurité d'un contrôleur de domaine trop petit |
 | [RMP-AUDIT-002](#rmp-audit-002) | moyenne | Ligne de commande des processus non journalisée sur un contrôleur de domaine |
 | [RMP-AUDIT-003](#rmp-audit-003) | moyenne | Journalisation des blocs de script PowerShell absente sur un contrôleur de domaine |
@@ -3996,6 +4001,69 @@ if ($PSCmdlet.ShouldProcess($dn, 'Exiger l''approbation d''un gestionnaire de ce
 
 </details>
 
+### RMP-PKI-027
+
+**Mappage de certificat faible dans altSecurityIdentities (ESC14)**
+
+*Weak explicit certificate mapping in altSecurityIdentities (ESC14)*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `accounts` |
+| Sources requises | `ldap_certmap` |
+| Références | MITRE ATT&CK T1649 ; <https://support.microsoft.com/help/5014754> ; <https://posts.specterops.io/adcs-esc14-abuse-technique-333a004dc2b9> |
+
+Un compte actif porte dans altSecurityIdentities un mappage explicite faible (émetteur et sujet, sujet seul, émetteur seul ou adresse RFC822). Ces champs se choisissent à la demande d'un certificat : qui obtient un certificat qui les porte peut s'authentifier comme ce compte. L'application complète de KB5014754 refuse ces mappages en Kerberos, mais pas toute authentification par certificat. Limite : Rempart ne vérifie pas qui peut écrire cet attribut.
+
+Condition :
+
+```
+obj.enabled && len(obj.weakCertMappings) > 0
+```
+
+**Correction** (effort 2) : Remplacer chaque mappage faible par une forme forte (émetteur et numéro de série <SR>, <SKI> ou <SHA1-PUKEY>), ou le supprimer s'il n'est plus utilisé. Restreindre aussi l'écriture de altSecurityIdentities.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-PKI-027 - Retire un mappage de certificat faible.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier l'annuaire. La valeur retirée
+    est affichée : la conserver pour le retour arrière
+    (Set-ADObject -Add @{altSecurityIdentities='...'}). Un compte qui
+    s'authentifie par ce mappage ne le pourra plus : créer d'abord le mappage
+    fort.
+.EXAMPLE
+    .\RMP-PKI-027.ps1 -SamAccountName svc-vpn -Mapping 'X509:<S>CN=svc-vpn' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $SamAccountName,
+    [Parameter(Mandatory = $true)] [string] $Mapping,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+Import-Module ActiveDirectory
+$o = Get-ADObject -LDAPFilter "(sAMAccountName=$SamAccountName)" -Properties altSecurityIdentities
+if (-not $o) { throw "Compte introuvable : $SamAccountName" }
+if (@($o.altSecurityIdentities) -notcontains $Mapping) { Write-Host 'Mappage absent : rien à faire.'; return }
+if ($PSCmdlet.ShouldProcess($o.DistinguishedName, "Retirer $Mapping")) {
+    Set-ADObject -Identity $o -Remove @{ altSecurityIdentities = $Mapping }
+    Write-Host "Retiré (retour arrière : valeur ci-dessus) : $Mapping"
+}
+```
+
+</details>
+
 ### RMP-PKI-011
 
 **ESC11 : chiffrement des requêtes RPC non exigé par l'autorité**
@@ -5224,6 +5292,71 @@ foreach ($ace in $mine) {
     [void]$acl.RemoveAccessRuleSpecific($ace); $changed = $true
 }
 if ($changed -and $PSCmdlet.ShouldProcess($TargetDN, "Retirer la lecture LAPS de $Trustee")) { Set-Acl -Path $path -AclObject $acl }
+```
+
+</details>
+
+### RMP-ACL-025
+
+**Clé racine KDS accessible hors administrateurs de la forêt (Golden gMSA)**
+
+*KDS root key accessible to unexpected principals (Golden gMSA)*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 8 |
+| Statut | stable (révision 1) |
+| Collection | `kds_root_keys` |
+| Sources requises | `ldap_kds` |
+| Références | MITRE ATT&CK T1555 ; <https://learn.microsoft.com/troubleshoot/windows-server/windows-security/recover-from-golden-gmsa-attack> |
+
+Un principal autre que SYSTEM, les administrateurs du domaine ou de l'entreprise et les contrôleurs de domaine peut lire ou contrôler une clé racine du service de distribution de clés. Avec cette clé, il calcule hors ligne les mots de passe de tous les gMSA et dMSA de la forêt, et ce tant que la clé n'est pas remplacée. Non évaluée si le compte de collecte ne voit aucune clé (lecture réservée aux administrateurs).
+
+Condition :
+
+```
+len(obj.foreignPrincipals) > 0
+```
+
+**Correction** (effort 3) : Rétablir les permissions par défaut de la clé et du conteneur Master Root Keys. Si une lecture a pu avoir lieu, créer une nouvelle clé racine et recréer les gMSA selon la procédure Microsoft « Golden gMSA ».
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-ACL-025 - Affiche puis rétablit les permissions des clés racine KDS.
+.DESCRIPTION
+    Simulation par défaut ; -Apply retire les ACE explicites du principal
+    donné. La DACL d'origine est enregistrée en SDDL avant modification
+    (retour arrière : Set-Acl avec ce SDDL).
+.EXAMPLE
+    .\RMP-ACL-025.ps1 -Principal 'SECURITY\helpdesk' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $Principal,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+Import-Module ActiveDirectory
+$base = "CN=Master Root Keys,CN=Group Key Distribution Service,CN=Services,$((Get-ADRootDSE).configurationNamingContext)"
+foreach ($k in Get-ADObject -SearchBase $base -LDAPFilter '(objectClass=msKds-ProvRootKey)') {
+    $path = "AD:\$($k.DistinguishedName)"
+    $acl = Get-Acl -Path $path
+    $aces = @($acl.Access | Where-Object { $_.IdentityReference.Value -eq $Principal -and -not $_.IsInherited })
+    if (-not $aces) { Write-Host "[$($k.Name)] aucune ACE explicite pour $Principal (vérifier le conteneur)."; continue }
+    Write-Host "[$($k.Name)] SDDL avant : $($acl.Sddl)"
+    if ($PSCmdlet.ShouldProcess($k.DistinguishedName, "Retirer $($aces.Count) ACE de $Principal")) {
+        foreach ($a in $aces) { [void] $acl.RemoveAccessRule($a) }
+        Set-Acl -Path $path -AclObject $acl
+    }
+}
 ```
 
 </details>
@@ -8291,6 +8424,183 @@ Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant 
 Write-Host "GPO sauvegardée dans $BackupDirectory"
 Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key 'HKLM\SYSTEM\CurrentControlSet\Control\Lsa' -ValueName 'RunAsPPL' -Type DWord -Value $Mode | Out-Null
 Write-Host "RunAsPPL = $Mode écrit dans la GPO « $GpoName » ; actif après gpupdate et redémarrage des ordinateurs."
+```
+
+</details>
+
+### RMP-PROTO-038
+
+**Protections de l'annuaire affaiblies par dSHeuristics**
+
+*Directory protections weakened by dSHeuristics*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `directory_settings` |
+| Sources requises | `ldap_dsheuristics` |
+| Références | MITRE ATT&CK T1087.002 ; <https://learn.microsoft.com/openspecs/windows_protocols/ms-adts/e5899be4-862e-496f-9a38-33950617d2c5> ; <https://support.microsoft.com/topic/536d5555-ffba-4248-a60e-d6cbc849cde1> |
+
+dSHeuristics, réglage de toute la forêt, permet les opérations LDAP anonymes, exclut des groupes d'opérateurs de la protection AdminSDHolder ou désactive les protections de KB5008383 (CVE-2021-42291).
+
+Condition :
+
+```
+len(obj.issues) > 0
+```
+
+**Correction** (effort 2) : Remettre à 0 les caractères signalés de dSHeuristics, sans toucher aux autres : les caractères de rang 10, 20 et 30 sont des contrôles de longueur. Vérifier d'abord les applications qui dépendent de l'accès anonyme.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-PROTO-038 - Corrige des caractères de dSHeuristics.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour écrire. Chaque position donnée passe
+    à 0. La valeur d'origine est affichée (retour arrière : la réécrire).
+.EXAMPLE
+    .\RMP-PROTO-038.ps1 -Position 7 -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [ValidateSet(7, 16, 28, 29)] [int[]] $Position,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+Import-Module ActiveDirectory
+$dn = "CN=Directory Service,CN=Windows NT,CN=Services,$((Get-ADRootDSE).configurationNamingContext)"
+$old = [string] (Get-ADObject -Identity $dn -Properties dSHeuristics).dSHeuristics
+$chars = $old.ToCharArray()
+foreach ($p in $Position) { if ($p -le $chars.Length) { $chars[$p - 1] = '0' } }
+$new = -join $chars
+Write-Host "Avant : $old"; Write-Host "Après : $new"
+if ($new -ne $old -and $PSCmdlet.ShouldProcess($dn, "dSHeuristics = $new")) {
+    Set-ADObject -Identity $dn -Replace @{ dSHeuristics = $new }
+}
+```
+
+</details>
+
+### RMP-PROTO-039
+
+**SMBv1 activé ou non désactivé sur un ordinateur Windows**
+
+*SMBv1 enabled or not disabled on a Windows computer*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `host_hardening` |
+| Sources requises | `smb_gpo_content`, `legacy_protocols` |
+| Références | MITRE ATT&CK T1210, T1557.001 ; <https://learn.microsoft.com/windows-server/storage/file-server/troubleshoot/detect-enable-and-disable-smbv1-v2-v3> |
+
+Le serveur SMBv1 est activé (valeur SMB1), ou n'est pas désactivé sur une version de Windows qui l'active par défaut (antérieure au build 16299). SMBv1 n'a ni intégrité de pré-authentification ni chiffrement et a porté EternalBlue. Limites : sur Windows Server 2019 et ultérieur, une installation conservée par mise à niveau n'est pas visible sans la valeur ; le registre des membres n'est connu que par les GPO.
+
+Condition :
+
+```
+obj.smb1Enabled
+```
+
+**Correction** (effort 2) : Auditer les accès SMB1 (Set-SmbServerConfiguration -AuditSmb1Access $true), puis désinstaller la fonctionnalité SMB1 et fixer SMB1 = 0 par GPO.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-PROTO-039 - Désactive le serveur SMBv1 par GPO.
+.DESCRIPTION
+    Écrit SMB1 = 0 dans une GPO existante (préférence de stratégie). La
+    liaison de la GPO reste à votre main. Simulation par défaut ; -Apply pour
+    écrire. Retour arrière : Remove-GPRegistryValue avec la même clé.
+.EXAMPLE
+    .\RMP-PROTO-039.ps1 -GpoName 'SEC-Protocoles' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $GpoName,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+Import-Module GroupPolicy
+$key = 'HKLM\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters'
+if ($PSCmdlet.ShouldProcess($GpoName, "SMB1 = 0")) {
+    Set-GPRegistryValue -Name $GpoName -Key $key -ValueName 'SMB1' -Type DWord -Value 0 | Out-Null
+    Write-Host "SMB1 = 0 écrit dans la GPO $GpoName."
+}
+```
+
+</details>
+
+### RMP-PROTO-040
+
+**WDigest conserve les mots de passe en mémoire**
+
+*WDigest keeps reusable passwords in memory*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 1 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `host_hardening` |
+| Sources requises | `smb_gpo_content`, `legacy_protocols` |
+| Références | MITRE ATT&CK T1003.001, T1112 ; <https://learn.microsoft.com/windows-server/security/credentials-protection-and-management/configuring-additional-lsa-protection> |
+
+UseLogonCredential vaut 1, ou le système est antérieur à Windows Server 2012 R2 sans la valeur : LSASS garde le mot de passe réutilisable de chaque session, lisible par qui obtient les droits d'administrateur local.
+
+Condition :
+
+```
+obj.wdigestEnabled
+```
+
+**Correction** (effort 1) : Fixer UseLogonCredential = 0 par GPO. Une valeur 1 posée volontairement est un indicateur de compromission possible : chercher qui l'a écrite avant de la corriger.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    RMP-PROTO-040 - Désactive la mise en cache WDigest par GPO.
+.DESCRIPTION
+    Écrit UseLogonCredential = 0 dans une GPO existante (préférence de stratégie). La
+    liaison de la GPO reste à votre main. Simulation par défaut ; -Apply pour
+    écrire. Retour arrière : Remove-GPRegistryValue avec la même clé.
+.EXAMPLE
+    .\RMP-PROTO-040.ps1 -GpoName 'SEC-Protocoles' -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $GpoName,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+Import-Module GroupPolicy
+$key = 'HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest'
+if ($PSCmdlet.ShouldProcess($GpoName, "UseLogonCredential = 0")) {
+    Set-GPRegistryValue -Name $GpoName -Key $key -ValueName 'UseLogonCredential' -Type DWord -Value 0 | Out-Null
+    Write-Host "UseLogonCredential = 0 écrit dans la GPO $GpoName."
+}
 ```
 
 </details>

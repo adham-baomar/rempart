@@ -89,6 +89,10 @@ type Result struct {
 	ExternalTier0Members []ForeignMember
 	ForestTier0Members   []ForeignMember
 	ForestAdminGroups    []ForestAdminGroup
+	// DirectorySettings : réglages de forêt (dSHeuristics) ; KDSRootKeys :
+	// accès aux clés racine KDS (directorysettings.go).
+	DirectorySettings []DirectorySettings
+	KDSRootKeys       []KDSRootKey
 	// Unavailable : collections qui ne peuvent pas être évaluées sur ce
 	// snapshot, avec la raison (les règles qui les lisent sont non évaluées).
 	Unavailable map[string]string
@@ -209,6 +213,10 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 		r.Unavailable["forest_tier0_members"] = why
 	}
 	r.ForestAdminGroups = enrichForestAdminGroups(snap, r.Directory)
+	r.DirectorySettings = enrichDirectorySettings(snap)
+	var kdsWarns []string
+	r.KDSRootKeys, kdsWarns = enrichKDSRootKeys(snap, r.Directory)
+	r.Warnings = append(r.Warnings, kdsWarns...)
 	tier0Groups := r.Directory.privilegedGroupCount(snap)
 	r.Examined["external_tier0_members"] = tier0Groups
 	r.Examined["forest_tier0_members"] = tier0Groups

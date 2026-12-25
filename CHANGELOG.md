@@ -3,6 +3,29 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.2.0-alpha.4]
+
+Étape 4 de la v2.2 : cinq règles sur de nouvelles données collectées (132 règles).
+
+### Ajouté
+
+- RMP-PKI-027 : mappage de certificat faible dans `altSecurityIdentities` (ESC14).
+- RMP-ACL-025 : clé racine KDS lisible ou contrôlable hors administrateurs (Golden gMSA). Seuls le
+  nom et le descripteur des clés sont lus, jamais la clé.
+- RMP-PROTO-038 : LDAP anonyme, exclusions AdminSDHolder ou protections KB5008383 désactivées par
+  `dSHeuristics`.
+- RMP-PROTO-039 et RMP-PROTO-040 : SMBv1 et WDigest sur les contrôleurs de domaine, serveurs et
+  postes.
+
+Sur un snapshot collecté avant cette version, les cinq règles sont « non évaluées ».
+
+### Limites connues
+
+- RMP-ACL-025 est « non évaluée » si le compte de collecte ne voit aucune clé KDS.
+- RMP-PKI-027 ne vérifie pas qui peut écrire `altSecurityIdentities`.
+- RMP-PROTO-039 et 040 ne lisent le registre que sur les DC ; ailleurs, seules les GPO comptent. Une
+  installation de SMBv1 conservée par mise à niveau n'est pas visible sans la valeur `SMB1`.
+
 ## [2.2.0-alpha.3]
 
 Étape 3 de la v2.2 : deux règles sur des données déjà collectées (127 règles).

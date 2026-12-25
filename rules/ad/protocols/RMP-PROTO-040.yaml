@@ -1,0 +1,75 @@
+# rules/ad/protocols/RMP-PROTO-040.yaml
+id: RMP-PROTO-040
+schema_version: 1
+revision: 1
+status: stable
+title: "WDigest conserve les mots de passe en mémoire"
+description: >
+  UseLogonCredential vaut 1, ou le système est antérieur à Windows Server 2012
+  R2 sans la valeur : LSASS garde le mot de passe réutilisable de chaque session,
+  lisible par qui obtient les droits d'administrateur local.
+i18n:
+  en:
+    title: "WDigest keeps reusable passwords in memory"
+category: protocols_gpo
+severity: high
+anssi_level: 1
+weight: 6
+saturation: 5
+tiering: any
+tags: [wdigest, credential-theft]
+references:
+  mitre:
+    - T1003.001
+    - T1112
+  links:
+    - https://learn.microsoft.com/windows-server/security/credentials-protection-and-management/configuring-additional-lsa-protection
+target:
+  collection: host_hardening
+  requires: [smb_gpo_content, legacy_protocols]
+condition:
+  engine: expr
+  where: |
+    obj.wdigestEnabled
+evidence:
+  fields:
+    - name
+    - roleLabel
+    - tier
+    - operatingSystem
+    - wdigestOrigin
+    - wdigestLabel
+  message: >-
+    {{ .name }} ({{ .roleLabel }}{{ if .tier }}, {{ .tier }}{{ end }}) : {{ .wdigestLabel }} (source : {{ .wdigestOrigin }}).
+remediation:
+  summary: >
+    Fixer UseLogonCredential = 0 par GPO. Une valeur 1 posée volontairement est
+    un indicateur de compromission possible : chercher qui l'a écrite avant de la
+    corriger.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-PROTO-040 - Désactive la mise en cache WDigest par GPO.
+    .DESCRIPTION
+        Écrit UseLogonCredential = 0 dans une GPO existante (préférence de stratégie). La
+        liaison de la GPO reste à votre main. Simulation par défaut ; -Apply pour
+        écrire. Retour arrière : Remove-GPRegistryValue avec la même clé.
+    .EXAMPLE
+        .\RMP-PROTO-040.ps1 -GpoName 'SEC-Protocoles' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $GpoName,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    Import-Module GroupPolicy
+    $key = 'HKLM\SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest'
+    if ($PSCmdlet.ShouldProcess($GpoName, "UseLogonCredential = 0")) {
+        Set-GPRegistryValue -Name $GpoName -Key $key -ValueName 'UseLogonCredential' -Type DWord -Value 0 | Out-Null
+        Write-Host "UseLogonCredential = 0 écrit dans la GPO $GpoName."
+    }

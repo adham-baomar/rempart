@@ -46,13 +46,15 @@ type Account struct {
 	LastLogonDays   int      `json:"lastLogonDays" expr:"lastLogonDays"`     // -1 si jamais connecté
 	// KeyVersion : msDS-KeyVersionNumber (0 si illisible). Pour krbtgt : 2 à
 	// la création du domaine, +1 par changement de mot de passe.
-	KeyVersion      int      `json:"keyVersion" expr:"keyVersion"`
-	RC4Allowed      bool     `json:"rc4Allowed" expr:"rc4Allowed"`
-	DESAllowed      bool     `json:"desAllowed" expr:"desAllowed"`
-	DelegatesTo     []string `json:"delegatesTo" expr:"delegatesTo"`         // délégation contrainte
-	HasRBCD         bool     `json:"hasRbcd" expr:"hasRbcd"`                 // msDS-AllowedToActOnBehalfOfOtherIdentity
-	KeyCredentials  int      `json:"keyCredentials" expr:"keyCredentials"`   // msDS-KeyCredentialLink
-	SIDHistoryCount int      `json:"sidHistoryCount" expr:"sidHistoryCount"` // sIDHistory
+	KeyVersion int  `json:"keyVersion" expr:"keyVersion"`
+	RC4Allowed bool `json:"rc4Allowed" expr:"rc4Allowed"`
+	// WeakCertMappings : mappages de certificats faibles (ESC14).
+	WeakCertMappings []string `json:"weakCertMappings" expr:"weakCertMappings"`
+	DESAllowed       bool     `json:"desAllowed" expr:"desAllowed"`
+	DelegatesTo      []string `json:"delegatesTo" expr:"delegatesTo"`         // délégation contrainte
+	HasRBCD          bool     `json:"hasRbcd" expr:"hasRbcd"`                 // msDS-AllowedToActOnBehalfOfOtherIdentity
+	KeyCredentials   int      `json:"keyCredentials" expr:"keyCredentials"`   // msDS-KeyCredentialLink
+	SIDHistoryCount  int      `json:"sidHistoryCount" expr:"sidHistoryCount"` // sIDHistory
 	// SIDHistory : SID de sIDHistory ; DangerousSIDHistory : ceux qui donnent
 	// des droits inattendus (voir dangerousSIDHistory).
 	SIDHistory          []string `json:"sidHistory" expr:"sidHistory"`
@@ -152,6 +154,7 @@ func (d *Directory) account(kind string, p model.Principal, a model.Account, dcs
 		KeyCredentials: a.KeyCredentialLinks, SIDHistoryCount: len(p.SIDHistory),
 		SIDHistory: sidStrings(p.SIDHistory), DangerousSIDHistory: d.dangerousSIDHistory(p.SIDHistory),
 		PrivilegedVia: []string{}, MemberOf: []string{}, RBCDPrincipals: []string{},
+		WeakCertMappings: weakCertMappings(a.AltSecurityIdentities),
 
 		PrimaryGroupID: a.PrimaryGroupID, CreatedDays: -1,
 		PasswordNeverExpires:    a.HasUAC(model.UACDontExpirePassword),

@@ -85,9 +85,13 @@ const (
 	ValRetention              = "Retention"
 	ValCmdLineAudit           = "ProcessCreationIncludeCmdLine_Enabled"
 	ValScriptBlockLogging     = "EnableScriptBlockLogging"
-	SpoolerService            = "Spooler"
-	SpoolerStateRunning       = "running"
-	SpoolerStateStopped       = "stopped"
+	// SMBv1 (serveur) et WDigest (v2.2).
+	RegWDigest            = `SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest`
+	ValSMB1               = "SMB1"
+	ValUseLogonCredential = "UseLogonCredential"
+	SpoolerService        = "Spooler"
+	SpoolerStateRunning   = "running"
+	SpoolerStateStopped   = "stopped"
 )
 
 // DCRegistry : valeurs lues sur un contrôleur de domaine. Une valeur absente
@@ -158,6 +162,12 @@ type DCRegistry struct {
 	CmdLineAudit        *uint32 `json:"cmdline_audit,omitempty"`
 	ScriptBlockLogging  *uint32 `json:"script_block_logging,omitempty"`
 	EventForwarding     int     `json:"event_forwarding,omitempty"`
+	// SMB1 (LanmanServer\Parameters) et UseLogonCredential (WDigest), v2.2.
+	// LegacyRead : ces deux valeurs ont été lues (faux pour un snapshot
+	// antérieur : « absent » ne veut alors rien dire).
+	LegacyRead                bool    `json:"legacy_read,omitempty"`
+	SMB1                      *uint32 `json:"smb1,omitempty"`
+	WDigestUseLogonCredential *uint32 `json:"wdigest_use_logon_credential,omitempty"`
 	// RPCFilters : filtres RPC persistants (netsh rpc filter) décodés dans
 	// BFE\Parameters\Policy\Persistent\Filter, limités à ceux qui visent une
 	// interface de coercition. RPCFiltersRead : clé lue ; faux (avec

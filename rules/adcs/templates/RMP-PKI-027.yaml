@@ -1,0 +1,81 @@
+# rules/adcs/templates/RMP-PKI-027.yaml
+id: RMP-PKI-027
+schema_version: 1
+revision: 1
+status: stable
+title: "Mappage de certificat faible dans altSecurityIdentities (ESC14)"
+description: >
+  Un compte actif porte dans altSecurityIdentities un mappage explicite faible
+  (émetteur et sujet, sujet seul, émetteur seul ou adresse RFC822). Ces champs
+  se choisissent à la demande d'un certificat : qui obtient un certificat qui
+  les porte peut s'authentifier comme ce compte. L'application complète de
+  KB5014754 refuse ces mappages en Kerberos, mais pas toute authentification
+  par certificat. Limite : Rempart ne vérifie pas qui peut écrire cet attribut.
+i18n:
+  en:
+    title: "Weak explicit certificate mapping in altSecurityIdentities (ESC14)"
+category: pki_adcs
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 5
+tiering: any
+tags: [esc14, certificates]
+references:
+  mitre:
+    - T1649
+  links:
+    - https://support.microsoft.com/help/5014754
+    - https://posts.specterops.io/adcs-esc14-abuse-technique-333a004dc2b9
+target:
+  collection: accounts
+  requires: [ldap_certmap]
+condition:
+  engine: expr
+  where: |
+    obj.enabled && len(obj.weakCertMappings) > 0
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - privileged
+    - weakCertMappings
+  message: >-
+    {{ .sAMAccountName }}{{ if .privileged }} (compte privilégié){{ end }} : mappage(s) faible(s) {{ join .weakCertMappings " ; " }}.
+remediation:
+  summary: >
+    Remplacer chaque mappage faible par une forme forte (émetteur et numéro de
+    série <SR>, <SKI> ou <SHA1-PUKEY>), ou le supprimer s'il n'est plus utilisé.
+    Restreindre aussi l'écriture de altSecurityIdentities.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-PKI-027 - Retire un mappage de certificat faible.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier l'annuaire. La valeur retirée
+        est affichée : la conserver pour le retour arrière
+        (Set-ADObject -Add @{altSecurityIdentities='...'}). Un compte qui
+        s'authentifie par ce mappage ne le pourra plus : créer d'abord le mappage
+        fort.
+    .EXAMPLE
+        .\RMP-PKI-027.ps1 -SamAccountName svc-vpn -Mapping 'X509:<S>CN=svc-vpn' -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $SamAccountName,
+        [Parameter(Mandatory = $true)] [string] $Mapping,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    Import-Module ActiveDirectory
+    $o = Get-ADObject -LDAPFilter "(sAMAccountName=$SamAccountName)" -Properties altSecurityIdentities
+    if (-not $o) { throw "Compte introuvable : $SamAccountName" }
+    if (@($o.altSecurityIdentities) -notcontains $Mapping) { Write-Host 'Mappage absent : rien à faire.'; return }
+    if ($PSCmdlet.ShouldProcess($o.DistinguishedName, "Retirer $Mapping")) {
+        Set-ADObject -Identity $o -Remove @{ altSecurityIdentities = $Mapping }
+        Write-Host "Retiré (retour arrière : valeur ci-dessus) : $Mapping"
+    }

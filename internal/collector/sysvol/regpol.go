@@ -37,6 +37,7 @@ var trackedPolicyKeys = []string{
 	`system\currentcontrolset\services\ntds\parameters`,
 	`system\currentcontrolset\services\lanmanserver\parameters`,
 	`system\currentcontrolset\services\lanmanworkstation\parameters`,
+	`system\currentcontrolset\control\securityproviders\wdigest`,
 	`system\currentcontrolset\control\deviceguard`,
 	`software\policies\microsoft\windows\deviceguard`,
 	`software\policies\microsoft\windows\system`,

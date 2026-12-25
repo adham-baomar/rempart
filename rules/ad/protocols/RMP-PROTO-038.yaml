@@ -1,0 +1,75 @@
+# rules/ad/protocols/RMP-PROTO-038.yaml
+id: RMP-PROTO-038
+schema_version: 1
+revision: 1
+status: stable
+title: "Protections de l'annuaire affaiblies par dSHeuristics"
+description: >
+  dSHeuristics, réglage de toute la forêt, permet les opérations LDAP
+  anonymes, exclut des groupes d'opérateurs de la protection AdminSDHolder ou
+  désactive les protections de KB5008383 (CVE-2021-42291).
+i18n:
+  en:
+    title: "Directory protections weakened by dSHeuristics"
+category: protocols_gpo
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 5
+tiering: any
+tags: [ldap, dsheuristics]
+references:
+  mitre:
+    - T1087.002
+  links:
+    - https://learn.microsoft.com/openspecs/windows_protocols/ms-adts/e5899be4-862e-496f-9a38-33950617d2c5
+    - https://support.microsoft.com/topic/536d5555-ffba-4248-a60e-d6cbc849cde1
+target:
+  collection: directory_settings
+  requires: [ldap_dsheuristics]
+condition:
+  engine: expr
+  where: |
+    len(obj.issues) > 0
+evidence:
+  fields:
+    - name
+    - dsHeuristics
+    - issues
+  message: >-
+    Forêt {{ .name }} (dSHeuristics = {{ .dsHeuristics }}) : {{ join .issues " ; " }}.
+remediation:
+  summary: >
+    Remettre à 0 les caractères signalés de dSHeuristics, sans toucher aux
+    autres : les caractères de rang 10, 20 et 30 sont des contrôles de longueur.
+    Vérifier d'abord les applications qui dépendent de l'accès anonyme.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    <#
+    .SYNOPSIS
+        RMP-PROTO-038 - Corrige des caractères de dSHeuristics.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour écrire. Chaque position donnée passe
+        à 0. La valeur d'origine est affichée (retour arrière : la réécrire).
+    .EXAMPLE
+        .\RMP-PROTO-038.ps1 -Position 7 -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [ValidateSet(7, 16, 28, 29)] [int[]] $Position,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    Import-Module ActiveDirectory
+    $dn = "CN=Directory Service,CN=Windows NT,CN=Services,$((Get-ADRootDSE).configurationNamingContext)"
+    $old = [string] (Get-ADObject -Identity $dn -Properties dSHeuristics).dSHeuristics
+    $chars = $old.ToCharArray()
+    foreach ($p in $Position) { if ($p -le $chars.Length) { $chars[$p - 1] = '0' } }
+    $new = -join $chars
+    Write-Host "Avant : $old"; Write-Host "Après : $new"
+    if ($new -ne $old -and $PSCmdlet.ShouldProcess($dn, "dSHeuristics = $new")) {
+        Set-ADObject -Identity $dn -Replace @{ dSHeuristics = $new }
+    }

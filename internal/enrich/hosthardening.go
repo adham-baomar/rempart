@@ -140,6 +140,17 @@ type HostHardening struct {
 	CredentialGuardState   string `json:"credentialGuardState" expr:"credentialGuardState"`
 	CredentialGuardLabel   string `json:"credentialGuardLabel" expr:"credentialGuardLabel"`
 	CredentialGuardEnabled bool   `json:"credentialGuardEnabled" expr:"credentialGuardEnabled"`
+
+	// SMBv1 côté serveur (-1 non configuré) et WDigest (UseLogonCredential,
+	// -1 non configuré), v2.2 ; *Label en clair quand la protection manque.
+	SMB1           int    `json:"smb1" expr:"smb1"`
+	SMB1Origin     string `json:"smb1Origin" expr:"smb1Origin"`
+	SMB1Enabled    bool   `json:"smb1Enabled" expr:"smb1Enabled"`
+	SMB1Label      string `json:"smb1Label" expr:"smb1Label"`
+	WDigest        int    `json:"wdigest" expr:"wdigest"`
+	WDigestOrigin  string `json:"wdigestOrigin" expr:"wdigestOrigin"`
+	WDigestEnabled bool   `json:"wdigestEnabled" expr:"wdigestEnabled"`
+	WDigestLabel   string `json:"wdigestLabel" expr:"wdigestLabel"`
 }
 
 // États de la protection de LSA et de Credential Guard.
@@ -326,6 +337,10 @@ func enrichHostHardening(snap *model.Snapshot, computers []Computer) []HostHarde
 		r := &snap.DCRegistry[i]
 		regs[strings.ToLower(r.Account)] = r
 	}
+	builds := map[string]int{}
+	for _, c := range snap.Computers {
+		builds[strings.ToLower(c.SAMAccountName)] = windowsBuild(c.OperatingSystemVersion)
+	}
 	for _, c := range computers {
 		if !activeWindowsHost(c) {
 			continue
@@ -378,6 +393,7 @@ func enrichHostHardening(snap *model.Snapshot, computers []Computer) []HostHarde
 			h.NTLMAudited = ar.value > 0 || rs.value == 1
 		}
 		h.applyLSAProtection(c, reg, gpos)
+		h.applyLegacyProtocols(reg, gpos, builds[strings.ToLower(c.SAMAccountName)])
 		out = append(out, h)
 	}
 	return out
