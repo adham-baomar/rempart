@@ -3,6 +3,33 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.4.0] - 2026-12-25
+
+Version 2.4 : confusions d'identité, dMSA et exceptions signées. 149 règles de domaine et
+5 constats d'entreprise. Détail des étapes dans les sections alpha ci-dessous.
+
+### Ajouté
+
+- SPN à caractères invisibles, délégation vers krbtgt, userPrincipalName d'un autre compte,
+  nom d'un contrôleur de domaine porté par un autre ordinateur.
+- Date de mot de passe privilégié réécrite sans changement ; création de dMSA hors Tier 0 et
+  dMSA successeur d'un compte privilégié.
+- Exceptions signées : `--exceptions-signers` sur `analyze` et `merge`.
+
+### Corrigé
+
+- Une donnée non lue sur un objet n'est plus comptée comme conforme (défaut antérieur à la 2.4).
+- L'empreinte du fichier d'exceptions figure enfin dans les rapports.
+
+### À savoir
+
+- Relancer la collecte : un snapshot antérieur laisse les nouvelles règles de métadonnées et
+  de dMSA « non évaluées ».
+- RMP-ACL-026 et RMP-ACL-027 ne sont prouvées que par les tests unitaires (aucun annuaire
+  Windows Server 2025 de test).
+- Ces règles cherchent les valeurs présentes dans l'annuaire ; elles ne vérifient pas les
+  correctifs des contrôleurs de domaine.
+
 ## [2.4.0-alpha.4]
 
 ### Ajouté
