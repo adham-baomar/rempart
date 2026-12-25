@@ -84,3 +84,24 @@ jobs:
       - name: Documentation des règles à jour
         if: runner.os == 'Linux'
         run: go test -count=1 -run TestRulesDoc ./internal/cli
+
+  samba:
+    name: Preuve de détection sur Samba
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+      - name: Paquets Samba
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y samba samba-ad-dc ldb-tools jq openssl
+          sudo systemctl stop smbd nmbd winbind samba-ad-dc || true
+      - name: Domaine jetable, défauts créés puis détectés
+        run: |
+          CGO_ENABLED=0 go build -o rempart ./cmd/rempart
+          sudo ./scripts/lab-samba.sh ./rempart

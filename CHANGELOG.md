@@ -3,6 +3,18 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.3.0-alpha.3]
+
+Étape 3 de la v2.3 : preuve de détection sur un annuaire réel et jetable. Aucun changement du
+binaire.
+
+### Ajouté
+
+- `scripts/lab-samba.sh` : provisionne un domaine Samba isolé, y crée des défauts et vérifie que
+  24 règles sont conformes avant et en défaut après, sur l'objet attendu.
+- CI : la même preuve à chaque demande de fusion. Les règles qui dépendent de Windows (registre,
+  GPO, AD CS) restent couvertes par les tests automatiques.
+
 ## [2.3.0-alpha.2]
 
 Étape 2 de la v2.3 : quatre règles sur de nouvelles données LDAP (142 règles). Sur un snapshot
