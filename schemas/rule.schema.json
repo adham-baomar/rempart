@@ -223,6 +223,7 @@
             "laps_readers",
             "tier2_paths",
             "delegations",
+            "dmsa_creators",
             "directory_settings",
             "kds_root_keys",
             "dc_subnets",
@@ -269,7 +270,7 @@
               "ldap_certmap",
               "ldap_dsheuristics",
               "ldap_kds",
-              "legacy_protocols"
+              "legacy_protocols", "ldap_dmsa", "ldap_pwdmeta"
             ]
           }
         }

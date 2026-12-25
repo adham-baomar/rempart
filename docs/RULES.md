@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-146 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+149 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -28,6 +28,8 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | `ldap_backup` | date de la dernière sauvegarde de la partition du domaine | toujours (v2.3 et suivantes) |
 | `ldap_rodc` | réplication des mots de passe des RODC | toujours (v2.3 et suivantes) |
 | `ldap_dns` | zones DNS intégrées à l'AD | toujours (v2.3 et suivantes) |
+| `ldap_dmsa` | succession des dMSA (msDS-ManagedAccountPrecededByLink) | toujours (v2.4 et suivantes) |
+| `ldap_pwdmeta` | dates de réplication du mot de passe des comptes privilégiés (jamais le mot de passe) | toujours (v2.4 et suivantes) |
 | `ldap_cdp` | CRL publiées dans l'annuaire (CN=CDP) | toujours (v1.8 et suivantes) |
 | `http_ca` | inscription web AD CS (/certsrv/, CES) | sauf `--no-web-enrollment` |
 | `http_pki` | points HTTP de CDP, AIA et OCSP | sauf `--no-pki-http` (v1.8 et suivantes) |
@@ -53,6 +55,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PRIV-017](#rmp-priv-017) | élevée | Compte Invité du domaine activé |
 | [RMP-PRIV-020](#rmp-priv-020) | élevée | Mot de passe apparent dans la description d'un compte |
 | [RMP-PRIV-021](#rmp-priv-021) | élevée | Contrôleur en lecture seule autorisé à stocker des secrets sensibles |
+| [RMP-PRIV-024](#rmp-priv-024) | élevée | Date du mot de passe d'un compte privilégié réécrite sans changement de mot de passe |
 | [RMP-PRIV-004](#rmp-priv-004) | moyenne | Comptes privilégiés actifs mais inutilisés depuis plus de 90 jours |
 | [RMP-PRIV-013](#rmp-priv-013) | moyenne | Membres permanents dans Enterprise Admins ou Schema Admins |
 | [RMP-PRIV-015](#rmp-priv-015) | moyenne | Compte de secours Tier 0 sans protections compensatoires |
@@ -117,6 +120,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-ACL-008](#rmp-acl-008) | critique | Approbation de forêt sortante acceptant l'historique des SID |
 | [RMP-ACL-015](#rmp-acl-015) | critique | Mot de passe LAPS d'un serveur Tier 0 lisible hors du Tier 0 |
 | [RMP-ACL-025](#rmp-acl-025) | critique | Clé racine KDS accessible hors administrateurs de la forêt (Golden gMSA) |
+| [RMP-ACL-027](#rmp-acl-027) | critique | dMSA déclaré successeur d'un compte privilégié |
 | [RMP-ACL-005](#rmp-acl-005) | élevée | Chemins de contrôle indirects vers le Tier 0 |
 | [RMP-ACL-009](#rmp-acl-009) | élevée | Principaux hors tiering contrôlant directement un objet Tier 1 |
 | [RMP-ACL-012](#rmp-acl-012) | élevée | Mot de passe d'un compte de service géré lisible par tous |
@@ -127,6 +131,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-ACL-022](#rmp-acl-022) | élevée | Chemin vers le Tier 0 passant par une délégation Kerberos |
 | [RMP-ACL-023](#rmp-acl-023) | élevée | Chemin vers le Tier 0 passant par AD CS |
 | [RMP-ACL-024](#rmp-acl-024) | élevée | Chemin vers le Tier 0 passant par un administrateur local imposé par GPO |
+| [RMP-ACL-026](#rmp-acl-026) | élevée | Compte hors Tier 0 pouvant créer un dMSA dans une UO ou un conteneur |
 | [RMP-ACL-002](#rmp-acl-002) | moyenne | Identifiants de clé (msDS-KeyCredentialLink) sur des comptes privilégiés |
 | [RMP-ACL-010](#rmp-acl-010) | moyenne | Chemins de contrôle indirects vers le Tier 1 |
 | [RMP-ACL-017](#rmp-acl-017) | moyenne | Mot de passe LAPS d'un poste du Tier 2 lisible hors tiering |
@@ -1168,6 +1173,66 @@ Get-ADDomainController -Filter 'IsReadOnly -eq $true' -Server $Server | ForEach-
     $_.Name
     Get-ADDomainControllerPasswordReplicationPolicy -Identity $_ -Allowed -Server $Server | Select-Object Name
     Get-ADDomainControllerPasswordReplicationPolicy -Identity $_ -Denied -Server $Server | Select-Object Name
+}
+```
+
+</details>
+
+### RMP-PRIV-024
+
+**Date du mot de passe d'un compte privilégié réécrite sans changement de mot de passe**
+
+*Privileged account password date reset without a password change*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap`, `ldap_pwdmeta` |
+| Références | MITRE ATT&CK T1098, T1078.002 |
+
+Cocher puis décocher « L'utilisateur doit changer le mot de passe à la prochaine ouverture de session » (pwdLastSet = 0 puis -1) rajeunit la date du mot de passe sans le changer : l'ancien mot de passe reste valable et échappe aux contrôles d'ancienneté. Les métadonnées de réplication gardent la date du dernier changement réel. Seuls les comptes privilégiés sont lus.
+
+Condition :
+
+```
+obj.privileged && obj.pwdDateForged
+```
+
+**Correction** (effort 1) : Vérifier qui a réécrit la date et pourquoi, puis changer réellement le mot de passe du compte.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-024 - Impose un vrai changement de mot de passe au compte.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Le nouveau mot de passe est
+    saisi au clavier et jamais enregistré. Pour krbtgt, utiliser le script
+    officiel de rotation, pas celui-ci.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+if ($SamAccountName -eq 'krbtgt') { throw 'krbtgt : utiliser New-KrbtgtKeys.ps1.' }
+$u = Get-ADUser -Identity $SamAccountName -Server $Server
+Get-ADReplicationAttributeMetadata -Object $u.DistinguishedName -Server $Server -Properties pwdLastSet, unicodePwd |
+    Format-Table AttributeName, LastOriginatingChangeTime, LastOriginatingChangeDirectoryServerIdentity -AutoSize
+if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'Définir un nouveau mot de passe')) {
+    $pwd = Read-Host -AsSecureString "Nouveau mot de passe de $SamAccountName"
+    Set-ADAccountPassword -Identity $u -Server $Server -Reset -NewPassword $pwd
 }
 ```
 
@@ -5900,6 +5965,64 @@ foreach ($k in Get-ADObject -SearchBase $base -LDAPFilter '(objectClass=msKds-Pr
 
 </details>
 
+### RMP-ACL-027
+
+**dMSA déclaré successeur d'un compte privilégié**
+
+*dMSA declared successor of a privileged account*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 9 |
+| Statut | stable (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap`, `ldap_dmsa` |
+| Références | MITRE ATT&CK T1098, T1078.002 ; <https://msrc.microsoft.com/update-guide/vulnerability/CVE-2025-53779> |
+
+Un compte de service géré délégué (dMSA) désigne un compte privilégié comme celui qu'il remplace (msDS-ManagedAccountPrecededByLink). Selon l'état de la migration, il peut en hériter les droits : c'est la trace laissée par BadSuccessor. Une migration volontaire d'un compte de service privilégié produit la même situation et doit être vérifiée puis documentée.
+
+Condition :
+
+```
+obj.msaKind == "dmsa" && obj.supersedesPrivileged
+```
+
+**Correction** (effort 2) : Confirmer que la migration est voulue. Sinon, traiter comme une compromission : désactiver le dMSA, identifier son créateur et changer les secrets du compte visé.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-ACL-027 - Désactive un dMSA successeur d'un compte privilégié.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. Les attributs de succession
+    sont sauvegardés et laissés en place comme preuve.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $DmsaDN,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$o = Get-ADObject -Identity $DmsaDN -Server $Server -Properties 'msDS-ManagedAccountPrecededByLink', 'msDS-DelegatedMSAState', msDS-GroupMSAMembership, userAccountControl, whenCreated
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$o | Format-List * | Out-String | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-027_$stamp.txt") -Encoding UTF8 -WhatIf:$false
+if ($PSCmdlet.ShouldProcess($DmsaDN, 'Désactiver le dMSA')) {
+    Set-ADObject -Identity $o -Server $Server -Replace @{ userAccountControl = ($o.userAccountControl -bor 2) }
+}
+```
+
+</details>
+
 ### RMP-ACL-005
 
 **Chemins de contrôle indirects vers le Tier 0**
@@ -6660,6 +6783,77 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Get-GPO -All | Select-Object DisplayName, GpoStatus, ModificationTime | Format-Table -AutoSize
+```
+
+</details>
+
+### RMP-ACL-026
+
+**Compte hors Tier 0 pouvant créer un dMSA dans une UO ou un conteneur**
+
+*Non-Tier 0 principal able to create a dMSA in an OU or container*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `dmsa_creators` |
+| Sources requises | `ldap`, `ldap_sd`, `ldap_schema` |
+| Références | MITRE ATT&CK T1098, T1078.002 ; <https://msrc.microsoft.com/update-guide/vulnerability/CVE-2025-53779> |
+
+Avec au moins un contrôleur de domaine Windows Server 2025, qui peut créer un compte de service géré délégué (dMSA) et écrire sur un compte peut s'en faire le successeur et hériter de ses droits (BadSuccessor, CVE-2025-53779). Le correctif exige désormais les deux droits, il ne supprime pas l'abus. Seules les ACE explicites sont lues. Sans DC 2025 la règle est conforme.
+
+Condition :
+
+```
+!obj.unread
+```
+
+**Correction** (effort 2) : Retirer le droit de création d'objets (ou le contrôle total) sur cette UO, ou le limiter aux classes réellement nécessaires.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-ACL-026 - Retire les ACE explicites d'un principal sur une UO.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier. L'ACL est sauvegardée en
+    SDDL avant modification. Vérifier la liste affichée : la délégation
+    retirée peut servir à l'administration courante.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $TargetDN,
+    [Parameter(Mandatory = $true)] [string] $Trustee,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+    New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+}
+$path = "RMPAD:\$TargetDN"
+$acl = Get-Acl -Path $path
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-026_$stamp.sddl") -Encoding UTF8 -WhatIf:$false
+$sid = (New-Object System.Security.Principal.NTAccount($Trustee)).Translate([System.Security.Principal.SecurityIdentifier])
+$mine = @($acl.Access | Where-Object {
+    try { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) -eq $sid } catch { $false } })
+$mine = @($mine | Where-Object { -not $_.IsInherited -and $_.AccessControlType -eq 'Allow' -and
+    ($_.ActiveDirectoryRights -band [System.DirectoryServices.ActiveDirectoryRights]::CreateChild) })
+$mine | Format-Table ActiveDirectoryRights, ObjectType, InheritanceType -AutoSize
+foreach ($ace in $mine) { [void]$acl.RemoveAccessRuleSpecific($ace) }
+if ($mine.Count -and $PSCmdlet.ShouldProcess($TargetDN, "Retirer les droits de création de $Trustee")) {
+    Set-Acl -Path $path -AclObject $acl
+}
 ```
 
 </details>

@@ -1,0 +1,77 @@
+# rules/ad/identity/RMP-PRIV-024.yaml
+id: RMP-PRIV-024
+schema_version: 1
+revision: 1
+status: stable
+title: Date du mot de passe d'un compte privilégié réécrite sans changement de mot de passe
+description: >
+  Cocher puis décocher « L'utilisateur doit changer le mot de passe à la
+  prochaine ouverture de session » (pwdLastSet = 0 puis -1) rajeunit la date du
+  mot de passe sans le changer : l'ancien mot de passe reste valable et échappe
+  aux contrôles d'ancienneté. Les métadonnées de réplication gardent la date du
+  dernier changement réel. Seuls les comptes privilégiés sont lus.
+i18n:
+  en:
+    title: Privileged account password date reset without a password change
+category: privileged_accounts
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 3
+tiering: tier0_only
+tags: [password, replication-metadata, evasion]
+references:
+  mitre:
+    - T1098
+    - T1078.002
+target:
+  collection: users
+  requires: [ldap, ldap_pwdmeta]
+condition:
+  engine: expr
+  unknown: |
+    obj.privileged && !obj.isManagedServiceAccount && !obj.pwdMetadataRead
+  where: |
+    obj.privileged && obj.pwdDateForged
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - enabled
+    - pwdDateWritten
+    - pwdRealChange
+  message: >-
+    {{ .sAMAccountName }} : date du mot de passe réécrite le {{ .pwdDateWritten }}, dernier changement réel le {{ .pwdRealChange }}.
+remediation:
+  summary: >
+    Vérifier qui a réécrit la date et pourquoi, puis changer réellement le mot de
+    passe du compte.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-024 - Impose un vrai changement de mot de passe au compte.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Le nouveau mot de passe est
+        saisi au clavier et jamais enregistré. Pour krbtgt, utiliser le script
+        officiel de rotation, pas celui-ci.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $SamAccountName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    if ($SamAccountName -eq 'krbtgt') { throw 'krbtgt : utiliser New-KrbtgtKeys.ps1.' }
+    $u = Get-ADUser -Identity $SamAccountName -Server $Server
+    Get-ADReplicationAttributeMetadata -Object $u.DistinguishedName -Server $Server -Properties pwdLastSet, unicodePwd |
+        Format-Table AttributeName, LastOriginatingChangeTime, LastOriginatingChangeDirectoryServerIdentity -AutoSize
+    if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'Définir un nouveau mot de passe')) {
+        $pwd = Read-Host -AsSecureString "Nouveau mot de passe de $SamAccountName"
+        Set-ADAccountPassword -Identity $u -Server $Server -Reset -NewPassword $pwd
+    }

@@ -286,6 +286,17 @@ func (s *Session) CollectInfra(context.Context, *ldapc.RootDSE, ldapc.CollectOpt
 	}, nil, nil
 }
 
+// CollectPasswordMetadata renvoie, pour chaque compte, un mot de passe changé
+// en même temps que sa date.
+func (s *Session) CollectPasswordMetadata(_ context.Context, dns []string, _ ldapc.CollectOptions) (map[string]model.PasswordMetadata, []string, error) {
+	at := time.Now().UTC().AddDate(0, -1, 0)
+	out := map[string]model.PasswordMetadata{}
+	for _, dn := range dns {
+		out[dn] = model.PasswordMetadata{PwdLastSetChanged: &at, UnicodePwdChanged: &at}
+	}
+	return out, nil, nil
+}
+
 // ResolveHost renvoie une adresse fixe.
 func (s *Session) ResolveHost(context.Context, string) ([]string, error) {
 	return []string{"10.0.0.10"}, nil

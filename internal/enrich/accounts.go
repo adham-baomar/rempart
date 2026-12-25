@@ -117,6 +117,18 @@ type User struct {
 	// userPrincipalName (vide sinon, voir identity.go).
 	UPNCollision           string `json:"upnCollision" expr:"upnCollision"`
 	UPNCollisionPrivileged bool   `json:"upnCollisionPrivileged" expr:"upnCollisionPrivileged"`
+	// PwdMetadataRead : métadonnées du mot de passe lues ; PwdDateForged : la
+	// date pwdLastSet (PwdDateWritten) a été écrite après le dernier
+	// changement réel du mot de passe (PwdRealChange), voir identity.go.
+	PwdMetadataRead bool   `json:"pwdMetadataRead" expr:"pwdMetadataRead"`
+	PwdDateForged   bool   `json:"pwdDateForged" expr:"pwdDateForged"`
+	PwdDateWritten  string `json:"pwdDateWritten" expr:"pwdDateWritten"`
+	PwdRealChange   string `json:"pwdRealChange" expr:"pwdRealChange"`
+	// MSAKind : gmsa, smsa, dmsa ou vide ; Supersedes : compte auquel un dMSA
+	// est déclaré succéder ; SupersedesPrivileged : ce compte est privilégié.
+	MSAKind              string `json:"msaKind" expr:"msaKind"`
+	Supersedes           string `json:"supersedes" expr:"supersedes"`
+	SupersedesPrivileged bool   `json:"supersedesPrivileged" expr:"supersedesPrivileged"`
 }
 
 // Computer est un ordinateur enrichi.
@@ -239,7 +251,11 @@ func enrichAccounts(snap *model.Snapshot, d *Directory, now time.Time) ([]User, 
 			Account:                 d.account(kind, u.Principal, u.Account, dcs, now),
 			UserPrincipalName:       u.UserPrincipalName,
 			IsManagedServiceAccount: u.ManagedServiceAccount != "",
+			MSAKind:                 u.ManagedServiceAccount,
 		})
+	}
+	for i := range users {
+		markForgedPasswordDate(&users[i], snap.Users[i])
 	}
 	computers := make([]Computer, 0, len(snap.Computers))
 	for _, c := range snap.Computers {
@@ -279,6 +295,7 @@ func enrichAccounts(snap *model.Snapshot, d *Directory, now time.Time) ([]User, 
 		groups = append(groups, eg)
 	}
 	markUPNCollisions(users, computers)
+	markSuccessions(snap, users, computers)
 	markBorrowedDCNames(computers)
 	return users, computers, groups
 }

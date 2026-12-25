@@ -26,6 +26,7 @@ import (
 	"github.com/adham-baomar/rempart/internal/collector/pkihttp"
 	"github.com/adham-baomar/rempart/internal/collector/rpcprobe"
 	"github.com/adham-baomar/rempart/internal/collector/sysvol"
+	"github.com/adham-baomar/rempart/internal/enrich"
 	"github.com/adham-baomar/rempart/internal/model"
 )
 
@@ -47,6 +48,7 @@ type Session interface {
 	CollectForest(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.Forest, []string, error)
 	CollectAuthN(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.AuthNConfig, []string, error)
 	ReadSACLs(ctx context.Context, objs []model.SACLObject) ([]model.SACLObject, []string, error)
+	CollectPasswordMetadata(ctx context.Context, dns []string, opts ldapc.CollectOptions) (map[string]model.PasswordMetadata, []string, error)
 	CollectInfra(ctx context.Context, rd *ldapc.RootDSE, opts ldapc.CollectOptions) (*model.Infra, []string, error)
 	ResolveHost(ctx context.Context, host string) ([]string, error)
 	Close() error
@@ -250,6 +252,7 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	snap.Users = users
 
 	groups, w, err := sess.CollectGroups(ctx, rd, opts.Collect)
+	groupsOK := err == nil
 	if err := record("groups", len(groups), w, err); err != nil {
 		return nil, err
 	}
@@ -261,6 +264,15 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		return nil, err
 	}
 	snap.Computers = computers
+
+	// Métadonnées des mots de passe des comptes privilégiés. Non bloquant.
+	pwdMetaOK := false
+	if usersOK && groupsOK {
+		var err error
+		if pwdMetaOK, err = collectPasswordMetadata(ctx, sess, snap, opts.Collect); err != nil {
+			return nil, err
+		}
+	}
 
 	// Le schéma ne compte pas parmi les collections d'objets : sans lui, l'analyse
 	// des ACL perd seulement les jeux de propriétés et les noms des GUID propres
@@ -671,7 +683,10 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPSchema)
 	}
 	if msaOK {
-		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPMSA)
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPMSA, model.SourceLDAPDMSA)
+	}
+	if pwdMetaOK {
+		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPPwdMeta)
 	}
 	if !adcsFailed {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceLDAPADCS)
@@ -795,4 +810,27 @@ func kdsReadable(f *model.Forest) bool {
 		}
 	}
 	return true
+}
+
+// collectPasswordMetadata lit les métadonnées des seuls comptes privilégiés,
+// reconnus comme à l'analyse. ok est faux si aucune n'a pu être lue.
+func collectPasswordMetadata(ctx context.Context, sess Session, snap *model.Snapshot, opts ldapc.CollectOptions) (bool, error) {
+	dir := enrich.NewDirectory(snap)
+	var dns []string
+	for _, u := range snap.Users {
+		if dir.Lookup(u.SID).Privileged && u.ManagedServiceAccount == "" && u.DN != "" {
+			dns = append(dns, u.DN)
+		}
+	}
+	meta, warnings, err := sess.CollectPasswordMetadata(ctx, dns, opts)
+	snap.Meta.Warnings = append(snap.Meta.Warnings, warnings...)
+	if err != nil {
+		return false, err
+	}
+	for i := range snap.Users {
+		if m, ok := meta[snap.Users[i].DN]; ok {
+			snap.Users[i].PasswordMetadata = &m
+		}
+	}
+	return len(dns) == 0 || len(meta) > 0, nil
 }

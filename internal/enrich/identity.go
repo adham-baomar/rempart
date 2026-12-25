@@ -11,8 +11,53 @@ package enrich
 import (
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
+
+	"github.com/adham-baomar/rempart/internal/model"
 )
+
+// forgedTolerance : écart au-delà duquel pwdLastSet et unicodePwd n'ont pas
+// été écrits par le même changement de mot de passe.
+const forgedTolerance = time.Minute
+
+// markForgedPasswordDate repère un pwdLastSet réécrit sans changement du mot
+// de passe (pwdLastSet = 0 puis -1) : le compte paraît avoir un mot de passe
+// récent. pwdLastSet = 0 (« à changer à la prochaine ouverture ») est ignoré.
+func markForgedPasswordDate(u *User, src model.User) {
+	m := src.PasswordMetadata
+	if m == nil || m.UnicodePwdChanged == nil || m.PwdLastSetChanged == nil {
+		return
+	}
+	u.PwdMetadataRead = true
+	if src.Account.PwdLastSet != nil && m.PwdLastSetChanged.Sub(*m.UnicodePwdChanged) > forgedTolerance {
+		u.PwdDateForged = true
+		u.PwdDateWritten = m.PwdLastSetChanged.Format("2006-01-02")
+		u.PwdRealChange = m.UnicodePwdChanged.Format("2006-01-02")
+	}
+}
+
+// markSuccessions nomme le compte auquel chaque dMSA est déclaré succéder. Un
+// compte absent de la collecte (autre domaine) est nommé par son DN.
+func markSuccessions(snap *model.Snapshot, users []User, computers []Computer) {
+	byDN := map[string]*Account{}
+	for i := range users {
+		byDN[strings.ToLower(users[i].DistinguishedName)] = &users[i].Account
+	}
+	for i := range computers {
+		byDN[strings.ToLower(computers[i].DistinguishedName)] = &computers[i].Account
+	}
+	for i := range users {
+		dn := snap.Users[i].PrecededByDN
+		if dn == "" {
+			continue
+		}
+		users[i].Supersedes = dn
+		if a := byDN[strings.ToLower(dn)]; a != nil {
+			users[i].Supersedes, users[i].SupersedesPrivileged = a.SAMAccountName, a.Privileged
+		}
+	}
+}
 
 // invisible indique si un caractère ne se voit pas à l'affichage : contrôle,
 // format (espaces de largeur nulle, marques directionnelles), espace autre que

@@ -3,6 +3,17 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.4.0-alpha.3]
+
+### Ajouté
+
+- RMP-PRIV-024 : date du mot de passe d'un compte privilégié réécrite sans
+  changement de mot de passe (métadonnées de réplication).
+- RMP-ACL-026 : compte hors Tier 0 pouvant créer un dMSA (DC 2025 présent).
+- RMP-ACL-027 : dMSA déclaré successeur d'un compte privilégié.
+- Sources `ldap_dmsa` et `ldap_pwdmeta`. Un snapshot antérieur laisse PRIV-024 et
+  ACL-027 « non évaluées » : relancer la collecte.
+
 ## [2.4.0-alpha.2]
 
 ### Corrigé

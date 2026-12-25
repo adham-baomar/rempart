@@ -100,6 +100,8 @@ func WriteRulesMarkdown(w io.Writer, rs []*rules.Rule) error {
 	b.WriteString("| `ldap_backup` | date de la dernière sauvegarde de la partition du domaine | toujours (v2.3 et suivantes) |\n")
 	b.WriteString("| `ldap_rodc` | réplication des mots de passe des RODC | toujours (v2.3 et suivantes) |\n")
 	b.WriteString("| `ldap_dns` | zones DNS intégrées à l'AD | toujours (v2.3 et suivantes) |\n")
+	b.WriteString("| `ldap_dmsa` | succession des dMSA (msDS-ManagedAccountPrecededByLink) | toujours (v2.4 et suivantes) |\n")
+	b.WriteString("| `ldap_pwdmeta` | dates de réplication du mot de passe des comptes privilégiés (jamais le mot de passe) | toujours (v2.4 et suivantes) |\n")
 	b.WriteString("| `ldap_cdp` | CRL publiées dans l'annuaire (CN=CDP) | toujours (v1.8 et suivantes) |\n")
 	b.WriteString("| `http_ca` | inscription web AD CS (/certsrv/, CES) | sauf `--no-web-enrollment` |\n")
 	b.WriteString("| `http_pki` | points HTTP de CDP, AIA et OCSP | sauf `--no-pki-http` (v1.8 et suivantes) |\n\n")
