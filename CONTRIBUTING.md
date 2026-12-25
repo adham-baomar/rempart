@@ -108,6 +108,21 @@ go test ./...
 
 `docs/RULES.md` est généré : ne le modifiez pas à la main.
 
+### Preuve sur Samba
+
+`scripts/lab-samba.sh` vérifie les règles LDAP sur un domaine Samba jetable, créé puis détruit par
+le script, sans contact avec un autre annuaire. Sous Ubuntu 24.04 :
+
+```bash
+sudo apt-get install -y samba samba-ad-dc ldb-tools jq openssl
+sudo systemctl stop smbd nmbd winbind samba-ad-dc
+CGO_ENABLED=0 go build -o rempart ./cmd/rempart
+sudo ./scripts/lab-samba.sh ./rempart
+```
+
+À lancer sur une machine de développement, jamais sur un contrôleur de domaine. Une règle que Samba
+sait mettre en défaut s'ajoute à la liste `EXPECTED` du script.
+
 ## Proposer une modification
 
 1. Ouvrez d'abord une issue pour une nouvelle règle ou un changement de comportement, avec
