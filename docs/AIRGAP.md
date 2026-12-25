@@ -49,6 +49,12 @@ sha256sum -c SHA256SUMS
    `--domain <domaine>` sur une collecte de forêt). Rien n'est modifié dans l'annuaire.
 7. Preuve pour l'homologation : `rempart keygen --sign` une fois, puis `rempart sign` sur la
    collecte et les rapports, et `rempart verify` par le destinataire (README, « Signer les preuves »).
+8. Après correction : `rempart export <fichier> --pester chemins.Tests.ps1` avant, puis
+   `Invoke-Pester` après ; `--graph` et `--sigma` pour la présentation et la surveillance.
+9. Date opposable : `rempart timestamp request`, puis `verify` avec la réponse de votre
+   autorité de temps. Seule l'empreinte du fichier lui est transmise.
+10. Entra ID : le script de `rempart entra script` s'exécute sur un poste connecté ; son
+    export JSON (confidentiel) est rapporté sur la machine d'analyse.
 
 ## 4. Contenu de l'archive
 

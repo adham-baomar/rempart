@@ -125,6 +125,20 @@ d'une correction avant de la faire, sans toucher à l'annuaire (ajoutez vos
 Sur une collecte de forêt, ajoutez `--domain <domaine>` à `analyze` et à `simulate` pour la
 synthèse et le plan d'un domaine.
 
+**Prouver et montrer** : `export` produit le graphe des chemins (à ouvrir dans un navigateur),
+les tests Pester à rejouer après correction et les règles Sigma pour le SOC. `timestamp`
+date un rapport auprès de votre autorité de temps (RFC 3161).
+
+```powershell
+.\rempart.exe export $Snap --graph graphe.html --pester chemins.Tests.ps1 --sigma regles-sigma
+.\rempart.exe timestamp request "rapport-$Date.json"     # demande .tsq à transmettre à l'autorité
+.\rempart.exe timestamp verify "rapport-$Date.json" --token reponse.tsr --ca autorite.pem
+```
+
+**Entra ID** (comptes synchronisés) : lancez sur un poste connecté le script écrit par
+`.\rempart.exe entra script`, rapportez le JSON, puis
+`.\rempart.exe entra $Snap --export entra-export.json`.
+
 **Comptes de secours** : déclarez-les tous (`compte` ou `DOMAINE\compte`), un `--emergency-account`
 par compte, à chaque `analyze` (cas 1 et 2 aussi). RID 500 d'office ; nom inconnu : avertissement.
 
