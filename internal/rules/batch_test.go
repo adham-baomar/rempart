@@ -225,6 +225,16 @@ func tpl(name string, opts ...func(*enrich.Template)) enrich.Template {
 	return t
 }
 
+// v1 construit un modèle de schéma v1 d'authentification serveur, à sujet
+// fourni, ouvert à Domain Users.
+func v1(name string, opts ...func(*enrich.Template)) enrich.Template {
+	return tpl(name, append([]func(*enrich.Template){func(t *enrich.Template) {
+		t.SchemaVersion, t.CertificateNameFlag = 1, 0x1
+		t.EffectiveEKUs = []string{"1.3.6.1.5.5.7.3.1"}
+		t.EnrollmentRights = []enrich.TrusteeRights{{Principal: &enrich.Principal{Name: "Domain Users", LowPrivileged: true}, Enroll: true}}
+	}}, opts...)...)
+}
+
 func domain(opts ...func(*enrich.Domain)) enrich.Domain {
 	d := enrich.Domain{
 		Name: "corp.local", DomainFunctionalLevel: 7, FunctionalLevelLabel: "Windows Server 2016",
@@ -413,6 +423,13 @@ func batchCases() []batchCase {
 		return enrich.MemberServer{Computer: c, ParentDN: "OU=Serveurs,DC=corp,DC=local", TierReason: reason}
 	}
 	return []batchCase{
+		{"RMP-PRIV-016", enrich.Result{Users: users(
+			acct("hit_user", func(a *enrich.Account) { a.PasswordNotRequired = true }),
+			acct("ok_user"),
+			acct("ok_off", disabled, func(a *enrich.Account) { a.PasswordNotRequired = true }),
+			msa(acct("ok_gmsa$", func(a *enrich.Account) { a.PasswordNotRequired = true })),
+		)}, []string{"hit_user"}, "PASSWD_NOTREQD"},
+
 		{"RMP-PRIV-001", enrich.Result{Users: users(
 			acct("hit_adm", priv, func(a *enrich.Account) { a.PasswordNeverExpires = true }),
 			acct("ok_user", func(a *enrich.Account) { a.PasswordNeverExpires = true }),
@@ -884,6 +901,17 @@ func batchCases() []batchCase {
 			hh("PC02$", func(h *enrich.HostHardening) { h.CredentialGuardState = enrich.StateDefault }),
 			hh("DC01$"),
 		), []string{"PC01$", "SRV01$"}, "PC01$ (poste de travail, Windows 11 Entreprise) : Credential Guard désactivé par GPO (LsaCfgFlags : GPO « Legacy VPN »)."},
+
+		{"RMP-PKI-026", enrich.Result{Templates: []enrich.Template{
+			v1("HitWeb"),
+			v1("OkV2", func(t *enrich.Template) { t.SchemaVersion = 2 }),
+			v1("OkAuthEKU", func(t *enrich.Template) { t.EffectiveEKUs = []string{model.EKUClientAuth} }),
+			v1("OkNoEKU", func(t *enrich.Template) { t.EffectiveEKUs = []string{} }),
+			v1("OkBuiltFromAD", func(t *enrich.Template) { t.CertificateNameFlag = 0 }),
+			v1("OkApproval", func(t *enrich.Template) { t.EnrollmentFlag = 0x2 }),
+			v1("OkUnpublished", func(t *enrich.Template) { t.Published = false }),
+			v1("OkAdmins", func(t *enrich.Template) { t.EnrollmentRights = []enrich.TrusteeRights{} }),
+		}}, []string{"HitWeb"}, "ESC15"},
 
 		{"RMP-PKI-002", enrich.Result{Templates: []enrich.Template{
 			tpl("HitAny", func(t *enrich.Template) { t.AnyPurpose, t.EffectiveEKUs = true, []string{model.EKUAnyPurpose} }),
@@ -1399,8 +1427,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 125 {
-		t.Errorf("%d règles intégrées, 125 attendues", len(rs))
+	if len(rs) != 127 {
+		t.Errorf("%d règles intégrées, 127 attendues", len(rs))
 	}
 }
 

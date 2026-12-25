@@ -1,0 +1,107 @@
+# rules/adcs/templates/RMP-PKI-026.yaml
+id: RMP-PKI-026
+schema_version: 1
+revision: 1
+status: stable
+title: "ESC15 : modèle de schéma v1 à sujet fourni, ouvert à l'inscription"
+description: >
+  Un modèle de certificat de version de schéma 1, publié, laisse le demandeur
+  fournir le sujet et est ouvert à un principal peu privilégié, sans approbation
+  ni signature d'agent. Sur une autorité sans la mise à jour de novembre 2024
+  (CVE-2024-49019, « EKUwu »), le demandeur ajoute à sa demande des stratégies
+  d'application (authentification client, agent d'inscription) que le modèle
+  n'autorise pas, et usurpe un autre compte. Rempart ne lit pas le niveau de
+  mise à jour des autorités : le constat porte sur la configuration. Sur des
+  autorités à jour, il reste à corriger ou à accepter par une exception. Les
+  modèles qui permettent déjà l'authentification relèvent d'ESC1 (RMP-PKI-001).
+i18n:
+  en:
+    title: "ESC15: schema version 1 template with enrollee-supplied subject, open to enrollment (CVE-2024-49019)"
+category: pki_adcs
+severity: high
+anssi_level: 2
+weight: 7
+saturation: 1
+tiering: any
+tags: [adcs, esc15, certificate-template, impersonation]
+references:
+  mitre:
+    - T1649
+  links:
+    - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2024-49019
+    - https://docs.specterops.io/ghostpack-docs/Certify.wik-mdx/esc15-ekuwu-application-policy-injection
+target:
+  collection: cert_templates
+  requires: [ldap, ldap_sd, ldap_adcs]
+condition:
+  engine: expr
+  where: |
+    let authEKUs = [
+      "1.3.6.1.5.5.7.3.2",
+      "1.3.6.1.5.2.3.4",
+      "1.3.6.1.4.1.311.20.2.2",
+      "2.5.29.37.0"
+    ];
+    obj.published
+    && obj.schemaVersion == 1
+    && hasFlag(obj.certificateNameFlag, 0x1)
+    && !hasFlag(obj.enrollmentFlag, 0x2)
+    && obj.raSignature == 0
+    && len(obj.effectiveEKUs) > 0
+    && !intersects(obj.effectiveEKUs, authEKUs)
+    && any(obj.enrollmentRights, {
+         .principal.lowPrivileged && (.enroll || .autoEnroll || .fullControl)
+       })
+evidence:
+  fields:
+    - name
+    - distinguishedName
+    - publishedBy
+    - effectiveEKUs
+    - lowPrivEnrollers
+  message: >-
+    Modèle « {{ .name }} » (schéma v1) publié par {{ join .publishedBy ", " }} : sujet fourni par
+    le demandeur, inscription ouverte à {{ join .lowPrivEnrollers ", " }} (ESC15 si l'autorité n'a
+    pas la mise à jour de novembre 2024).
+remediation:
+  summary: >
+    Vérifier que chaque autorité a la mise à jour de novembre 2024 ou une plus
+    récente. Remplacer ensuite le modèle v1 par une copie de version 2 ou plus
+    (dupliquer le modèle) dont le sujet vient de l'annuaire, ou exiger
+    l'approbation d'un gestionnaire, et limiter le droit Enroll à un groupe dédié.
+  effort: 2
+  references:
+    - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2024-49019
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PKI-026 - Exige l'approbation d'un gestionnaire sur un modèle v1 (ESC15).
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier l'annuaire. La valeur
+        d'origine est sauvegardée. Les demandes faites avec ce modèle restent
+        ensuite en attente jusqu'à leur approbation.
+    .EXAMPLE
+        .\RMP-PKI-026.ps1 -TemplateName WebServerV1 -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $TemplateName,   # attribut cn du modèle
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $PEND_ALL_REQUESTS = 0x00000002
+    $configNC = (Get-ADRootDSE).configurationNamingContext
+    $dn = "CN=$TemplateName,CN=Certificate Templates,CN=Public Key Services,CN=Services,$configNC"
+    [int32] $flag = (Get-ADObject -Identity $dn -Properties 'msPKI-Enrollment-Flag').'msPKI-Enrollment-Flag'
+    if ($flag -band $PEND_ALL_REQUESTS) { Write-Host 'Approbation déjà exigée.'; return }
+    $backup = Join-Path $BackupDirectory ("RMP-PKI-026_{0}_{1}.txt" -f $TemplateName, (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    @("dn=$dn", "msPKI-Enrollment-Flag=$flag") | Set-Content -Path $backup -Encoding UTF8 -WhatIf:$false
+    Write-Host "Valeur d'origine sauvegardée dans $backup"
+    if ($PSCmdlet.ShouldProcess($dn, 'Exiger l''approbation d''un gestionnaire de certificats')) {
+        Set-ADObject -Identity $dn -Replace @{ 'msPKI-Enrollment-Flag' = ($flag -bor $PEND_ALL_REQUESTS) }
+    }
