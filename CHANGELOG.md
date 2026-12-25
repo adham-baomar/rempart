@@ -3,6 +3,23 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.1.0-alpha.3]
+
+### Ajouté
+
+- `rempart entra script` : script PowerShell d'export Entra ID (Microsoft Graph, lecture seule).
+- `rempart entra <snapshot> --export <fichier>` : corrélation hors ligne par le SID d'origine,
+  constats RMP-ENTRA-001 à 006 (texte ou JSON).
+
+### Limites
+
+- Les constats Entra sont hors catalogue : ils ne changent pas le score.
+- Seuls les rôles d'annuaire sont lus : les permissions des applications, les accès
+  conditionnels et les rôles Azure (ressources) ne sont pas analysés.
+- Les rôles éligibles (PIM) exigent Entra ID P2 et l'inscription MFA Entra ID P1 ; à défaut,
+  le rapport le signale.
+- La synchronisation inverse (écriture différée des mots de passe) n'est pas modélisée.
+
 ## [3.1.0-alpha.2]
 
 ### Ajouté
