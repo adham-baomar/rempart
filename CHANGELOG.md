@@ -3,6 +3,28 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.0.0] - 2026-12-25
+
+Version 3.0 : décider quoi corriger d'abord. Simulateur « what-if », plan de coupures et
+synthèse pour la direction. Aucune nouvelle collecte et aucune règle nouvelle (149 règles de
+domaine et 5 constats d'entreprise). Détail des étapes dans les sections alpha ci-dessous.
+
+### Ajouté
+
+- `rempart simulate` : retrait virtuel d'un membre, de droits ou d'un lien de GPO, puis
+  analyse complète rejouée (chemins vers le Tier 0, comptes exposés, règles, score).
+- `rempart simulate --suggest N` : coupures proposées dans l'ordre le plus rentable.
+- Rapport HTML d'un domaine : synthèse de deux pages pour la direction, avec plan d'action à
+  30, 90 et 180 jours.
+
+### À savoir
+
+- La simulation retire des membres, des droits et des liens de GPO. Les délégations Kerberos,
+  les groupes locaux et les droits lus dans le registre d'une autorité ne se retirent pas ;
+  les chemins concernés restent affichés.
+- Le rapport de forêt n'a pas la synthèse (`analyze --domain` sur une collecte de forêt).
+- Les échéances du plan sont des propositions tirées de la gravité et de l'effort estimé.
+
 ## [3.0.0-alpha.3]
 
 ### Ajouté
