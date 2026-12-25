@@ -3,6 +3,22 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.2.0-alpha.3]
+
+Étape 3 de la v2.2 : deux règles sur des données déjà collectées (127 règles).
+
+### Ajouté
+
+- RMP-PRIV-016 : comptes utilisateur actifs avec `PASSWD_NOTREQD`.
+- RMP-PKI-026 : ESC15 (CVE-2024-49019), modèle de schéma v1 à sujet fourni, ouvert à
+  l'inscription.
+
+### Limites connues
+
+- RMP-PKI-026 ne lit pas le niveau de mise à jour des autorités : sur des autorités à jour, le
+  constat est à corriger ou à accepter par une exception.
+- ESC15 n'ajoute pas d'arête au graphe d'attaque.
+
 ## [2.2.0-alpha.2]
 
 Étape 2 de la v2.2 : signature des preuves.

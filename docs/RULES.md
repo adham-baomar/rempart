@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-125 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+127 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -47,6 +47,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PRIV-004](#rmp-priv-004) | moyenne | Comptes privilégiés actifs mais inutilisés depuis plus de 90 jours |
 | [RMP-PRIV-013](#rmp-priv-013) | moyenne | Membres permanents dans Enterprise Admins ou Schema Admins |
 | [RMP-PRIV-015](#rmp-priv-015) | moyenne | Compte de secours Tier 0 sans protections compensatoires |
+| [RMP-PRIV-016](#rmp-priv-016) | moyenne | Comptes utilisateur actifs autorisés à avoir un mot de passe vide |
 | [RMP-TIER-001](#rmp-tier-001) | moyenne | Compte d'administration Tier 0 absent du groupe Protected Users |
 | [RMP-TIER-002](#rmp-tier-002) | moyenne | Compte d'administration Tier 0 sans silo d'authentification appliqué ou avec un TGT de plus de 4 heures |
 | [RMP-PRIV-007](#rmp-priv-007) | faible | Comptes marqués adminCount sans appartenance privilégiée |
@@ -84,6 +85,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PKI-015](#rmp-pki-015) | élevée | Liste de révocation de base expirée, non republiée à temps ou expirant dans moins de 48 heures |
 | [RMP-PKI-023](#rmp-pki-023) | élevée | Mappage fort des certificats (KB5014754) non appliqué par un contrôleur de domaine |
 | [RMP-PKI-024](#rmp-pki-024) | élevée | ESC10 : mappage des certificats par UPN accepté par Schannel sur un contrôleur de domaine |
+| [RMP-PKI-026](#rmp-pki-026) | élevée | ESC15 : modèle de schéma v1 à sujet fourni, ouvert à l'inscription |
 | [RMP-PKI-011](#rmp-pki-011) | moyenne | ESC11 : chiffrement des requêtes RPC non exigé par l'autorité |
 | [RMP-PKI-016](#rmp-pki-016) | moyenne | Point de distribution HTTP des CRL injoignable, invalide ou en retard sur l'annuaire |
 | [RMP-PKI-018](#rmp-pki-018) | moyenne | Certificat expiré ou d'une autorité hors service d'inscription dans NTAuthCertificates |
@@ -1104,6 +1106,70 @@ foreach ($u in $accounts) {
     }
     if ($RemoveSpn -and $u.servicePrincipalName -and $PSCmdlet.ShouldProcess($u.SamAccountName, 'Retrait des SPN')) {
         Set-ADUser -Identity $u -Clear servicePrincipalName
+    }
+}
+```
+
+</details>
+
+### RMP-PRIV-016
+
+**Comptes utilisateur actifs autorisés à avoir un mot de passe vide**
+
+*Enabled user accounts allowed to have an empty password (PASSWD_NOTREQD)*
+
+| | |
+|---|---|
+| Sévérité | moyenne |
+| Niveau ANSSI | 2 |
+| Poids | 5 |
+| Statut | stable (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1078.002 ; <https://learn.microsoft.com/troubleshoot/windows-server/active-directory/useraccountcontrol-manipulate-account-properties> |
+
+Un compte utilisateur actif porte le drapeau PASSWD_NOTREQD (userAccountControl 0x20). La politique de mots de passe ne s'applique pas à lui : un administrateur, ou un outil de provisionnement, peut lui donner un mot de passe vide ou trop court, et il l'a peut-être déjà. Rempart ne teste pas le mot de passe : seul le drapeau est constaté.
+
+Condition :
+
+```
+obj.enabled
+&& obj.passwordNotRequired
+&& !obj.isManagedServiceAccount
+```
+
+**Correction** (effort 1) : Retirer le drapeau PASSWD_NOTREQD, puis définir un mot de passe conforme à la politique (le retrait du drapeau ne change pas le mot de passe existant). Vérifier l'outil de provisionnement qui crée les comptes avec ce drapeau.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-016 - Retire PASSWD_NOTREQD des comptes utilisateur.
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier l'annuaire. Le mot de passe
+    n'est pas changé par ce script : le faire ensuite, compte par compte.
+    Retour arrière : Set-ADAccountControl -PasswordNotRequired $true.
+.EXAMPLE
+    .\RMP-PRIV-016.ps1 -SamAccountName svc-app -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+foreach ($sam in $SamAccountName) {
+    $u = Get-ADUser -Identity $sam -Server $Server -Properties PasswordNotRequired, PasswordLastSet
+    if (-not $u.PasswordNotRequired) { Write-Host "[$sam] déjà conforme."; continue }
+    if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'Exiger un mot de passe (retirer PASSWD_NOTREQD)')) {
+        Set-ADAccountControl -Identity $u -Server $Server -PasswordNotRequired $false
+        Write-Host "[$sam] drapeau retiré (dernier changement : $($u.PasswordLastSet)). Changez maintenant son mot de passe."
     }
 }
 ```
@@ -3846,6 +3912,86 @@ Backup-GPO -Guid $gpo.Id -Domain $Domain -Path $BackupDirectory -Comment 'Avant 
 Write-Host "GPO sauvegardée dans $BackupDirectory"
 Set-GPRegistryValue -Guid $gpo.Id -Domain $Domain -Key "HKLM\$key" -ValueName $name -Type DWord -Value $want | Out-Null
 Write-Host "$name = 0x18 écrit dans la GPO « $GpoName » ; appliqué au prochain rafraîchissement (gpupdate /force sur les DC)."
+```
+
+</details>
+
+### RMP-PKI-026
+
+**ESC15 : modèle de schéma v1 à sujet fourni, ouvert à l'inscription**
+
+*ESC15: schema version 1 template with enrollee-supplied subject, open to enrollment (CVE-2024-49019)*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 7 |
+| Statut | stable (révision 1) |
+| Collection | `cert_templates` |
+| Sources requises | `ldap`, `ldap_sd`, `ldap_adcs` |
+| Références | MITRE ATT&CK T1649 ; <https://msrc.microsoft.com/update-guide/vulnerability/CVE-2024-49019> ; <https://docs.specterops.io/ghostpack-docs/Certify.wik-mdx/esc15-ekuwu-application-policy-injection> |
+
+Un modèle de certificat de version de schéma 1, publié, laisse le demandeur fournir le sujet et est ouvert à un principal peu privilégié, sans approbation ni signature d'agent. Sur une autorité sans la mise à jour de novembre 2024 (CVE-2024-49019, « EKUwu »), le demandeur ajoute à sa demande des stratégies d'application (authentification client, agent d'inscription) que le modèle n'autorise pas, et usurpe un autre compte. Rempart ne lit pas le niveau de mise à jour des autorités : le constat porte sur la configuration. Sur des autorités à jour, il reste à corriger ou à accepter par une exception. Les modèles qui permettent déjà l'authentification relèvent d'ESC1 (RMP-PKI-001).
+
+Condition :
+
+```
+let authEKUs = [
+  "1.3.6.1.5.5.7.3.2",
+  "1.3.6.1.5.2.3.4",
+  "1.3.6.1.4.1.311.20.2.2",
+  "2.5.29.37.0"
+];
+obj.published
+&& obj.schemaVersion == 1
+&& hasFlag(obj.certificateNameFlag, 0x1)
+&& !hasFlag(obj.enrollmentFlag, 0x2)
+&& obj.raSignature == 0
+&& len(obj.effectiveEKUs) > 0
+&& !intersects(obj.effectiveEKUs, authEKUs)
+&& any(obj.enrollmentRights, {
+     .principal.lowPrivileged && (.enroll || .autoEnroll || .fullControl)
+   })
+```
+
+**Correction** (effort 2) : Vérifier que chaque autorité a la mise à jour de novembre 2024 ou une plus récente. Remplacer ensuite le modèle v1 par une copie de version 2 ou plus (dupliquer le modèle) dont le sujet vient de l'annuaire, ou exiger l'approbation d'un gestionnaire, et limiter le droit Enroll à un groupe dédié.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PKI-026 - Exige l'approbation d'un gestionnaire sur un modèle v1 (ESC15).
+.DESCRIPTION
+    Simulation par défaut ; -Apply pour modifier l'annuaire. La valeur
+    d'origine est sauvegardée. Les demandes faites avec ce modèle restent
+    ensuite en attente jusqu'à leur approbation.
+.EXAMPLE
+    .\RMP-PKI-026.ps1 -TemplateName WebServerV1 -Apply
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string] $TemplateName,   # attribut cn du modèle
+    [string] $BackupDirectory = $env:TEMP,
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$PEND_ALL_REQUESTS = 0x00000002
+$configNC = (Get-ADRootDSE).configurationNamingContext
+$dn = "CN=$TemplateName,CN=Certificate Templates,CN=Public Key Services,CN=Services,$configNC"
+[int32] $flag = (Get-ADObject -Identity $dn -Properties 'msPKI-Enrollment-Flag').'msPKI-Enrollment-Flag'
+if ($flag -band $PEND_ALL_REQUESTS) { Write-Host 'Approbation déjà exigée.'; return }
+$backup = Join-Path $BackupDirectory ("RMP-PKI-026_{0}_{1}.txt" -f $TemplateName, (Get-Date -Format 'yyyyMMdd-HHmmss'))
+@("dn=$dn", "msPKI-Enrollment-Flag=$flag") | Set-Content -Path $backup -Encoding UTF8 -WhatIf:$false
+Write-Host "Valeur d'origine sauvegardée dans $backup"
+if ($PSCmdlet.ShouldProcess($dn, 'Exiger l''approbation d''un gestionnaire de certificats')) {
+    Set-ADObject -Identity $dn -Replace @{ 'msPKI-Enrollment-Flag' = ($flag -bor $PEND_ALL_REQUESTS) }
+}
 ```
 
 </details>

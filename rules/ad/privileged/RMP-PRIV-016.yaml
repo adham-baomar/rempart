@@ -1,0 +1,83 @@
+# rules/ad/privileged/RMP-PRIV-016.yaml
+id: RMP-PRIV-016
+schema_version: 1
+revision: 1
+status: stable
+title: Comptes utilisateur actifs autorisés à avoir un mot de passe vide
+description: >
+  Un compte utilisateur actif porte le drapeau PASSWD_NOTREQD
+  (userAccountControl 0x20). La politique de mots de passe ne s'applique pas à
+  lui : un administrateur, ou un outil de provisionnement, peut lui donner un
+  mot de passe vide ou trop court, et il l'a peut-être déjà. Rempart ne teste
+  pas le mot de passe : seul le drapeau est constaté.
+i18n:
+  en:
+    title: Enabled user accounts allowed to have an empty password (PASSWD_NOTREQD)
+category: privileged_accounts
+severity: medium
+anssi_level: 2
+weight: 5
+saturation: 5
+tiering: any
+tags: [password, account-hygiene]
+references:
+  mitre:
+    - T1078.002
+  links:
+    - https://learn.microsoft.com/troubleshoot/windows-server/active-directory/useraccountcontrol-manipulate-account-properties
+target:
+  collection: users
+  requires: [ldap]
+condition:
+  engine: expr
+  # Les comptes désactivés (dont Invité, par défaut) et les comptes de service
+  # gérés, dont AD gère le mot de passe, sont exclus.
+  where: |
+    obj.enabled
+    && obj.passwordNotRequired
+    && !obj.isManagedServiceAccount
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - privileged
+    - passwordAgeDays
+  message: >-
+    {{ .sAMAccountName }} : mot de passe non exigé (PASSWD_NOTREQD){{ if .privileged }}, compte privilégié{{ end }} ;
+    {{ if lt .passwordAgeDays 0 }}mot de passe jamais défini{{ else }}mot de passe âgé de {{ .passwordAgeDays }} jours{{ end }}.
+remediation:
+  summary: >
+    Retirer le drapeau PASSWD_NOTREQD, puis définir un mot de passe conforme à la
+    politique (le retrait du drapeau ne change pas le mot de passe existant).
+    Vérifier l'outil de provisionnement qui crée les comptes avec ce drapeau.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-016 - Retire PASSWD_NOTREQD des comptes utilisateur.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier l'annuaire. Le mot de passe
+        n'est pas changé par ce script : le faire ensuite, compte par compte.
+        Retour arrière : Set-ADAccountControl -PasswordNotRequired $true.
+    .EXAMPLE
+        .\RMP-PRIV-016.ps1 -SamAccountName svc-app -Apply
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    foreach ($sam in $SamAccountName) {
+        $u = Get-ADUser -Identity $sam -Server $Server -Properties PasswordNotRequired, PasswordLastSet
+        if (-not $u.PasswordNotRequired) { Write-Host "[$sam] déjà conforme."; continue }
+        if ($PSCmdlet.ShouldProcess($u.DistinguishedName, 'Exiger un mot de passe (retirer PASSWD_NOTREQD)')) {
+            Set-ADAccountControl -Identity $u -Server $Server -PasswordNotRequired $false
+            Write-Host "[$sam] drapeau retiré (dernier changement : $($u.PasswordLastSet)). Changez maintenant son mot de passe."
+        }
+    }
