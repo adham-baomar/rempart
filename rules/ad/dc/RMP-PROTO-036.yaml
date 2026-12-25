@@ -1,7 +1,7 @@
 # rules/ad/dc/RMP-PROTO-036.yaml
 id: RMP-PROTO-036
 schema_version: 1
-revision: 1
+revision: 2
 status: stable
 title: Chiffrement SMB non exigé par un contrôleur de domaine
 description: >
@@ -45,6 +45,9 @@ target:
   requires: [ldap, rpc_dc_registry]
 condition:
   engine: expr
+  # unknown : donnée non lue ; l'objet n'est pas compté comme conforme.
+  unknown: |
+    !obj.registryRead
   where: |
     obj.registryRead && !obj.smbEncryptionRequired
 evidence:

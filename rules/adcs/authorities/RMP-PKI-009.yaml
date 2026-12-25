@@ -1,7 +1,7 @@
 # rules/adcs/authorities/RMP-PKI-009.yaml
 id: RMP-PKI-009
 schema_version: 1
-revision: 1
+revision: 2
 status: stable
 title: "ESC6 : l'autorité accepte un nom alternatif (SAN) fourni dans la requête"
 description: >
@@ -30,6 +30,9 @@ target:
   requires: [ldap, ldap_adcs, rpc_registry]
 condition:
   engine: expr
+  # unknown : donnée non lue ; l'objet n'est pas compté comme conforme.
+  unknown: |
+    !obj.registryRead
   where: |
     obj.registryRead && obj.userSpecifiedSan && obj.autoIssue && len(obj.lowPrivEnrollers) > 0
 evidence:

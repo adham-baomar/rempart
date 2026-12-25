@@ -1,7 +1,7 @@
 # rules/adcs/authorities/RMP-PKI-019.yaml
 id: RMP-PKI-019
 schema_version: 1
-revision: 1
+revision: 2
 status: stable
 title: Séparation des rôles non imposée sur l'autorité de certification
 description: >
@@ -38,6 +38,9 @@ target:
   requires: [ldap, ldap_adcs, rpc_registry]
 condition:
   engine: expr
+  # unknown : donnée non lue ; l'objet n'est pas compté comme conforme.
+  unknown: |
+    !(obj.registryRead && obj.registryExtended)
   # registryExtended : registre lu par une collecte v1.8 ou plus récente.
   where: |
     obj.registryRead && obj.registryExtended && !obj.roleSeparation

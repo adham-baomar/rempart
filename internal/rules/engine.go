@@ -48,6 +48,8 @@ type Finding struct {
 	Reason  string  `json:"reason,omitempty"` // cause d'un statut not_evaluated ou error
 	Checked int     `json:"checked"`          // objets examinés
 	Matches []Match `json:"matches,omitempty"`
+	// Unread : objets non évalués faute de donnée (condition.unknown).
+	Unread []string `json:"unread,omitempty"`
 }
 
 // Match est un objet en défaut.
@@ -110,6 +112,7 @@ type Compiled struct {
 	Rule     *Rule
 	where    *vm.Program
 	scope    *vm.Program // nil : tous les objets
+	unknown  *vm.Program // nil : aucune donnée par objet à vérifier
 	fields   []*vm.Program
 	message  *template.Template
 	elemType reflect.Type
@@ -179,6 +182,11 @@ func Compile(r *Rule) (*Compiled, error) {
 			return nil, fmt.Errorf("%s : portée invalide : %w", r.ID, err)
 		}
 	}
+	if strings.TrimSpace(r.Condition.Unknown) != "" {
+		if c.unknown, err = expr.Compile(r.Condition.Unknown, append(opts, expr.AsBool())...); err != nil {
+			return nil, fmt.Errorf("%s : condition « unknown » invalide : %w", r.ID, err)
+		}
+	}
 	for _, f := range r.Evidence.Fields {
 		p, err := expr.Compile("obj."+f, opts...)
 		if err != nil {
@@ -236,6 +244,18 @@ func (c *Compiled) Evaluate(snap *model.Snapshot, er *enrich.Result) Finding {
 			}
 			inScope++
 		}
+		if c.unknown != nil {
+			unread, err := expr.Run(c.unknown, env)
+			if err != nil {
+				f.Status, f.Reason = StatusError, fmt.Sprintf("« unknown » sur l'objet n°%d : %v", i, err)
+				f.Matches, f.Unread = nil, nil
+				return f
+			}
+			if ok, _ := unread.(bool); ok {
+				f.Unread = append(f.Unread, objectName(obj))
+				continue
+			}
+		}
 		out, err := expr.Run(c.where, env)
 		if err != nil {
 			f.Status, f.Reason = StatusError, fmt.Sprintf("évaluation sur l'objet n°%d : %v", i, err)
@@ -258,6 +278,11 @@ func (c *Compiled) Evaluate(snap *model.Snapshot, er *enrich.Result) Finding {
 	}
 	sort.SliceStable(f.Matches, func(i, j int) bool { return f.Matches[i].Object < f.Matches[j].Object })
 	f.Status = StatusPass
+	if len(f.Unread) > 0 {
+		sort.Strings(f.Unread)
+		f.Checked = max(f.Checked-len(f.Unread), 0)
+		f.Status, f.Reason = StatusNotEvaluated, "donnée non lue, objet(s) non évalué(s) : "+strings.Join(f.Unread, ", ")
+	}
 	if len(f.Matches) > 0 {
 		f.Status = StatusFail
 	}

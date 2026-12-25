@@ -1,7 +1,7 @@
 # rules/ad/dc/RMP-AUDIT-002.yaml
 id: RMP-AUDIT-002
 schema_version: 1
-revision: 1
+revision: 2
 status: stable
 title: Ligne de commande des processus non journalisée sur un contrôleur de domaine
 description: >
@@ -30,6 +30,9 @@ target:
   requires: [rpc_dc_registry]
 condition:
   engine: expr
+  # unknown : donnée non lue ; l'objet n'est pas compté comme conforme.
+  unknown: |
+    !obj.registryRead
   where: |
     obj.registryRead && !obj.cmdLineAudit
 evidence:

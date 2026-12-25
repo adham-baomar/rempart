@@ -1,7 +1,7 @@
 # rules/ad/dc/RMP-AUDIT-003.yaml
 id: RMP-AUDIT-003
 schema_version: 1
-revision: 1
+revision: 2
 status: stable
 title: Journalisation des blocs de script PowerShell absente sur un contrôleur de domaine
 description: >
@@ -29,6 +29,9 @@ target:
   requires: [rpc_dc_registry]
 condition:
   engine: expr
+  # unknown : donnée non lue ; l'objet n'est pas compté comme conforme.
+  unknown: |
+    !obj.registryRead
   where: |
     obj.registryRead && !obj.scriptBlockLogging
 evidence:

@@ -397,7 +397,7 @@ if ($PSCmdlet.ShouldProcess($o.DistinguishedName, 'Désactiver le compte')) {
 | Sévérité | élevée |
 | Niveau ANSSI | 1 |
 | Poids | 8 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `hybrid_assets` |
 | Sources requises | `ldap` |
 | Références | MITRE ATT&CK T1556.007 ; <https://learn.microsoft.com/entra/identity/hybrid/connect/plan-connect-design-concepts> |
@@ -451,7 +451,7 @@ if ($PSCmdlet.ShouldProcess($AccountDN, "Déplacer vers $Tier0OU")) {
 | Sévérité | élevée |
 | Niveau ANSSI | 1 |
 | Poids | 7 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `hybrid_assets` |
 | Sources requises | `ldap` |
 | Références | MITRE ATT&CK T1556.007 ; <https://learn.microsoft.com/entra/identity/hybrid/connect/plan-connect-design-concepts> |
@@ -3470,7 +3470,7 @@ $acl.Access | Where-Object { $_.AccessControlType -eq 'Allow' -and ($_.ActiveDir
 | Sévérité | critique |
 | Niveau ANSSI | 1 |
 | Poids | 8 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `cert_authorities` |
 | Sources requises | `ldap`, `ldap_adcs`, `rpc_registry` |
 | Références | ANSSI `vuln1_adcs_control` (related) ; MITRE ATT&CK T1649 |
@@ -3898,7 +3898,7 @@ Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Extensions | Where-Objec
 | Sévérité | élevée |
 | Niveau ANSSI | 2 |
 | Poids | 6 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `cert_authorities` |
 | Sources requises | `ldap`, `ldap_adcs`, `rpc_registry` |
 | Références | MITRE ATT&CK T1649 |
@@ -3968,7 +3968,7 @@ if ($PSCmdlet.ShouldProcess($config, "policy\EditFlags -EDITF_ATTRIBUTESUBJECTAL
 | Sévérité | élevée |
 | Niveau ANSSI | 2 |
 | Poids | 6 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `cert_authorities` |
 | Sources requises | `ldap`, `ldap_adcs`, `rpc_registry` |
 | Références | MITRE ATT&CK T1649 |
@@ -4038,7 +4038,7 @@ if ($PSCmdlet.ShouldProcess($config, "policy\DisableExtensionList -1.3.6.1.4.1.3
 | Sévérité | élevée |
 | Niveau ANSSI | 2 |
 | Poids | 6 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `web_enrollment` |
 | Sources requises | `ldap`, `ldap_adcs`, `http_ca` |
 | Références | MITRE ATT&CK T1649, T1557.001 ; <https://support.microsoft.com/help/5005413> |
@@ -4280,7 +4280,7 @@ if ($CrlFile) {
 | Sévérité | élevée |
 | Niveau ANSSI | 2 |
 | Poids | 6 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `dc_hardening` |
 | Sources requises | `ldap`, `rpc_dc_registry` |
 | Références | MITRE ATT&CK T1649, T1558 ; <https://support.microsoft.com/kb/5014754> |
@@ -4614,7 +4614,7 @@ if ($PSCmdlet.ShouldProcess($o.DistinguishedName, "Retirer $Mapping")) {
 | Sévérité | moyenne |
 | Niveau ANSSI | 3 |
 | Poids | 4 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `cert_authorities` |
 | Sources requises | `ldap`, `ldap_adcs`, `rpc_registry` |
 | Références | MITRE ATT&CK T1649 |
@@ -4898,7 +4898,7 @@ foreach ($t in $Thumbprint) {
 | Sévérité | moyenne |
 | Niveau ANSSI | 3 |
 | Poids | 3 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `cert_authorities` |
 | Sources requises | `ldap`, `ldap_adcs`, `rpc_registry` |
 | Références | MITRE ATT&CK T1649, T1562.002 ; <https://learn.microsoft.com/previous-versions/windows/it-pro/windows-server-2012-r2-and-2012/dn786422(v=ws.11)> |
@@ -5227,7 +5227,7 @@ if ($TargetFile) {
 | Sévérité | faible |
 | Niveau ANSSI | 4 |
 | Poids | 2 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `cert_authorities` |
 | Sources requises | `ldap`, `ldap_adcs`, `rpc_registry` |
 | Références | MITRE ATT&CK T1649, T1070 ; <https://learn.microsoft.com/previous-versions/windows/it-pro/windows-server-2003/cc773161(v=ws.10)> ; <https://learn.microsoft.com/openspecs/windows_protocols/ms-wcce/cf530f42-00b7-4936-841b-aa5d64b02b68> |
@@ -9314,7 +9314,7 @@ foreach ($zone in $ZoneName) {
 | Sévérité | moyenne |
 | Niveau ANSSI | 2 |
 | Poids | 4 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `dc_event_logs` |
 | Sources requises | `rpc_dc_registry` |
 | Références | MITRE ATT&CK T1070.001 ; <https://learn.microsoft.com/windows-server/identity/ad-ds/plan/security-best-practices/audit-policy-recommendations> |
@@ -9369,7 +9369,7 @@ if ($PSCmdlet.ShouldProcess($GpoName, 'MaxSize = 1048576 Ko (journal Sécurité)
 | Sévérité | moyenne |
 | Niveau ANSSI | 2 |
 | Poids | 4 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `dc_event_logs` |
 | Sources requises | `rpc_dc_registry` |
 | Références | MITRE ATT&CK T1059 |
@@ -9423,7 +9423,7 @@ if ($PSCmdlet.ShouldProcess($GpoName, 'ProcessCreationIncludeCmdLine_Enabled = 1
 | Sévérité | moyenne |
 | Niveau ANSSI | 2 |
 | Poids | 4 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `dc_event_logs` |
 | Sources requises | `rpc_dc_registry` |
 | Références | MITRE ATT&CK T1059.001 |
@@ -10414,7 +10414,7 @@ Write-Host 'Actif après gpupdate et redémarrage des ordinateurs compatibles.'
 | Sévérité | moyenne |
 | Niveau ANSSI | 3 |
 | Poids | 4 |
-| Statut | stable (révision 2) |
+| Statut | stable (révision 3) |
 | Collection | `dc_hardening` |
 | Sources requises | `ldap`, `rpc_coercion` |
 | Références | MITRE ATT&CK T1187, T1557 ; <https://learn.microsoft.com/openspecs/windows_protocols/ms-efsr/1baaad2f-7a84-4238-b113-f32827a39cd2> ; <https://learn.microsoft.com/openspecs/windows_protocols/ms-dfsnm/95a506a8-cae6-4c42-b19d-9c1ed1223979> |
@@ -10642,7 +10642,7 @@ repadmin /showbackup $Server
 | Sévérité | faible |
 | Niveau ANSSI | 3 |
 | Poids | 3 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `dc_event_logs` |
 | Sources requises | `rpc_dc_registry` |
 | Références | MITRE ATT&CK T1070.001 |
@@ -10912,7 +10912,7 @@ Write-Host 'Appliqué au prochain rafraîchissement (gpupdate /force sur les DC)
 | Sévérité | faible |
 | Niveau ANSSI | 3 |
 | Poids | 2 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `domains` |
 | Sources requises | `ldap`, `ldap_forest` |
 | Références | <https://learn.microsoft.com/windows-server/identity/ad-ds/get-started/adac/introduction-to-active-directory-administrative-center-enhancements--level-100-#ad_recycle_bin_mgmt> |
@@ -10973,7 +10973,7 @@ if ($feature.EnabledScopes.Count -eq 0) {
 | Sévérité | faible |
 | Niveau ANSSI | 4 |
 | Poids | 2 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `dc_hardening` |
 | Sources requises | `ldap`, `rpc_dc_registry` |
 | Références | MITRE ATT&CK T1040, T1557 ; <https://learn.microsoft.com/windows-server/storage/file-server/smb-security-hardening> ; <https://learn.microsoft.com/powershell/module/smbshare/set-smbserverconfiguration> |
@@ -11066,7 +11066,7 @@ foreach ($t in $todo) {
 | Sévérité | faible |
 | Niveau ANSSI | 4 |
 | Poids | 1 |
-| Statut | stable (révision 1) |
+| Statut | stable (révision 2) |
 | Collection | `dc_hardening` |
 | Sources requises | `ldap`, `rpc_dc_registry` |
 | Références | MITRE ATT&CK T1040, T1557 ; <https://learn.microsoft.com/windows-server/storage/file-server/configure-smb-client-require-encryption> ; <https://learn.microsoft.com/windows/client-management/mdm/policy-csp-lanmanworkstation> |

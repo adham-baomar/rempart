@@ -307,6 +307,10 @@ rempart rules --rules-dir ./mes-regles                       # valide et liste t
 rempart analyze snapshot.json --rules-dir ./mes-regles       # évalue avec les règles intégrées
 ```
 
+Si la condition dépend d'une donnée qui peut manquer sur un objet (registre d'une machine
+éteinte, par exemple), déclarez-le avec `condition.unknown` : ces objets ne sont pas évalués, et la
+règle n'est jamais « conforme » tant qu'il en reste un.
+
 Une règle de même identifiant qu'une règle intégrée la remplace. Le format complet est
 décrit par [schemas/rule.schema.json](schemas/rule.schema.json), et
 [CONTRIBUTING.md](CONTRIBUTING.md) explique comment proposer une règle.

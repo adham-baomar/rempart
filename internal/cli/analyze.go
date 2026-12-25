@@ -315,6 +315,9 @@ func printFindings(w io.Writer, snap *model.Snapshot, fs []rules.Finding, warnin
 		case rules.StatusFail:
 			fmt.Fprintf(w, "  %d objet(s) en défaut sur %d examinés\n", len(f.Matches), f.Checked)
 			printMatches(w, f, acc)
+			if f.Reason != "" {
+				fmt.Fprintf(w, "  %s\n", f.Reason)
+			}
 			fmt.Fprintf(w, "  Correction : %s\n", strings.Join(strings.Fields(f.Rule.Remediation.Summary), " "))
 		case rules.StatusPass:
 			fmt.Fprintf(w, "  %d objet(s) examinés\n", f.Checked)

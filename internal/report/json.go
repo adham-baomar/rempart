@@ -177,6 +177,8 @@ type Finding struct {
 	References  References    `json:"references"`
 	Remediation Remediation   `json:"remediation"`
 	Matches     []rules.Match `json:"matches"`
+	// Unread : objets non évalués faute de donnée.
+	Unread []string `json:"unread,omitempty"`
 	// Accepted : défauts couverts par une exception ; ils restent dans Matches.
 	Accepted []Acceptance `json:"accepted,omitempty"`
 	// FullyAccepted : tous les objets en défaut sont acceptés.
@@ -298,7 +300,7 @@ func BuildWith(snap *model.Snapshot, findings []rules.Finding, toolVersion strin
 		ff := Finding{
 			RuleID: r.ID, Revision: r.Revision, Title: r.Title, Description: r.Description,
 			Category: r.Category, Severity: r.Severity, ANSSILevel: r.ANSSILevel, Weight: r.Weight,
-			Status: f.Status, Reason: f.Reason, Checked: f.Checked, Penalty: penalties[r.ID],
+			Status: f.Status, Reason: f.Reason, Unread: f.Unread, Checked: f.Checked, Penalty: penalties[r.ID],
 			Tags: nonNil(r.Tags),
 			Remediation: Remediation{Summary: r.Remediation.Summary, Effort: r.Remediation.Effort,
 				PowerShell: r.Remediation.PowerShell, References: nonNil(r.Remediation.References)},
