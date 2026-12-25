@@ -227,7 +227,8 @@ func unlinkGPO(snap *model.Snapshot, c Change) (Applied, error) {
 	var targets []int
 	for i, ct := range cs.Items {
 		isDomain := strings.EqualFold(ct.DN, snap.Domain.DN) && strings.EqualFold(c.Target, snap.Domain.DNSName)
-		if isDomain || strings.EqualFold(ct.DN, c.Target) || strings.EqualFold(cn(ct.DN), c.Target) {
+		if isDomain || strings.EqualFold(ct.DN, c.Target) || strings.EqualFold(cn(ct.DN), c.Target) ||
+			strings.HasPrefix(strings.ToLower(ct.DN), strings.ToLower(c.Target)+",") {
 			targets = append(targets, i)
 		}
 	}

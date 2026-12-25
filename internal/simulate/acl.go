@@ -35,7 +35,9 @@ func securables(snap *model.Snapshot) map[string]*securable {
 			s = &securable{dn: o.DN}
 			out[key] = s
 		}
-		s.names = append(s.names, append(names, o.DN, o.Name, cn(o.DN))...)
+		// « OU=Serveurs » est le nom que les chemins donnent à un conteneur.
+		rdn, _, _ := strings.Cut(o.DN, ",")
+		s.names = append(s.names, append(names, o.DN, o.Name, cn(o.DN), rdn)...)
 		s.sds = append(s.sds, &o.SecurityDescriptor)
 		s.adminCount = s.adminCount || adminCount
 		return s

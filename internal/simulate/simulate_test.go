@@ -151,6 +151,14 @@ func TestRemoveACEDuConteneurEtCopiesHeritees(t *testing.T) {
 	}
 }
 
+// Les noms tels que les chemins les écrivent (« OU=Admins ») sont acceptés.
+func TestNomDeConteneurDesChemins(t *testing.T) {
+	if o := run(t, simulate.KindRemoveACE, "Helpdesk>OU=Admins"); !slices.Contains(sources(o.Closed), "Helpdesk") {
+		t.Errorf("fermés %v", sources(o.Closed))
+	}
+	run(t, simulate.KindUnlinkGPO, "Outils>OU=Admins")
+}
+
 func TestRemoveACEHeriteeSeuleAvertit(t *testing.T) {
 	o := run(t, simulate.KindRemoveACE, "Helpdesk>adm")
 	if len(o.Changes[0].Warnings) != 1 {
