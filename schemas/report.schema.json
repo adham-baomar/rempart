@@ -32,6 +32,7 @@
                    "auth_method", "identity", "sources", "warnings", "errors"],
       "properties": {
         "sources": { "type": "array", "items": { "type": "string" } },
+        "probes": { "type": ["array", "null"], "items": { "enum": ["web", "pki", "rpc"] } },
         "warnings": { "type": "array", "items": { "type": "string" } },
         "errors": {
           "type": "array",

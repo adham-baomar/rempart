@@ -168,7 +168,7 @@ func caCertsOf(pki *model.ADCS) []model.Certificate {
 // pkiEndpointsUnavailable explique pourquoi pki_endpoints ne peut être évaluée.
 func pkiEndpointsUnavailable(snap *model.Snapshot) string {
 	if !snap.Meta.HasSource(model.SourceHTTPPKI) {
-		return "points HTTP de la PKI non sondés (snapshot antérieur à la v1.8, --no-pki-http ou sonde en échec)"
+		return "points HTTP de la PKI non sondés (collecte sans --probe pki, snapshot antérieur à la v1.8 ou sonde en échec)"
 	}
 	return ""
 }

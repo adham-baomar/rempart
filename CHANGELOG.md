@@ -3,6 +3,21 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.2.0-alpha.2]
+
+### Changement de comportement
+
+- `collect` n'émet plus aucune sonde active par défaut : les points d'inscription web AD CS
+  (ESC8) et les points HTTP de CDP, AIA et OCSP ne sont interrogés qu'avec `--probe web,pki`.
+  Sans cela, RMP-PKI-013, 014, 016, 017 et 022 sont « non évaluées » et RMP-PKI-015 ne juge
+  que les CRL de l'annuaire. **Ajoutez `--probe web,pki` à vos scripts** pour garder la
+  couverture de la 3.1.
+
+### Ajouté
+
+- `--probe web,pki,rpc|all` et `--strict-passive` ; les sondes émises figurent dans le
+  snapshot, le résumé de collecte et le rapport (JSON `collection.probes`, HTML).
+
 ## [3.2.0-alpha.1]
 
 ### Sécurité

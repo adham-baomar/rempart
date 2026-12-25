@@ -31,6 +31,30 @@ Un administrateur peut toujours s'approprier le fichier : cela ne remplace pas l
 Pour un dossier d'audit partagé, `--inherit-permissions` garde les droits du dossier. Sur une clé
 FAT32 ou exFAT (sans droits d'accès), `collect` refuse d'écrire un snapshot en clair.
 
+### Sondes actives et flux émis
+
+**Aucune sonde n'est émise par défaut** (v3.2). À montrer au responsable SOC / NDR avant la
+collecte :
+
+| Flux | Quand | Trace probable côté SOC |
+|---|---|---|
+| DNS, Kerberos (53, 88) | toujours | authentification du compte d'audit |
+| LDAP (636 ou 389) | toujours | lecture de masse de l'annuaire |
+| SMB (445) : SYSVOL, registre distant des CA et des DC ; état du Spouleur (RPC) | Windows, `--auth sspi` | accès au registre distant et aux services |
+| HTTP/HTTPS vers `/certsrv/` et CES, dont deux requêtes Kerberos pour tester l'EPA | `--probe web` | requêtes vers l'inscription web AD CS |
+| GET vers CDP, AIA, OCSP (80, 443) | `--probe pki` | accès à la PKI depuis le poste d'audit |
+| Liaison DCE/RPC EFSRPC, MS-DFSNM (445), sans appel de méthode | `--probe rpc` | peut être signalée comme coercition |
+
+`--strict-passive` fait échouer la commande si une sonde est demandée : à ajouter aux scripts
+des sites où aucune n'est autorisée. Il ne coupe pas les lectures ci-dessus ; pour réduire les
+traces : `--no-dc-registry`, `--no-ca-registry`, `--no-sysvol`. Le résumé de `collect` et le
+rapport HTML indiquent les sondes émises.
+
+```powershell
+.\rempart.exe collect --domain $Domaine --auth sspi --strict-passive   # aucune sonde
+.\rempart.exe collect --domain $Domaine --auth sspi --probe web,pki    # avec accord écrit
+```
+
 ## 2. Installer
 
 Téléchargez `rempart_windows_amd64.zip` et `SHA256SUMS` (page Releases du dépôt).
@@ -176,7 +200,9 @@ sc.exe \\DC01 start RemoteRegistry
 | Règles PSO, RMP-ACL-025 (clés KDS) | un compte Admins du domaine |
 | RMP-AUDIT-001 à 004 | le registre des DC lu |
 | RMP-AUDIT-005 à 007 | `--collect-sacl` et `SeSecurityPrivilege` |
-| RMP-PROTO-033 | `--rpc-coercion-probe` |
+| RMP-PROTO-033 | `--probe rpc` |
+| RMP-PKI-013, 014 (ESC8) | `--probe web` |
+| RMP-PKI-016, 017, 022 (CDP, AIA, OCSP) | `--probe pki` |
 | RMP-PKI-009 à 012 (ESC6, 7, 11, 16), 019, 020 | le registre des CA lu |
 
 ## 7. Aller plus loin

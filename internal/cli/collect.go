@@ -59,6 +59,10 @@ type collectFlags struct {
 	noWebEnroll  bool
 	noPKIHTTP    bool
 
+	// probes : sondes actives demandées ; strictPassive : en interdire toute.
+	probes        []string
+	strictPassive bool
+
 	// forest : collecter tous les domaines de la forêt ; domainServers :
 	// « domaine=DC » imposés pour certains domaines.
 	forest        bool
@@ -123,9 +127,13 @@ saisie masquée.`,
 	fl.BoolVar(&f.noSysvol, "no-sysvol", false, "ne pas lire les ACL des dossiers de GPO dans SYSVOL (lues seulement sous Windows avec --auth sspi)")
 	fl.BoolVar(&f.noGPOContent, "no-gpo-content", false, "ne pas lire le contenu des GPO dans SYSVOL (mots de passe des préférences… ; lu seulement sous Windows avec --auth sspi)")
 	fl.BoolVar(&f.noCARegistry, "no-ca-registry", false, "ne pas lire le registre des autorités de certification (lu seulement sous Windows avec --auth sspi)")
-	fl.BoolVar(&f.noPKIHTTP, "no-pki-http", false, "ne pas sonder les points HTTP de CDP, AIA et OCSP (requêtes GET sans authentification vers les URL des certificats d'autorité et du registre des autorités)")
-	fl.BoolVar(&f.noWebEnroll, "no-web-enrollment", false, "ne pas sonder les points d'inscription web AD CS (ESC8 : /certsrv/ et CES en HTTP et HTTPS ; protection étendue testée seulement sous Windows avec --auth sspi)")
-	fl.BoolVar(&f.rpcProbe, "rpc-coercion-probe", false, "tester sur chaque contrôleur de domaine si les interfaces RPC de coercition EFSRPC (PetitPotam) et MS-DFSNM (DFSCoerce) acceptent une liaison (bind DCE/RPC sans appel de méthode ; Windows avec --auth sspi seulement)")
+	fl.StringSliceVar(&f.probes, "probe", nil, "sondes actives à émettre, aucune par défaut : web (inscription web AD CS, ESC8 : /certsrv/ et CES en HTTP et HTTPS, protection étendue testée sous Windows avec --auth sspi), pki (GET sur les points HTTP de CDP, AIA et OCSP), rpc (liaison DCE/RPC sans appel de méthode sur les DC, EFSRPC et MS-DFSNM ; Windows avec --auth sspi), ou all")
+	fl.BoolVar(&f.strictPassive, "strict-passive", false, "garantir qu'aucune sonde active n'est émise : refuse --probe (LDAP, SYSVOL et registre distant restent lus)")
+	fl.BoolVar(&f.rpcProbe, "rpc-coercion-probe", false, "équivaut à --probe rpc")
+	fl.BoolVar(&f.noPKIHTTP, "no-pki-http", false, "retirer pki de --probe")
+	fl.BoolVar(&f.noWebEnroll, "no-web-enrollment", false, "retirer web de --probe")
+	_ = fl.MarkHidden("no-pki-http")
+	_ = fl.MarkHidden("no-web-enrollment")
 	fl.BoolVar(&f.collectSACL, "collect-sacl", false, "lire aussi la SACL (audit des accès) d'objets sensibles : racine du domaine, AdminSDHolder, groupes privilégiés, krbtgt, autorités de certification ; exige un compte qui détient SeSecurityPrivilege (« Gérer le journal d'audit et de sécurité »), évalué par RMP-AUDIT-005 à 007")
 	fl.BoolVar(&f.noDCRegistry, "no-dc-registry", false, "ne pas lire le registre ni l'état du Spouleur des contrôleurs de domaine (lus seulement sous Windows avec --auth sspi)")
 
@@ -160,6 +168,10 @@ func (f collectFlags) toOptions() (collector.Options, error) {
 	if len(f.domainServers) > 0 && !f.forest {
 		return collector.Options{}, newUsageError("--domain-server s'utilise avec --forest")
 	}
+	probes, err := f.selectProbes()
+	if err != nil {
+		return collector.Options{}, err
+	}
 	authDomain := f.authDomain
 	if authDomain == "" {
 		authDomain = f.domain
@@ -185,9 +197,9 @@ func (f collectFlags) toOptions() (collector.Options, error) {
 		CARegistry:    collector.CARegistryOptions{Enabled: method == ldapc.AuthSSPI && !f.noCARegistry},
 		DCRegistry:    collector.DCRegistryOptions{Enabled: method == ldapc.AuthSSPI && !f.noDCRegistry},
 		SACL:          collector.SACLOptions{Enabled: f.collectSACL},
-		RPCCoercion:   collector.RPCCoercionOptions{Enabled: method == ldapc.AuthSSPI && f.rpcProbe},
-		WebEnrollment: collector.WebEnrollmentOptions{Enabled: !f.noWebEnroll, EPA: method == ldapc.AuthSSPI},
-		PKIHTTP:       collector.PKIHTTPOptions{Enabled: !f.noPKIHTTP},
+		RPCCoercion:   collector.RPCCoercionOptions{Enabled: method == ldapc.AuthSSPI && probes.rpc},
+		WebEnrollment: collector.WebEnrollmentOptions{Enabled: probes.web, EPA: method == ldapc.AuthSSPI},
+		PKIHTTP:       collector.PKIHTTPOptions{Enabled: probes.pki},
 	}, nil
 }
 
@@ -244,6 +256,9 @@ func (a *app) runCollect(cmd *cobra.Command, f collectFlags) error {
 	}
 	if err := resolveSecrets(&opts.Credentials, f.passwordStdin, a.secrets()); err != nil {
 		return err
+	}
+	if p, _ := f.selectProbes(); p.rpc && !opts.RPCCoercion.Enabled {
+		a.logger.Warn("sonde rpc ignorée : elle exige --auth sspi (Windows)")
 	}
 	opts.ToolVersion = CurrentBuildInfo().Version
 	opts.Logger = a.logger
@@ -496,6 +511,17 @@ func printDomainSummary(w io.Writer, s *model.Snapshot, single bool) {
 	}
 	if s.AuthN != nil {
 		fmt.Fprintf(w, "  silos         %d silo(s), %d stratégie(s) d'authentification\n", len(s.AuthN.Silos), len(s.AuthN.Policies))
+	}
+	if s.Meta.Probes != nil {
+		if len(s.Meta.Probes) == 0 {
+			fmt.Fprintf(w, "  sondes        aucune (ESC8 et PKI HTTP : --probe web,pki ; coercition RPC : --probe rpc)\n")
+		} else {
+			fmt.Fprintf(w, "  sondes        %s", strings.Join(s.Meta.Probes, ", "))
+			if m := missingProbes(s.Meta.Probes); m != nil {
+				fmt.Fprintf(w, " (non émises : %s)", strings.Join(m, ", "))
+			}
+			fmt.Fprintln(w)
+		}
 	}
 	fmt.Fprintf(w, "  sources       %s\n", strings.Join(s.Meta.Sources, ", "))
 	fmt.Fprintf(w, "  avertissements %d, collections en échec %d\n", len(s.Meta.Warnings), len(s.Meta.Errors))

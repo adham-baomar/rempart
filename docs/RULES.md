@@ -21,7 +21,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | `smb_gpo_content` | contenu des GPO dans SYSVOL (préférences…) | Windows, `--auth sspi`, sauf `--no-gpo-content` |
 | `rpc_registry` | registre des autorités de certification | Windows, `--auth sspi`, sauf `--no-ca-registry` |
 | `rpc_dc_registry` | registre des contrôleurs de domaine (durcissement, mappage des certificats, filtres RPC) | Windows, `--auth sspi`, sauf `--no-dc-registry` |
-| `rpc_coercion` | liaison des interfaces RPC de coercition (MS-EFSR, MS-DFSNM) sur les DC | Windows, `--auth sspi`, avec `--rpc-coercion-probe` |
+| `rpc_coercion` | liaison des interfaces RPC de coercition (MS-EFSR, MS-DFSNM) sur les DC | Windows, `--auth sspi`, avec `--probe rpc` |
 | `ldap_forest` | domaines de la forêt et leurs DC (partition de configuration) | toujours (v1.7 et suivantes) |
 | `ldap_authn` | silos et stratégies d'authentification | toujours (v1.8 et suivantes) |
 | `ldap_sites` | sous-réseaux AD et adresses des DC (résolues par DNS) | toujours (v2.3 et suivantes) |
@@ -31,8 +31,8 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | `ldap_dmsa` | succession des dMSA (msDS-ManagedAccountPrecededByLink) | toujours (v2.4 et suivantes) |
 | `ldap_pwdmeta` | dates de réplication du mot de passe des comptes privilégiés (jamais le mot de passe) | toujours (v2.4 et suivantes) |
 | `ldap_cdp` | CRL publiées dans l'annuaire (CN=CDP) | toujours (v1.8 et suivantes) |
-| `http_ca` | inscription web AD CS (/certsrv/, CES) | sauf `--no-web-enrollment` |
-| `http_pki` | points HTTP de CDP, AIA et OCSP | sauf `--no-pki-http` (v1.8 et suivantes) |
+| `http_ca` | inscription web AD CS (/certsrv/, CES) | avec `--probe web` (v3.2) |
+| `http_pki` | points HTTP de CDP, AIA et OCSP | avec `--probe pki` (v3.2) |
 
 ## Sommaire
 

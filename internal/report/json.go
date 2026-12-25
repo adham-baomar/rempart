@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/adham-baomar/rempart/internal/compliance"
@@ -148,9 +149,21 @@ type Collection struct {
 	AuthMethod  string                  `json:"auth_method"`
 	Identity    string                  `json:"identity"`
 	Sources     []string                `json:"sources"`
+	Probes      []string                `json:"probes"` // sondes actives ; null avant la v3.2
 	Stats       map[string]int          `json:"stats,omitempty"`
 	Warnings    []string                `json:"warnings"`
 	Errors      []model.CollectionError `json:"errors"`
+}
+
+// ProbesLabel décrit les sondes actives émises ("" : information absente).
+func (c Collection) ProbesLabel() string {
+	switch {
+	case c.Probes == nil:
+		return ""
+	case len(c.Probes) == 0:
+		return "aucune (collecte sans sonde active)"
+	}
+	return strings.Join(c.Probes, ", ")
 }
 
 // Summary compte les règles par statut et les constats par sévérité.
@@ -284,7 +297,7 @@ func BuildWith(snap *model.Snapshot, findings []rules.Finding, toolVersion strin
 			ToolVersion: m.ToolVersion, StartedAt: m.StartedAt, DurationMS: m.Duration.Milliseconds(),
 			DC: m.Connection.DC, Transport: m.Connection.Transport, TLSVerified: m.Connection.TLSVerified,
 			AuthMethod: m.Connection.AuthMethod, Identity: m.Connection.Identity,
-			Sources: nonNil(m.Sources), Stats: m.Stats, Warnings: nonNil(m.Warnings), Errors: m.Errors,
+			Sources: nonNil(m.Sources), Probes: m.Probes, Stats: m.Stats, Warnings: nonNil(m.Warnings), Errors: m.Errors,
 		},
 		Score:   score,
 		Summary: Summary{Rules: len(findings), ByStatus: map[string]int{}, BySeverity: map[string]int{}},

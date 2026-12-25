@@ -122,7 +122,7 @@ func TestCollectDefaultFileNameAndNoACL(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(wd) })
 
 	sess := collectortest.New()
-	code, out, errOut := runCollectCLI(t, &testEnv{}, sess, "--domain", "corp.test", "--auth", "kerberos", "--no-acl")
+	code, out, errOut := runCollectCLI(t, &testEnv{}, sess, "--domain", "corp.test", "--auth", "kerberos", "--no-acl", "--probe", "web,pki")
 	if code != ExitOK {
 		t.Fatalf("code %d : %s", code, errOut)
 	}
@@ -130,7 +130,7 @@ func TestCollectDefaultFileNameAndNoACL(t *testing.T) {
 		t.Error("--no-acl ignoré")
 	}
 	matches, _ := filepath.Glob(filepath.Join(dir, "rempart-corp.test-*.json"))
-	if len(matches) != 1 || !strings.Contains(out, "inscription web 2 point(s) sondé(s), 0 joignable(s)\n  approbations  1\n  PSO           1\n  silos         0 silo(s), 0 stratégie(s) d'authentification\n  sources       ldap, ldap_schema, ldap_msa, ldap_dmsa, ldap_pwdmeta, ldap_adcs, ldap_cdp, ldap_containers, ldap_trusts, ldap_forest, ldap_authn, ldap_pso, ldap_sites, ldap_backup, ldap_rodc, ldap_dns, ldap_certmap, http_pki, http_ca\n") ||
+	if len(matches) != 1 || !strings.Contains(out, "inscription web 2 point(s) sondé(s), 0 joignable(s)\n  approbations  1\n  PSO           1\n  silos         0 silo(s), 0 stratégie(s) d'authentification\n  sondes        web, pki (non émises : rpc)\n  sources       ldap, ldap_schema, ldap_msa, ldap_dmsa, ldap_pwdmeta, ldap_adcs, ldap_cdp, ldap_containers, ldap_trusts, ldap_forest, ldap_authn, ldap_pso, ldap_sites, ldap_backup, ldap_rodc, ldap_dns, ldap_certmap, http_pki, http_ca\n") ||
 		!strings.Contains(out, "  CRL           0 de base, 0 delta (annuaire, CN=CDP)\n") {
 		t.Errorf("fichier par défaut : %v / %s", matches, out)
 	}

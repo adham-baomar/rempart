@@ -87,14 +87,17 @@ type Snapshot struct {
 
 // Meta décrit la collecte elle-même (preuves et contexte du rapport).
 type Meta struct {
-	ToolVersion string            `json:"tool_version"`
-	StartedAt   time.Time         `json:"started_at"`
-	Duration    time.Duration     `json:"duration_ns"`
-	Connection  Connection        `json:"connection"`
-	Sources     []string          `json:"sources"` // sources effectivement collectées
-	Warnings    []string          `json:"warnings,omitempty"`
-	Errors      []CollectionError `json:"errors,omitempty"`
-	Stats       map[string]int    `json:"stats,omitempty"` // objets par collection
+	ToolVersion string        `json:"tool_version"`
+	StartedAt   time.Time     `json:"started_at"`
+	Duration    time.Duration `json:"duration_ns"`
+	Connection  Connection    `json:"connection"`
+	Sources     []string      `json:"sources"` // sources effectivement collectées
+	// Probes : sondes actives émises (web, pki, rpc). Liste vide : aucune ;
+	// nil : snapshot antérieur à la v3.2.
+	Probes   []string          `json:"probes"`
+	Warnings []string          `json:"warnings,omitempty"`
+	Errors   []CollectionError `json:"errors,omitempty"`
+	Stats    map[string]int    `json:"stats,omitempty"` // objets par collection
 }
 
 // Connection résume la connexion au DC (sans aucun secret).

@@ -27,7 +27,7 @@ sha256sum -c SHA256SUMS
 
 - **Collecte** (`rempart collect`) : lecture seule de l'annuaire (LDAP/LDAPS), du registre distant
   des contrôleurs de domaine et des autorités, de SYSVOL (SMB) et de points PKI (HTTP). Aucune
-  écriture dans l'annuaire. La sonde de coercition (`--rpc-coercion-probe`) ne fait que lier
+  écriture dans l'annuaire. Aucune sonde active n'est émise sans `--probe`. La sonde de coercition (`--probe rpc`) ne fait que lier
   l'interface RPC. La lecture des SACL (`--collect-sacl`) exige `SeSecurityPrivilege`.
 - **Analyse** (`rempart analyze`, `diff`, `merge`) : travaille uniquement sur les fichiers
   JSON ; elle peut s'exécuter sur une machine sans accès au domaine.
