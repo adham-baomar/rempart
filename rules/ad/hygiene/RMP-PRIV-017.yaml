@@ -1,0 +1,62 @@
+# rules/ad/hygiene/RMP-PRIV-017.yaml
+id: RMP-PRIV-017
+schema_version: 1
+revision: 1
+status: stable
+title: Compte Invité du domaine activé
+description: >
+  Le compte Invité du domaine (RID 501) est activé. Il permet un accès sans
+  identité propre, souvent sans mot de passe, à tout ce qui est ouvert à
+  « Tout le monde » ou aux utilisateurs du domaine.
+i18n:
+  en:
+    title: Domain Guest account is enabled
+category: privileged_accounts
+severity: high
+anssi_level: 1
+weight: 6
+saturation: 1
+tiering: any
+tags: [guest, account-hygiene]
+references:
+  mitre:
+    - T1078.001
+target:
+  collection: users
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.rid == 501 && obj.enabled
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - passwordNotRequired
+  message: >-
+    {{ .sAMAccountName }} : compte Invité activé{{ if .passwordNotRequired }}, mot de passe non exigé{{ end }}.
+remediation:
+  summary: >
+    Désactiver le compte Invité.
+  effort: 1
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PRIV-017 - Désactive le compte Invité du domaine.
+    .DESCRIPTION
+        Simulation par défaut ; retour arrière : Enable-ADAccount.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $guest = Get-ADUser -Identity "$((Get-ADDomain -Server $Server).DomainSID.Value)-501" -Server $Server
+    if ($PSCmdlet.ShouldProcess($guest.DistinguishedName, 'Désactiver le compte Invité')) {
+        Disable-ADAccount -Identity $guest -Server $Server
+    }

@@ -1,0 +1,69 @@
+# rules/ad/hygiene/RMP-PROTO-042.yaml
+id: RMP-PROTO-042
+schema_version: 1
+revision: 1
+status: stable
+title: Ordinateurs actifs sous un système hors support
+description: >
+  Un serveur membre ou un poste actif (connecté depuis moins de 180 jours, ou créé
+  récemment) exécute une version de Windows dont le support Microsoft est terminé à
+  la date de la collecte. Les mises à jour étendues (ESU) ne sont pas visibles dans
+  l'annuaire ; un système non Windows ou de build inconnu n'est pas signalé.
+i18n:
+  en:
+    title: Active computers running an unsupported operating system
+category: protocols_gpo
+severity: high
+anssi_level: 2
+weight: 5
+saturation: 10
+tiering: any
+tags: [obsolete-os]
+references:
+  mitre:
+    - T1210
+  links:
+    - https://learn.microsoft.com/lifecycle/faq/windows
+target:
+  collection: computers
+  requires: [ldap]
+condition:
+  engine: expr
+  where: |
+    obj.enabled && !obj.domainController && obj.osUnsupported
+    && obj.lastLogonDays <= 180 && !(obj.lastLogonDays < 0 && obj.createdDays > 180)
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - operatingSystem
+    - operatingSystemVersion
+    - osSupportEnd
+    - lastLogonDays
+  message: >-
+    {{ .sAMAccountName }} : {{ .operatingSystem }} ({{ .operatingSystemVersion }}), support terminé le {{ .osSupportEnd }}.
+remediation:
+  summary: >
+    Migrer ou retirer ces machines. Celles qui doivent rester : les isoler, interdire
+    l'ouverture de session des comptes privilégiés et le déclarer par une exception datée.
+  effort: 3
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PROTO-042 - Inventaire des systèmes des ordinateurs actifs.
+    .DESCRIPTION
+        Lecture seule : aucun changement.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    Get-ADComputer -Filter 'Enabled -eq $true' -Server $Server -Properties OperatingSystem, OperatingSystemVersion, LastLogonDate |
+        Sort-Object OperatingSystem, OperatingSystemVersion |
+        Select-Object Name, OperatingSystem, OperatingSystemVersion, LastLogonDate

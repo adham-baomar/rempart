@@ -330,6 +330,17 @@ func msas(ms ...enrich.ManagedServiceAccount) enrich.Result {
 	return enrich.Result{ManagedServiceAccounts: ms}
 }
 
+func isDC(c *enrich.Computer) { dc(&c.Account) }
+
+func unsupported(c *enrich.Computer) {
+	c.OperatingSystem, c.OperatingSystemVersion = "Windows Server 2012 R2 Standard", "6.3 (9600)"
+	c.OSSupportEnd, c.OSUnsupported = "2023-10-10", true
+}
+
+func lastLogon(days int) func(*enrich.Computer) {
+	return func(c *enrich.Computer) { c.LastLogonDays = days }
+}
+
 func batchCases() []batchCase {
 	// Comptes partagés par plusieurs règles de la collection accounts.
 	accounts := func(as ...enrich.Account) enrich.Result {
@@ -423,6 +434,35 @@ func batchCases() []batchCase {
 		return enrich.MemberServer{Computer: c, ParentDN: "OU=Serveurs,DC=corp,DC=local", TierReason: reason}
 	}
 	return []batchCase{
+		{"RMP-PROTO-041", pcs(
+			pc("hit_dc$", isDC, unsupported), pc("ok_dc$", isDC), pc("ok_srv$", unsupported),
+		), []string{"hit_dc$"}, "support terminé"},
+		{"RMP-PROTO-042", pcs(
+			pc("hit_pc$", unsupported), pc("ok_pc$"), pc("ok_dc$", isDC, unsupported),
+			pc("ok_stale$", unsupported, lastLogon(200)),
+		), []string{"hit_pc$"}, "support terminé"},
+		{"RMP-PRIV-017", enrich.Result{Users: users(
+			acct("hit_guest", func(a *enrich.Account) { a.RID = 501 }),
+			acct("ok_guest_off", disabled, func(a *enrich.Account) { a.RID = 501 }),
+			acct("ok_user"),
+		)}, []string{"hit_guest"}, "Invité activé"},
+		{"RMP-PRIV-018", enrich.Result{Users: users(
+			acct("hit_old", func(a *enrich.Account) { a.LastLogonDays = 181 }),
+			acct("hit_never", func(a *enrich.Account) { a.LastLogonDays = -1 }),
+			acct("ok_new", func(a *enrich.Account) { a.LastLogonDays, a.CreatedDays = -1, 10 }),
+			acct("ok_recent", func(a *enrich.Account) { a.LastLogonDays = 180 }),
+			acct("ok_priv", priv, func(a *enrich.Account) { a.LastLogonDays = 900 }),
+			acct("ok_off", disabled, func(a *enrich.Account) { a.LastLogonDays = 900 }),
+			msa(acct("ok_gmsa$", func(a *enrich.Account) { a.LastLogonDays = 900 })),
+		)}, []string{"hit_never", "hit_old"}, "jamais connecté"},
+		{"RMP-PRIV-019", pcs(
+			pc("hit_old$", lastLogon(400)), pc("ok_pc$"), pc("ok_dc$", isDC, lastLogon(400)),
+		), []string{"hit_old$"}, "dernière connexion"},
+		{"RMP-PRIV-020", enrich.Result{Accounts: []enrich.Account{
+			acct("hit_svc", func(a *enrich.Account) { a.DescriptionSecret = true }),
+			acct("ok_user"),
+		}}, []string{"hit_svc"}, "paraît contenir un mot de passe"},
+
 		{"RMP-PRIV-016", enrich.Result{Users: users(
 			acct("hit_user", func(a *enrich.Account) { a.PasswordNotRequired = true }),
 			acct("ok_user"),
@@ -1450,8 +1490,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 132 {
-		t.Errorf("%d règles intégrées, 132 attendues", len(rs))
+	if len(rs) != 138 {
+		t.Errorf("%d règles intégrées, 138 attendues", len(rs))
 	}
 }
 

@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-132 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+138 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -44,6 +44,8 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PRIV-008](#rmp-priv-008) | élevée | Historique de SID dangereux sur un compte |
 | [RMP-PRIV-010](#rmp-priv-010) | élevée | Comptes privilégiés soumis à une politique de mot de passe plus faible que celle du domaine |
 | [RMP-PRIV-012](#rmp-priv-012) | élevée | Compte d'un autre domaine de la forêt membre d'un groupe Tier 0 |
+| [RMP-PRIV-017](#rmp-priv-017) | élevée | Compte Invité du domaine activé |
+| [RMP-PRIV-020](#rmp-priv-020) | élevée | Mot de passe apparent dans la description d'un compte |
 | [RMP-PRIV-004](#rmp-priv-004) | moyenne | Comptes privilégiés actifs mais inutilisés depuis plus de 90 jours |
 | [RMP-PRIV-013](#rmp-priv-013) | moyenne | Membres permanents dans Enterprise Admins ou Schema Admins |
 | [RMP-PRIV-015](#rmp-priv-015) | moyenne | Compte de secours Tier 0 sans protections compensatoires |
@@ -52,6 +54,8 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-TIER-002](#rmp-tier-002) | moyenne | Compte d'administration Tier 0 sans silo d'authentification appliqué ou avec un TGT de plus de 4 heures |
 | [RMP-PRIV-007](#rmp-priv-007) | faible | Comptes marqués adminCount sans appartenance privilégiée |
 | [RMP-PRIV-009](#rmp-priv-009) | faible | Comptes actifs avec un historique de SID |
+| [RMP-PRIV-018](#rmp-priv-018) | faible | Comptes utilisateur actifs inutilisés depuis plus de 180 jours |
+| [RMP-PRIV-019](#rmp-priv-019) | faible | Comptes d'ordinateur actifs inutilisés depuis plus de 180 jours |
 | **Kerberos** | | |
 | [RMP-KRB-001](#rmp-krb-001) | critique | Comptes privilégiés exposés au Kerberoasting (SPN) |
 | [RMP-KRB-002](#rmp-krb-002) | critique | Comptes privilégiés sans pré-authentification Kerberos (AS-REP roasting) |
@@ -125,6 +129,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-012](#rmp-proto-012) | critique | Mots de passe dans les préférences de GPO (cpassword) |
 | [RMP-PROTO-014](#rmp-proto-014) | critique | Privilège sensible accordé hors Tier 0 sur des contrôleurs de domaine ou des serveurs Tier 0 |
 | [RMP-PROTO-017](#rmp-proto-017) | critique | Groupe d'administration de contrôleurs de domaine ou de serveurs Tier 0 rempli hors Tier 0 par GPO |
+| [RMP-PROTO-041](#rmp-proto-041) | critique | Contrôleur de domaine sous un système hors support |
 | [RMP-AUDIT-005](#rmp-audit-005) | élevée | SACL de la racine du domaine sans audit des accès critiques |
 | [RMP-AUDIT-006](#rmp-audit-006) | élevée | SACL d'AdminSDHolder, des groupes privilégiés ou de krbtgt sans audit des modifications |
 | [RMP-PROTO-003](#rmp-proto-003) | élevée | Stockage des mots de passe avec chiffrement réversible |
@@ -145,6 +150,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-038](#rmp-proto-038) | élevée | Protections de l'annuaire affaiblies par dSHeuristics |
 | [RMP-PROTO-039](#rmp-proto-039) | élevée | SMBv1 activé ou non désactivé sur un ordinateur Windows |
 | [RMP-PROTO-040](#rmp-proto-040) | élevée | WDigest conserve les mots de passe en mémoire |
+| [RMP-PROTO-042](#rmp-proto-042) | élevée | Ordinateurs actifs sous un système hors support |
 | [RMP-AUDIT-001](#rmp-audit-001) | moyenne | Journal Sécurité d'un contrôleur de domaine trop petit |
 | [RMP-AUDIT-002](#rmp-audit-002) | moyenne | Ligne de commande des processus non journalisée sur un contrôleur de domaine |
 | [RMP-AUDIT-003](#rmp-audit-003) | moyenne | Journalisation des blocs de script PowerShell absente sur un contrôleur de domaine |
@@ -872,6 +878,115 @@ foreach ($f in @($found | Where-Object { $_.Membre -eq $MemberDN })) {
 
 </details>
 
+### RMP-PRIV-017
+
+**Compte Invité du domaine activé**
+
+*Domain Guest account is enabled*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 1 |
+| Poids | 6 |
+| Statut | stable (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1078.001 |
+
+Le compte Invité du domaine (RID 501) est activé. Il permet un accès sans identité propre, souvent sans mot de passe, à tout ce qui est ouvert à « Tout le monde » ou aux utilisateurs du domaine.
+
+Condition :
+
+```
+obj.rid == 501 && obj.enabled
+```
+
+**Correction** (effort 1) : Désactiver le compte Invité.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-017 - Désactive le compte Invité du domaine.
+.DESCRIPTION
+    Simulation par défaut ; retour arrière : Enable-ADAccount.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+$guest = Get-ADUser -Identity "$((Get-ADDomain -Server $Server).DomainSID.Value)-501" -Server $Server
+if ($PSCmdlet.ShouldProcess($guest.DistinguishedName, 'Désactiver le compte Invité')) {
+    Disable-ADAccount -Identity $guest -Server $Server
+}
+```
+
+</details>
+
+### RMP-PRIV-020
+
+**Mot de passe apparent dans la description d'un compte**
+
+*Apparent password in an account description*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 1 |
+| Poids | 7 |
+| Statut | stable (révision 1) |
+| Collection | `accounts` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1552, T1087.002 |
+
+La description d'un compte d'utilisateur ou d'ordinateur paraît contenir un mot de passe. Tout utilisateur authentifié peut la lire par LDAP. La détection repose sur les mots qui annoncent un mot de passe : la valeur n'est ni testée ni recopiée dans le rapport. Le fichier de collecte, lui, contient la description.
+
+Condition :
+
+```
+obj.descriptionSecret
+```
+
+**Correction** (effort 1) : Changer le mot de passe du compte, puis effacer la description. L'effacer seule ne suffit pas : la valeur a pu être lue.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-020 - Efface la description des comptes indiqués.
+.DESCRIPTION
+    Simulation par défaut. Changer le mot de passe d'abord : ce script ne le fait pas.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+foreach ($sam in $SamAccountName) {
+    $o = Get-ADObject -LDAPFilter "(sAMAccountName=$sam)" -Server $Server
+    if ($PSCmdlet.ShouldProcess($o.DistinguishedName, 'Effacer la description')) {
+        Set-ADObject -Identity $o -Server $Server -Clear description
+    }
+}
+```
+
+</details>
+
 ### RMP-PRIV-004
 
 **Comptes privilégiés actifs mais inutilisés depuis plus de 90 jours**
@@ -1522,6 +1637,123 @@ Get-ADObject -LDAPFilter '(sIDHistory=*)' -Properties sAMAccountName, sIDHistory
     Select-Object sAMAccountName, DistinguishedName, @{ n = 'SIDHistory'; e = { ($_.sIDHistory | ForEach-Object Value) -join ';' } } |
     Export-Csv -Path $out -NoTypeInformation -Encoding UTF8
 Write-Host "Inventaire écrit dans $out"
+```
+
+</details>
+
+### RMP-PRIV-018
+
+**Comptes utilisateur actifs inutilisés depuis plus de 180 jours**
+
+*Enabled user accounts unused for more than 180 days*
+
+| | |
+|---|---|
+| Sévérité | faible |
+| Niveau ANSSI | 3 |
+| Poids | 3 |
+| Statut | stable (révision 1) |
+| Collection | `users` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln1_user_accounts_dormant` (related) ; MITRE ATT&CK T1078.002 |
+
+Un compte utilisateur non privilégié reste activé sans connexion depuis plus de 180 jours. Personne ne remarque son utilisation par un attaquant. Les comptes privilégiés relèvent de RMP-PRIV-004. lastLogonTimestamp est répliqué avec une précision d'environ 14 jours.
+
+Condition :
+
+```
+obj.enabled && !obj.privileged && !obj.isManagedServiceAccount
+&& obj.rid != 501 && obj.rid != 502
+&& (obj.lastLogonDays > 180 || (obj.lastLogonDays < 0 && obj.createdDays > 180))
+```
+
+**Correction** (effort 2) : Désactiver les comptes inutilisés, puis les supprimer après une période de garde.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-018 - Désactive les comptes utilisateur inactifs indiqués.
+.DESCRIPTION
+    Simulation par défaut ; retour arrière : Enable-ADAccount.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+foreach ($sam in $SamAccountName) {
+    $o = Get-ADUser -Identity $sam -Server $Server -Properties LastLogonDate
+    Write-Host "[$sam] dernière connexion : $($o.LastLogonDate)"
+    if ($PSCmdlet.ShouldProcess($o.DistinguishedName, 'Désactiver le compte')) {
+        Disable-ADAccount -Identity $o -Server $Server
+    }
+}
+```
+
+</details>
+
+### RMP-PRIV-019
+
+**Comptes d'ordinateur actifs inutilisés depuis plus de 180 jours**
+
+*Enabled computer accounts unused for more than 180 days*
+
+| | |
+|---|---|
+| Sévérité | faible |
+| Niveau ANSSI | 3 |
+| Poids | 3 |
+| Statut | stable (révision 1) |
+| Collection | `computers` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln3_password_change_inactive_servers` (related) ; MITRE ATT&CK T1078.002 |
+
+Un compte d'ordinateur reste activé sans authentification depuis plus de 180 jours : machine retirée dont le compte, et son secret, restent utilisables. Les contrôleurs de domaine sont exclus.
+
+Condition :
+
+```
+obj.enabled && !obj.domainController
+&& (obj.lastLogonDays > 180 || (obj.lastLogonDays < 0 && obj.createdDays > 180))
+```
+
+**Correction** (effort 2) : Désactiver les comptes des machines retirées, puis les supprimer après une période de garde.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PRIV-019 - Désactive les comptes d'ordinateur inactifs indiqués.
+.DESCRIPTION
+    Simulation par défaut ; retour arrière : Enable-ADAccount.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [Parameter(Mandatory = $true)] [string[]] $SamAccountName,
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+foreach ($sam in $SamAccountName) {
+    $o = Get-ADComputer -Identity $sam -Server $Server -Properties LastLogonDate
+    Write-Host "[$sam] dernière connexion : $($o.LastLogonDate)"
+    if ($PSCmdlet.ShouldProcess($o.DistinguishedName, 'Désactiver le compte d''ordinateur')) {
+        Disable-ADAccount -Identity $o -Server $Server
+    }
+}
 ```
 
 </details>
@@ -6996,6 +7228,57 @@ if ($Backup) {
 
 </details>
 
+### RMP-PROTO-041
+
+**Contrôleur de domaine sous un système hors support**
+
+*Domain controller running an unsupported operating system*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 8 |
+| Statut | stable (révision 1) |
+| Collection | `computers` |
+| Sources requises | `ldap` |
+| Références | ANSSI `vuln1_warning_dc_obsolete` (related) ; MITRE ATT&CK T1210 ; <https://learn.microsoft.com/lifecycle/faq/windows> |
+
+Un contrôleur de domaine actif exécute une version de Windows Server dont le support Microsoft est terminé à la date de la collecte : les failles publiées depuis ne sont plus corrigées sur la machine qui détient tous les secrets du domaine. Les mises à jour étendues (ESU) ne sont pas visibles dans l'annuaire.
+
+Condition :
+
+```
+obj.enabled && obj.domainController && obj.osUnsupported
+```
+
+**Correction** (effort 3) : Installer un contrôleur de domaine sous une version supportée, transférer les rôles, puis rétrograder l'ancien. Si la machine est couverte par des mises à jour étendues (ESU), le déclarer dans une exception datée.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-041 - Liste les DC et les rôles FSMO avant remplacement.
+.DESCRIPTION
+    Lecture seule : aucun changement.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+Get-ADDomainController -Filter * -Server $Server |
+    Select-Object HostName, OperatingSystem, OperatingSystemVersion, OperationMasterRoles
+```
+
+</details>
+
 ### RMP-AUDIT-005
 
 **SACL de la racine du domaine sans audit des accès critiques**
@@ -8601,6 +8884,59 @@ if ($PSCmdlet.ShouldProcess($GpoName, "UseLogonCredential = 0")) {
     Set-GPRegistryValue -Name $GpoName -Key $key -ValueName 'UseLogonCredential' -Type DWord -Value 0 | Out-Null
     Write-Host "UseLogonCredential = 0 écrit dans la GPO $GpoName."
 }
+```
+
+</details>
+
+### RMP-PROTO-042
+
+**Ordinateurs actifs sous un système hors support**
+
+*Active computers running an unsupported operating system*
+
+| | |
+|---|---|
+| Sévérité | élevée |
+| Niveau ANSSI | 2 |
+| Poids | 5 |
+| Statut | stable (révision 1) |
+| Collection | `computers` |
+| Sources requises | `ldap` |
+| Références | MITRE ATT&CK T1210 ; <https://learn.microsoft.com/lifecycle/faq/windows> |
+
+Un serveur membre ou un poste actif (connecté depuis moins de 180 jours, ou créé récemment) exécute une version de Windows dont le support Microsoft est terminé à la date de la collecte. Les mises à jour étendues (ESU) ne sont pas visibles dans l'annuaire ; un système non Windows ou de build inconnu n'est pas signalé.
+
+Condition :
+
+```
+obj.enabled && !obj.domainController && obj.osUnsupported
+&& obj.lastLogonDays <= 180 && !(obj.lastLogonDays < 0 && obj.createdDays > 180)
+```
+
+**Correction** (effort 3) : Migrer ou retirer ces machines. Celles qui doivent rester : les isoler, interdire l'ouverture de session des comptes privilégiés et le déclarer par une exception datée.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-042 - Inventaire des systèmes des ordinateurs actifs.
+.DESCRIPTION
+    Lecture seule : aucun changement.
+#>
+[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+param(
+    [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+    [switch] $Apply
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+Get-ADComputer -Filter 'Enabled -eq $true' -Server $Server -Properties OperatingSystem, OperatingSystemVersion, LastLogonDate |
+    Sort-Object OperatingSystem, OperatingSystemVersion |
+    Select-Object Name, OperatingSystem, OperatingSystemVersion, LastLogonDate
 ```
 
 </details>
