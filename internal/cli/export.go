@@ -18,19 +18,19 @@ import (
 
 func newExportCommand(a *app) *cobra.Command {
 	var tier0OUs, tier1OUs, tier2OUs, emergency []string
-	var domain, identity, pester, sigma string
+	var domain, identity, pester, sigma, graph string
 	cmd := &cobra.Command{
 		Use:   "export <snapshot.json>",
-		Short: "Génère tests Pester et règles Sigma pour les chemins vers le Tier 0",
+		Short: "Génère graphe interactif, tests Pester et règles Sigma des chemins vers le Tier 0",
 		Long: `Pour chaque chemin certain vers le Tier 0 : un test Pester qui échoue tant
 que le chemin reste ouvert, et des règles Sigma qui signalent son utilisation.
 Rien n'est lu ni écrit dans l'annuaire.
 
-  rempart export snap.json --pester chemins.Tests.ps1 --sigma regles-sigma`,
+  rempart export snap.json --graph graphe.html --pester chemins.Tests.ps1 --sigma regles-sigma`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if pester == "" && sigma == "" {
-				return newUsageError("indiquer --pester <fichier>, --sigma <dossier> ou les deux")
+			if pester == "" && sigma == "" && graph == "" {
+				return newUsageError("indiquer au moins une sortie : --graph, --pester ou --sigma")
 			}
 			opener := &inputOpener{identity: identity, secrets: a.secrets()}
 			in, err := opener.open(args[0])
@@ -58,6 +58,16 @@ Rien n'est lu ni écrit dans l'annuaire.
 				}
 				fmt.Fprintf(out, "Tests Pester : %s (%d chemin(s) testé(s))\n", pester, set.Checkable())
 			}
+			if graph != "" {
+				var b bytes.Buffer
+				if err := set.WriteGraph(&b); err != nil {
+					return err
+				}
+				if err := os.WriteFile(graph, b.Bytes(), 0o600); err != nil {
+					return fmt.Errorf("--graph : %w", err)
+				}
+				fmt.Fprintf(out, "Graphe interactif : %s\n", graph)
+			}
 			if sigma != "" {
 				list, err := set.SigmaRules()
 				if err != nil {
@@ -77,6 +87,7 @@ Rien n'est lu ni écrit dans l'annuaire.
 		},
 	}
 	fl := cmd.Flags()
+	fl.StringVar(&graph, "graph", "", "graphe interactif hors ligne à écrire (fichier HTML)")
 	fl.StringVar(&pester, "pester", "", "fichier de tests Pester à écrire (.Tests.ps1)")
 	fl.StringVar(&sigma, "sigma", "", "dossier où écrire les règles Sigma")
 	fl.StringVar(&domain, "domain", "", "collecte de forêt : domaine à exporter")

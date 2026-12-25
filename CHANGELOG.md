@@ -3,6 +3,26 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.1.0-alpha.2]
+
+### Ajouté
+
+- `rempart export --graph <graphe.html>` : graphe interactif des chemins certains vers le
+  Tier 0, en un seul fichier sans ressource externe. Un clic coupe un droit ou une
+  appartenance à l'écran, recompte les comptes exposés et donne la commande `simulate`
+  correspondante. Les GPO, UO et conteneurs que personne ne contrôle ne sont pas dessinés.
+- `rempart timestamp request` et `rempart timestamp verify` : horodatage RFC 3161 d'un
+  rapport ou d'un snapshot, par échange de fichiers avec une autorité de temps.
+
+### Limites
+
+- Le graphe ne calcule pas de score : `simulate` reste la référence. Les délégations, AD CS,
+  l'héritage et les GPO sont affichés mais ne se coupent pas. Au-delà de 300 nœuds, seuls les
+  plus proches du Tier 0 sont dessinés.
+- L'horodatage suppose une autorité de temps (AD CS n'en fournit pas). La révocation de son
+  certificat n'est pas vérifiée, et un jeton d'une autorité interne n'est pas un horodatage
+  qualifié au sens eIDAS.
+
 ## [3.1.0-alpha.1]
 
 ### Ajouté

@@ -135,3 +135,79 @@ func TestSigma(t *testing.T) {
 		t.Error("export instable")
 	}
 }
+
+// Une GPO que personne ne contrôle atteint le Tier 0 et s'applique à des
+// comptes : elle ne doit pas être dessinée.
+func TestGraphOmitsUncontrolledStructure(t *testing.T) {
+	snap := lab(t)
+	er := enrich.BuildWith(snap, snap.Meta.StartedAt, enrich.Options{})
+	before := er.AttackGraph()
+	var from, to *enrich.Principal
+	for _, e := range er.ControlEdges {
+		from, to = e.Trustee, e.Target
+	}
+	gpo := &enrich.Principal{SID: "gpo:libre", Name: "GPO libre", Kind: "gpo"}
+	er.HopEdges = append(er.HopEdges,
+		enrich.ControlEdge{Trustee: gpo, Target: to, Kind: enrich.EdgeGPO},
+		enrich.ControlEdge{Trustee: gpo, Target: from, Kind: enrich.EdgeGPO})
+	after := er.AttackGraph()
+	if len(after.Nodes) != len(before.Nodes) || len(after.Edges) != len(before.Edges) {
+		t.Errorf("structure dessinée : %d/%d nœuds, %d/%d liens", len(after.Nodes), len(before.Nodes), len(after.Edges), len(before.Edges))
+	}
+}
+
+func TestGraph(t *testing.T) {
+	snap := lab(t)
+	er := enrich.BuildWith(snap, snap.Meta.StartedAt, enrich.Options{})
+	d := graphOf("corp.test", er.AttackGraph())
+	// Le graphe compte les mêmes comptes que l'exposition du Tier 0.
+	reach := map[int]bool{}
+	for i, n := range d.Nodes {
+		reach[i] = n.Tier0
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, e := range d.Edges {
+			if reach[e.To] && !reach[e.From] {
+				reach[e.From], changed = true, true
+			}
+		}
+	}
+	exposed := 0
+	for i, n := range d.Nodes {
+		if reach[i] && !n.Tier0 {
+			exposed += n.Weight
+		}
+	}
+	if want := len(er.Tier0Exposure()); exposed != want || want == 0 {
+		t.Errorf("exposés : %d, attendu %d (%+v)", exposed, want, d)
+	}
+	cuts := 0
+	for _, e := range d.Edges {
+		if e.Cut != "" {
+			cuts++
+		}
+	}
+	if cuts != len(d.Edges) {
+		t.Errorf("liens coupables : %d sur %d", cuts, len(d.Edges))
+	}
+	var b bytes.Buffer
+	d.Nodes[0].Name = "</script><script>alert(1)</script>"
+	s := Build(snap, er)
+	s.graph.Nodes[0].Name = d.Nodes[0].Name
+	if err := s.WriteGraph(&b); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "<script>alert") || strings.Contains(b.String(), "__DATA__") || strings.Contains(b.String(), "http://cdn") {
+		t.Error("page non sûre")
+	}
+	if dir := os.Getenv("RMP_PESTER_OUT"); dir != "" {
+		var page bytes.Buffer
+		if err := build(t).WriteGraph(&page); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "graph.html"), page.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
