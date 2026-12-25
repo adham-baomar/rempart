@@ -3,6 +3,23 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.1.0-alpha.1]
+
+### Ajouté
+
+- `rempart export <snapshot>` : pour chaque chemin certain vers le Tier 0, un test Pester
+  (`--pester`, Pester 3.4 ou 5, lecture seule) qui échoue tant que le chemin reste ouvert, et
+  des règles Sigma (`--sigma`) sur l'utilisation du droit par ses détenteurs et sur les
+  nouveaux membres des groupes traversés.
+
+### Limites
+
+- Les délégations Kerberos, AD CS, les groupes locaux, les droits portés par SYSVOL ou par la
+  liste des lecteurs d'un gMSA ne sont pas vérifiés par le test : ces pas sont supposés
+  présents. Un refus (Deny) n'est pas pris en compte.
+- Les règles Sigma exigent l'audit des modifications du service d'annuaire et de la gestion
+  des comptes sur les contrôleurs de domaine ; leurs listes d'auteurs datent de la collecte.
+
 ## [3.0.0] - 2026-12-25
 
 Version 3.0 : décider quoi corriger d'abord. Simulateur « what-if », plan de coupures et
