@@ -82,6 +82,8 @@ details.comp { margin-top: 12px; } details.comp summary { cursor: pointer; paddi
 .tr-new { color: var(--accent); } .tr-acc { color: var(--accent); } .tr-same { color: var(--muted); }
 .trendbox .counts { margin: 10px 0; }
 
+dl.meta code, table code { font-size: 12px; word-break: break-all; }
+
 table.paths td { vertical-align: top; }
 table.paths tr.cond { opacity: .8; }
 ol.chain { margin: 0; padding-left: 18px; }

@@ -45,6 +45,9 @@ func newDiffCommand(_ *app) *cobra.Command {
 			if (oldR.Forest == nil) != (newR.Forest == nil) {
 				return newUsageError("un rapport de forêt ne se compare qu'à un rapport de forêt (analyser le même domaine avec --domain pour comparer à un rapport de domaine)")
 			}
+			for _, msg := range report.CompareProvenance(oldR.Provenance(), newR.Provenance()) {
+				fmt.Fprintln(cmd.ErrOrStderr(), "rempart : attention,", msg)
+			}
 			var d diffResult
 			if oldR.Forest != nil {
 				if newR.Forest.Forest.CollectedAt.Before(oldR.Forest.Forest.CollectedAt) {

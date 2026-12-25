@@ -87,6 +87,8 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			prov := report.NewProvenance(opener.read, loaded)
+			prov.EmergencyAccounts, prov.Tier0OUs, prov.Tier1OUs, prov.Tier2OUs = emergency, tier0OUs, tier1OUs, tier2OUs
 			var exc *excContext
 			if exceptionsPath != "" {
 				known := map[string]bool{}
@@ -106,6 +108,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 					return newUsageError("%v", err)
 				}
 				// Les exceptions RMP-ENT sont celles de « rempart merge ».
+				prov.ExceptionsSHA256 = set.SHA256
 				set = set.Filter(func(rule string) bool { return !rules.IsEnterprise(rule) })
 				exc = &excContext{set: set, source: exceptionsPath, now: now}
 			}
@@ -121,7 +124,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 				if len(tier0OUs)+len(tier1OUs)+len(tier2OUs) > 0 {
 					return newUsageError("--tier0-ou, --tier1-ou et --tier2-ou portent sur un seul domaine : ajouter --domain")
 				}
-				return analyzeForest(out, cmd.ErrOrStderr(), in.Forest, engine, eopts, files, format, exc, base)
+				return analyzeForest(out, cmd.ErrOrStderr(), in.Forest, engine, eopts, files, format, exc, base, prov)
 			}
 
 			snap, err := in.Select(domain)
@@ -129,6 +132,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 				return newUsageError("%v", err)
 			}
 			a := analyzeOne(snap, engine, eopts, exc, false)
+			a.rep.Provenance = prov
 			var trend *report.Diff
 			if base != nil {
 				if trend, err = attachDomainBaseline(a.rep, base, cmd.ErrOrStderr()); err != nil {
@@ -153,6 +157,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 				printTrend(out, trend)
 				fmt.Fprintln(out)
 			}
+			printProvenance(out, prov)
 			printTiering(out, a.er.Tiering)
 			printFindings(out, snap, a.findings, a.er.Warnings, a.acc)
 			files.print(out, csvRows(a.rep), report.MatrixRows(a.rep, nil))
@@ -411,6 +416,18 @@ func printTiering(w io.Writer, t *enrich.Tiering) {
 	}
 	if len(t.Tier0Hosts) > 0 {
 		fmt.Fprintf(w, "  Autorités de certification (Tier 0) : %s\n", strings.Join(t.Tier0Hosts, ", "))
+	}
+	fmt.Fprintln(w)
+}
+
+// printProvenance affiche les empreintes et signale un catalogue modifié.
+func printProvenance(w io.Writer, p *report.Provenance) {
+	for _, in := range p.Inputs {
+		fmt.Fprintf(w, "Fichier analysé : %s (SHA-256 %s)\n", in.Name, in.SHA256)
+	}
+	fmt.Fprintf(w, "Catalogue : %d règles (SHA-256 %s)\n", p.Catalogue.Rules, p.Catalogue.SHA256)
+	for _, msg := range p.Warnings() {
+		fmt.Fprintf(w, "avertissement : %s\n", msg)
 	}
 	fmt.Fprintln(w)
 }

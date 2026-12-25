@@ -33,6 +33,7 @@ th{background:#f6f8fa}.critical{color:#b42318;font-weight:600}.high{color:#c4320
 .low{color:#57606a}h1{margin-bottom:0}.muted{color:#57606a}</style></head><body>
 <h1>Rapport d'entreprise</h1>
 <p class="muted">{{.Tool}} · {{.GeneratedAt.Format "2006-01-02 15:04"}} UTC · maillon faible : <b>{{.Weakest}}</b></p>
+{{with .Provenance}}{{range .Warnings}}<p class="high" role="alert">{{.}}</p>{{end}}{{end}}
 <h2>Forêts</h2>
 <table><tr><th>Forêt</th><th>Score</th><th>Niveau</th><th>Domaine le plus faible</th><th>Domaines</th></tr>
 {{range .Forests}}<tr><td>{{.Root}}</td><td>{{pts .Score}}/100{{if .Indicative}} (indicatif){{end}}</td><td>{{.Level}}/5</td><td>{{.Weakest}}</td><td>{{range $i, $d := .Domains}}{{if $i}}, {{end}}{{$d}}{{end}}</td></tr>{{end}}
@@ -48,6 +49,13 @@ th{background:#f6f8fa}.critical{color:#b42318;font-weight:600}.high{color:#c4320
 {{range .Compliance.Requirements}}<tr><td>{{.Framework}}</td><td>{{.ID}}</td><td>{{.Title}}</td><td>{{.Label}}</td></tr>{{end}}
 </table>
 {{range .Warnings}}<p class="muted">avertissement : {{.}}</p>{{end}}
+{{with .Provenance}}<h2>Traçabilité de la preuve</h2>
+<table><tr><th>Élément</th><th>SHA-256</th></tr>
+{{range .Inputs}}<tr><td>{{.Name}}{{if .Encrypted}} (chiffré){{end}}</td><td><code>{{.SHA256}}</code></td></tr>{{end}}
+<tr><td>Catalogue ({{.Catalogue.Rules}} règles)</td><td><code>{{.Catalogue.SHA256}}</code></td></tr>
+{{with .ExceptionsSHA256}}<tr><td>Exceptions</td><td><code>{{.}}</code></td></tr>{{end}}
+</table>
+{{with .EmergencyAccounts}}<p class="muted">Comptes de secours déclarés : {{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}</p>{{end}}{{end}}
 </body></html>
 `))
 

@@ -3,6 +3,25 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.2.0-alpha.1]
+
+Étape 1 de la v2.2 : rapport traçable.
+
+### Ajouté
+
+- Bloc `provenance` des rapports (JSON, HTML, SARIF, rapport de forêt et d'entreprise) : SHA-256
+  des fichiers analysés (tels que sur le disque, chiffrés ou non), du catalogue de règles et du
+  fichier d'exceptions, comptes de secours et UO de tiering imposées.
+- Avertissement visible (HTML, texte, `diff`) quand `--rules-dir` remplace ou ajoute des règles,
+  avec leur identifiant et leur empreinte.
+- `rempart version` affiche l'empreinte du catalogue intégré.
+
+### Limites connues
+
+- Ces empreintes ne protègent pas contre la réécriture du rapport lui-même : la signature
+  est l'étape suivante.
+- L'empreinte du catalogue couvre les fichiers de règles, pas le code qui les évalue.
+
 ## [2.1.0] - 2026-12-23
 
 Version 2.1 : chiffrement des snapshots, signature des versions, chemins à travers les approbations,

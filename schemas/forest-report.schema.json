@@ -6,6 +6,7 @@
   "type": "object",
   "required": ["report_version", "kind", "tool", "generated_at", "forest", "score", "forest_wide", "domains"],
   "properties": {
+    "provenance": {"type": "object", "required": ["inputs", "catalogue"], "properties": {"inputs": {"type": "array", "items": {"type": "object", "required": ["name", "sha256"], "properties": {"name": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "encrypted": {"type": "boolean"}}}}, "catalogue": {"type": "object", "required": ["sha256", "rules"], "properties": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "rules": {"type": "integer", "minimum": 0}, "added": {"type": "array", "items": {"type": "object", "required": ["id", "file", "sha256"]}}, "replaced": {"type": "array", "items": {"type": "object", "required": ["id", "file", "sha256"]}}}}, "exceptions_sha256": {"type": "string"}, "emergency_accounts": {"type": "array", "items": {"type": "string"}}, "tier0_ous": {"type": "array", "items": {"type": "string"}}, "tier1_ous": {"type": "array", "items": {"type": "string"}}, "tier2_ous": {"type": "array", "items": {"type": "string"}}}},
     "report_version": { "const": 1 },
     "kind": { "const": "forest" },
     "tool": {

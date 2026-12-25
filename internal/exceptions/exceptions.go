@@ -100,6 +100,8 @@ type Ref struct {
 // Set est un fichier d'exceptions validé.
 type Set struct {
 	Items []Exception
+	// SHA256 est l'empreinte du fichier lu (traçabilité du rapport).
+	SHA256 string
 }
 
 // Load lit et valide le fichier. known liste les règles chargées (une règle
@@ -233,7 +235,7 @@ func Parse(data []byte, known map[string]bool, now time.Time) (*Set, error) {
 // Filter garde les exceptions dont la règle satisfait keep : « analyze » et
 // « merge » partagent un même fichier et n'en traitent chacun qu'une partie.
 func (s *Set) Filter(keep func(rule string) bool) *Set {
-	out := &Set{}
+	out := &Set{SHA256: s.SHA256}
 	for _, e := range s.Items {
 		if keep(e.Rule) {
 			out.Items = append(out.Items, e)

@@ -55,6 +55,9 @@ type Report struct {
 	// score où les défauts acceptés ne comptent pas.
 	Exceptions          *ExceptionsSection `json:"exceptions,omitempty"`
 	ScoreWithExceptions *scoring.Result    `json:"score_with_exceptions,omitempty"`
+	// Provenance : empreintes des fichiers lus et du catalogue de règles, et
+	// options qui changent le résultat (v2.2) ; absente des rapports antérieurs.
+	Provenance *Provenance `json:"provenance,omitempty"`
 	// Trend : comparaison avec un rapport antérieur (analyze --baseline), pour
 	// le seul rapport HTML. Jamais écrite dans le JSON : le rapport reste le
 	// même avec ou sans baseline.

@@ -7,10 +7,13 @@ package cli
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -18,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/adham-baomar/rempart/internal/model"
+	"github.com/adham-baomar/rempart/internal/report"
 	"github.com/adham-baomar/rempart/internal/snapcrypt"
 )
 
@@ -115,6 +119,8 @@ type inputOpener struct {
 	identity string
 	secrets  secretSource
 	ids      []age.Identity
+	// read : empreinte de chaque fichier lu, dans l'ordre.
+	read []report.InputFile
 }
 
 func (o *inputOpener) open(path string) (model.Input, error) {
@@ -123,9 +129,14 @@ func (o *inputOpener) open(path string) (model.Input, error) {
 		return model.Input{}, newUsageError("snapshot illisible : %v", err)
 	}
 	defer f.Close()
-	br := bufio.NewReader(f)
+	// L'empreinte porte sur le fichier tel qu'il est sur le disque (chiffré ou
+	// non) : sha256sum et Get-FileHash la recalculent.
+	sum := sha256.New()
+	br := bufio.NewReader(io.TeeReader(f, sum))
 	var r io.Reader = br
+	encrypted := false
 	if snapcrypt.IsEncrypted(br) {
+		encrypted = true
 		if o.identity == "" {
 			return model.Input{}, newUsageError("%s est chiffré : indiquer la clé privée avec --identity", path)
 		}
@@ -138,7 +149,16 @@ func (o *inputOpener) open(path string) (model.Input, error) {
 			return model.Input{}, newUsageError("%s : %v", path, err)
 		}
 	}
-	return model.ReadInput(r)
+	in, err := model.ReadInput(r)
+	if err != nil {
+		return in, err
+	}
+	// Ce que le décodeur n'a pas consommé entre aussi dans l'empreinte.
+	if _, err := io.Copy(io.Discard, br); err != nil {
+		return model.Input{}, fmt.Errorf("%s : %w", path, err)
+	}
+	o.read = append(o.read, report.InputFile{Name: filepath.Base(path), SHA256: hex.EncodeToString(sum.Sum(nil)), Encrypted: encrypted})
+	return in, nil
 }
 
 func (o *inputOpener) passphrase() (string, error) {

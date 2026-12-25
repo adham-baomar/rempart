@@ -48,7 +48,8 @@ type ForestReport struct {
 	// ForestWide : constats AD CS regroupés pour toute la forêt.
 	ForestWide []SharedFinding `json:"forest_wide"`
 	// Domains : rapport complet de chaque domaine collecté.
-	Domains []*Report `json:"domains"`
+	Domains    []*Report   `json:"domains"`
+	Provenance *Provenance `json:"provenance,omitempty"`
 	// Trend : comparaison avec un rapport de forêt antérieur (analyze --baseline),
 	// pour le seul rapport HTML ; absente du JSON.
 	Trend *ForestDiff `json:"-"`
