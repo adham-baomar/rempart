@@ -36,7 +36,7 @@ import (
 var severityOrder = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 func newAnalyzeCommand(a *app) *cobra.Command {
-	var rulesDir, format, output, htmlOut, sarifOut, csvOut, csvDelim, matrixOut, exceptionsPath, baselinePath string
+	var rulesDir, format, output, htmlOut, sarifOut, csvOut, csvDelim, matrixOut, exceptionsPath, signersPath, baselinePath string
 	var tier0OUs, tier1OUs, tier2OUs, emergency []string
 	var csvNoBOM bool
 	var domain, identity string
@@ -90,6 +90,10 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			prov := report.NewProvenance(opener.read, loaded)
 			prov.EmergencyAccounts, prov.Tier0OUs, prov.Tier1OUs, prov.Tier2OUs = emergency, tier0OUs, tier1OUs, tier2OUs
 			var exc *excContext
+			signers, err := exceptionSigners(signersPath, exceptionsPath)
+			if err != nil {
+				return err
+			}
 			if exceptionsPath != "" {
 				known := map[string]bool{}
 				for _, r := range loaded {
@@ -103,12 +107,13 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 					known[r.ID] = true
 				}
 				now := time.Now()
-				set, err := exceptions.Load(exceptionsPath, known, now)
+				set, err := exceptions.LoadSigned(exceptionsPath, signers, known, now)
 				if err != nil {
 					return newUsageError("%v", err)
 				}
 				// Les exceptions RMP-ENT sont celles de « rempart merge ».
 				prov.ExceptionsSHA256 = set.SHA256
+				prov.ExceptionsSignedBy, prov.ExceptionsKey = set.SignedBy, set.SignerKey
 				set = set.Filter(func(rule string) bool { return !rules.IsEnterprise(rule) })
 				exc = &excContext{set: set, source: exceptionsPath, now: now}
 			}
@@ -179,6 +184,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 	fl.StringVar(&matrixOut, "matrix-csv", "", "écrire aussi la matrice de conformité (exigence, règle, preuve, statut) au format CSV dans ce fichier (droits 0600)")
 	fl.StringVar(&identity, "identity", "", identityHelp)
 	fl.StringVar(&exceptionsPath, "exceptions", "", "fichier exceptions.yaml : défauts connus et acceptés (règle + objets nommés, justification, approbateur, date, échéance 12 mois au plus) ; ils sortent du score « avec exceptions » mais restent listés")
+	fl.StringVar(&signersPath, "exceptions-signers", "", signersHelp)
 	fl.StringVar(&baselinePath, "baseline", "", "rapport JSON d'un audit précédent (analyze -o) : le rapport HTML affiche la tendance (flèche par règle et par exigence, score avant/après, défauts apparus et corrigés) ; sans cette option, rien ne change")
 	fl.StringVar(&csvDelim, "csv-delimiter", ";", "séparateur CSV : ; (Excel en français), , ou tab")
 	fl.BoolVar(&csvNoBOM, "csv-no-bom", false, "ne pas écrire le BOM UTF-8 en tête du CSV (Excel en a besoin pour les accents)")
@@ -429,6 +435,9 @@ func printProvenance(w io.Writer, p *report.Provenance) {
 		fmt.Fprintf(w, "Fichier analysé : %s (SHA-256 %s)\n", in.Name, in.SHA256)
 	}
 	fmt.Fprintf(w, "Catalogue : %d règles (SHA-256 %s)\n", p.Catalogue.Rules, p.Catalogue.SHA256)
+	if s := p.ExceptionsSignature(); s != "" {
+		fmt.Fprintf(w, "Signature : %s\n", s)
+	}
 	for _, msg := range p.Warnings() {
 		fmt.Fprintf(w, "avertissement : %s\n", msg)
 	}

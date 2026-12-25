@@ -200,3 +200,25 @@ func verifyFile(path string, signers []evidence.Signer) (evidence.Signer, eviden
 	s, err := evidence.Verify(sig, d, signers)
 	return s, d, err
 }
+
+const signersHelp = "clé publique (.pub) ou liste allowed_signers : exige une signature valide de --exceptions (<fichier>.sig, « rempart sign »), sinon l'analyse s'arrête"
+
+// exceptionSigners lit les signataires autorisés des exceptions ; nil sans
+// --exceptions-signers.
+func exceptionSigners(path, exceptionsPath string) ([]evidence.Signer, error) {
+	if path == "" {
+		return nil, nil
+	}
+	if exceptionsPath == "" {
+		return nil, newUsageError("--exceptions-signers s'emploie avec --exceptions")
+	}
+	data, err := readLimited(path, 1<<20)
+	if err != nil {
+		return nil, newUsageError("signataires des exceptions : %v", err)
+	}
+	signers, err := evidence.ParseSigners(data)
+	if err != nil {
+		return nil, newUsageError("signataires des exceptions : %v", err)
+	}
+	return signers, nil
+}
