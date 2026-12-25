@@ -255,7 +255,7 @@ func executiveOf(a analysis, engine *rules.Engine, eopts enrich.Options) *report
 		return r.er, r.rep
 	})
 	for _, s := range plan.Steps {
-		x.Cuts = append(x.Cuts, report.ExecutiveCut{Action: s.Description, Exposed: s.Exposed, Score: s.Score})
+		x.Cuts = append(x.Cuts, report.ExecutiveCut{Action: s.Action, Exposed: s.Exposed, Score: s.Score})
 	}
 	x.PathsLeft = len(plan.Remaining)
 	return x
