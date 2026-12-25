@@ -756,6 +756,7 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	if webOK {
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceHTTPCA)
 	}
+	snap.Meta.Probes = activeProbes(opts)
 	snap.Meta.Duration = now().Sub(started)
 
 	if failed == 3 {
@@ -833,4 +834,19 @@ func collectPasswordMetadata(ctx context.Context, sess Session, snap *model.Snap
 		}
 	}
 	return len(dns) == 0 || len(meta) > 0, nil
+}
+
+// activeProbes liste les sondes actives demandées à cette collecte.
+func activeProbes(o Options) []string {
+	out := []string{}
+	if o.WebEnrollment.Enabled {
+		out = append(out, "web")
+	}
+	if o.PKIHTTP.Enabled {
+		out = append(out, "pki")
+	}
+	if o.RPCCoercion.Enabled {
+		out = append(out, "rpc")
+	}
+	return out
 }

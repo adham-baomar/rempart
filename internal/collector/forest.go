@@ -185,6 +185,8 @@ func shareForestWide(first, snap *model.Snapshot) {
 			snap.Meta.Stats["ca_registry"] = first.Meta.Stats["ca_registry"]
 		}
 	}
+	// Les sondes sont celles de la demande, faite une fois pour la forêt.
+	snap.Meta.Probes = first.Meta.Probes
 	if first.Meta.HasSource(model.SourceHTTPCA) {
 		snap.ADCS.WebEnrollment = first.ADCS.WebEnrollment
 		snap.Meta.Sources = append(snap.Meta.Sources, model.SourceHTTPCA)

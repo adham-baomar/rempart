@@ -104,7 +104,7 @@ Pour une forêt de plusieurs domaines, avec le test des interfaces RPC de coerci
 compte de secours déclaré (exclu des règles TIER, contrôlé par RMP-PRIV-015) :
 
 ```powershell
-.\rempart.exe collect --domain corp.example --auth sspi --forest --rpc-coercion-probe
+.\rempart.exe collect --domain corp.example --auth sspi --forest --probe all
 .\rempart.exe analyze .\rempart-foret-corp.example-20261215-101500.json -o rapport.json --html rapport.html --emergency-account brk-glass-t0
 ```
 
@@ -180,8 +180,8 @@ session :
   identifiants (`/certsrv/`) pour lire les schémas d'authentification proposés. Sous
   Windows avec `--auth sspi`, quand le certificat HTTPS est valide, deux jetons Kerberos de
   la session courante (avec et sans liaison de canal) vérifient si la protection étendue
-  (EPA) est exigée ; aucune demande de certificat n'est faite. Désactivable avec
-  `--no-web-enrollment`.
+  (EPA) est exigée ; aucune demande de certificat n'est faite. Seulement avec
+  `--probe web`.
 - **Registre des contrôleurs de domaine** (signature LDAP, liaison de canal,
   LmCompatibilityLevel, NoLMHash, sécurité de session et audit NTLM, RunAsPPL, signature SMB,
   type de démarrage du Spouleur, blindage Kerberos, mappage des certificats KB5014754 et
@@ -192,7 +192,7 @@ session :
   `--no-dc-registry`.
 
 - **Interfaces RPC de coercition** (MS-EFSR, MS-DFSNM), seulement avec
-  `--rpc-coercion-probe` : une requête de liaison DCE/RPC par canal nommé sur chaque DC,
+  `--probe rpc` : une requête de liaison DCE/RPC par canal nommé sur chaque DC,
   sans aucun appel de méthode. Un compte du domaine suffit en principe ; les filtres RPC
   persistants lus dans le registre des DC sont pris en compte.
 
@@ -207,9 +207,12 @@ autorités est déduit des fichiers `audit.csv` des GPO qui s'appliquent à eux.
 
 **Points HTTP de la PKI** (CDP, AIA, OCSP) : Rempart envoie des requêtes GET sans
 identifiants ni proxy aux URL publiées dans les certificats d'autorité et dans le registre
-des autorités, puis vérifie les CRL, certificats et réponses OCSP obtenus. Désactivable
-avec `--no-pki-http`, par exemple quand le poste de collecte n'a pas le droit de joindre
-ces serveurs.
+des autorités, puis vérifie les CRL, certificats et réponses OCSP obtenus. Seulement avec
+`--probe pki`.
+
+**Aucune sonde active n'est émise par défaut.** `--probe web,pki,rpc` (ou `all`) les
+demande ; `--strict-passive` fait échouer la commande si l'une d'elles est demandée. Détail
+des flux : [guide de prise en main](docs/QUICKSTART.md#sondes-actives-et-flux-émis).
 
 Les serveurs membres et les postes de travail ne sont pas interrogés : leur durcissement
 (NTLM, protection de LSA, Credential Guard) est déduit des GPO qui s'appliquent à eux
@@ -227,7 +230,7 @@ comptent pas dans le score. Elles ne sont jamais comptées comme conformes.
 
 | Commande | Rôle |
 |---|---|
-| `rempart collect` | Collecte en lecture seule et écrit un snapshot JSON réservé au compte courant. `--forest` collecte tous les domaines de la forêt dans un seul fichier `rempart-foret-<racine>-<date>.json` (`--domain-server domaine=DC` pour imposer un DC). `--rpc-coercion-probe` teste les interfaces RPC de coercition des DC ; `--collect-sacl` lit les SACL des objets sensibles (RMP-AUDIT-005 à 007, compte avec `SeSecurityPrivilege`) ; `--no-pki-http`, `--no-web-enrollment`, `--no-ca-registry`, `--no-dc-registry`, `--no-gpo-content`, `--no-sysvol`, `--no-acl` désactivent une collecte. |
+| `rempart collect` | Collecte en lecture seule et écrit un snapshot JSON réservé au compte courant. `--forest` collecte tous les domaines de la forêt dans un seul fichier `rempart-foret-<racine>-<date>.json` (`--domain-server domaine=DC` pour imposer un DC). `--probe web,pki,rpc` émet les sondes actives, désactivées par défaut (`--strict-passive` les interdit) ; `--collect-sacl` lit les SACL des objets sensibles (RMP-AUDIT-005 à 007, compte avec `SeSecurityPrivilege`) ; `--no-ca-registry`, `--no-dc-registry`, `--no-gpo-content`, `--no-sysvol`, `--no-acl` désactivent une collecte. |
 | `rempart inspect <snapshot>` | Affiche les données enrichies : comptes privilégiés, tiering détecté (UO, objets et serveurs Tier 1, chemins vers le Tier 1), autorités, modèles. Sur une collecte de forêt : liste des domaines puis chaque domaine (`--domain` pour n'en afficher qu'un). |
 | `rempart keygen` | Crée la paire de clés qui chiffre les snapshots : `collect --encrypt-to rempart-cle.txt.pub` chiffre (le poste de collecte ne peut pas relire), `analyze`, `inspect` et `merge` lisent avec `--identity rempart-cle.txt`. Format [age](https://age-encryption.org), clés hybrides X25519 + ML-KEM-768. La phrase de passe est demandée au terminal ou lue dans `RMP_KEY_PASSPHRASE`. Les rapports restent en clair. |
 | `rempart sign <fichier>… --key <clé>` | Signe des preuves (snapshot, rapports) avec la clé Ed25519 de l'auditeur (`keygen --sign`, ou une clé `ssh-keygen`) : écrit `<fichier>.sig`. |

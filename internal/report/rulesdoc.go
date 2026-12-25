@@ -93,7 +93,7 @@ func WriteRulesMarkdown(w io.Writer, rs []*rules.Rule) error {
 	b.WriteString("| `smb_gpo_content` | contenu des GPO dans SYSVOL (préférences…) | Windows, `--auth sspi`, sauf `--no-gpo-content` |\n")
 	b.WriteString("| `rpc_registry` | registre des autorités de certification | Windows, `--auth sspi`, sauf `--no-ca-registry` |\n")
 	b.WriteString("| `rpc_dc_registry` | registre des contrôleurs de domaine (durcissement, mappage des certificats, filtres RPC) | Windows, `--auth sspi`, sauf `--no-dc-registry` |\n")
-	b.WriteString("| `rpc_coercion` | liaison des interfaces RPC de coercition (MS-EFSR, MS-DFSNM) sur les DC | Windows, `--auth sspi`, avec `--rpc-coercion-probe` |\n")
+	b.WriteString("| `rpc_coercion` | liaison des interfaces RPC de coercition (MS-EFSR, MS-DFSNM) sur les DC | Windows, `--auth sspi`, avec `--probe rpc` |\n")
 	b.WriteString("| `ldap_forest` | domaines de la forêt et leurs DC (partition de configuration) | toujours (v1.7 et suivantes) |\n")
 	b.WriteString("| `ldap_authn` | silos et stratégies d'authentification | toujours (v1.8 et suivantes) |\n")
 	b.WriteString("| `ldap_sites` | sous-réseaux AD et adresses des DC (résolues par DNS) | toujours (v2.3 et suivantes) |\n")
@@ -103,8 +103,8 @@ func WriteRulesMarkdown(w io.Writer, rs []*rules.Rule) error {
 	b.WriteString("| `ldap_dmsa` | succession des dMSA (msDS-ManagedAccountPrecededByLink) | toujours (v2.4 et suivantes) |\n")
 	b.WriteString("| `ldap_pwdmeta` | dates de réplication du mot de passe des comptes privilégiés (jamais le mot de passe) | toujours (v2.4 et suivantes) |\n")
 	b.WriteString("| `ldap_cdp` | CRL publiées dans l'annuaire (CN=CDP) | toujours (v1.8 et suivantes) |\n")
-	b.WriteString("| `http_ca` | inscription web AD CS (/certsrv/, CES) | sauf `--no-web-enrollment` |\n")
-	b.WriteString("| `http_pki` | points HTTP de CDP, AIA et OCSP | sauf `--no-pki-http` (v1.8 et suivantes) |\n\n")
+	b.WriteString("| `http_ca` | inscription web AD CS (/certsrv/, CES) | avec `--probe web` (v3.2) |\n")
+	b.WriteString("| `http_pki` | points HTTP de CDP, AIA et OCSP | avec `--probe pki` (v3.2) |\n\n")
 
 	b.WriteString("## Sommaire\n\n| Règle | Sévérité | Titre |\n|---|---|---|\n")
 	cat := ""

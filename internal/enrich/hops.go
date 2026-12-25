@@ -206,7 +206,7 @@ func (d *Directory) kerberosEdges(snap *model.Snapshot, dch []DCHardening, add f
 				if probed[key] {
 					e.Note = "délégation non contrainte : aucune interface de coercition RPC exposée sur " + target.p.Name + " (d'autres méthodes de coercition restent possibles)"
 				} else {
-					e.Note = "délégation non contrainte : coercition d'un DC non testée (--rpc-coercion-probe)"
+					e.Note = "délégation non contrainte : coercition d'un DC non testée (--probe rpc)"
 				}
 			}
 			add(e)

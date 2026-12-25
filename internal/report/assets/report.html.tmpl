@@ -352,6 +352,7 @@
       <dt>Connexion</dt><dd>{{ .R.Collection.Transport }}, certificat {{ if .R.Collection.TLSVerified }}vérifié{{ else }}non vérifié{{ end }}, authentification {{ .R.Collection.AuthMethod }}</dd>
       <dt>Identité</dt><dd>{{ .R.Collection.Identity }}</dd>
       <dt>Durée</dt><dd>{{ .R.Collection.DurationMS }} ms (Rempart {{ .R.Collection.ToolVersion }})</dd>
+      {{ with .R.Collection.ProbesLabel }}<dt>Sondes actives</dt><dd>{{ . }}</dd>{{ end }}
       <dt>Sources</dt><dd>{{ join .R.Collection.Sources ", " }}</dd>
       {{ with .Stats }}<dt>Objets</dt><dd>{{ range $j, $s := . }}{{ if $j }}, {{ end }}{{ $s.Value }} {{ $s.Key }}{{ end }}</dd>{{ end }}
     </dl>

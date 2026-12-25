@@ -89,5 +89,5 @@ func webEnrollmentUnavailable(snap *model.Snapshot) string {
 	if snap.Meta.HasSource(model.SourceHTTPCA) {
 		return ""
 	}
-	return "les points d'inscription web AD CS n'ont pas été sondés (source http_ca) : relancer la collecte sans --no-web-enrollment"
+	return "les points d'inscription web AD CS n'ont pas été sondés (source http_ca) : relancer la collecte avec --probe web"
 }
