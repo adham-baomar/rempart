@@ -144,7 +144,7 @@ niveaux de maturité ANSSI, et restitués en HTML, JSON ou SARIF.`,
 	f.StringVar(&a.opts.logFormat, "log-format", "text", "format des journaux : text ou json")
 	f.StringVar(&a.opts.logFile, "log-file", "", "écrit les journaux dans ce fichier au lieu de la sortie d'erreur")
 
-	cmd.AddCommand(newVersionCommand(a), newCollectCommand(a), newInspectCommand(a), newAnalyzeCommand(a), newSimulateCommand(a), newExportCommand(a), newTimestampCommand(a), newDiffCommand(a), newRulesCommand(a), newMergeCommand(a), newKeygenCommand(a), newSignCommand(a), newVerifyCommand(a))
+	cmd.AddCommand(newVersionCommand(a), newCollectCommand(a), newInspectCommand(a), newAnalyzeCommand(a), newSimulateCommand(a), newExportCommand(a), newEntraCommand(a), newTimestampCommand(a), newDiffCommand(a), newRulesCommand(a), newMergeCommand(a), newKeygenCommand(a), newSignCommand(a), newVerifyCommand(a))
 	return cmd
 }
 
