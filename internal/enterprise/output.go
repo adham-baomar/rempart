@@ -54,6 +54,7 @@ th{background:#f6f8fa}.critical{color:#b42318;font-weight:600}.high{color:#c4320
 {{range .Inputs}}<tr><td>{{.Name}}{{if .Encrypted}} (chiffré){{end}}</td><td><code>{{.SHA256}}</code></td></tr>{{end}}
 <tr><td>Catalogue ({{.Catalogue.Rules}} règles)</td><td><code>{{.Catalogue.SHA256}}</code></td></tr>
 {{with .ExceptionsSHA256}}<tr><td>Exceptions</td><td><code>{{.}}</code></td></tr>{{end}}
+{{with .ExceptionsSignature}}<tr><td>Signature</td><td>{{.}}</td></tr>{{end}}
 </table>
 {{with .EmergencyAccounts}}<p class="muted">Comptes de secours déclarés : {{range $i, $a := .}}{{if $i}}, {{end}}{{$a}}{{end}}</p>{{end}}{{end}}
 </body></html>

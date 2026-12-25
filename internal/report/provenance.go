@@ -39,13 +39,17 @@ type Catalogue struct {
 
 // Provenance est le bloc « provenance » d'un rapport.
 type Provenance struct {
-	Inputs            []InputFile `json:"inputs"`
-	Catalogue         Catalogue   `json:"catalogue"`
-	ExceptionsSHA256  string      `json:"exceptions_sha256,omitempty"`
-	EmergencyAccounts []string    `json:"emergency_accounts,omitempty"`
-	Tier0OUs          []string    `json:"tier0_ous,omitempty"`
-	Tier1OUs          []string    `json:"tier1_ous,omitempty"`
-	Tier2OUs          []string    `json:"tier2_ous,omitempty"`
+	Inputs           []InputFile `json:"inputs"`
+	Catalogue        Catalogue   `json:"catalogue"`
+	ExceptionsSHA256 string      `json:"exceptions_sha256,omitempty"`
+	// ExceptionsSignedBy et ExceptionsKey : signataire vérifié des exceptions
+	// (v2.4) ; absents si la signature n'a pas été vérifiée.
+	ExceptionsSignedBy string   `json:"exceptions_signed_by,omitempty"`
+	ExceptionsKey      string   `json:"exceptions_signer_key,omitempty"`
+	EmergencyAccounts  []string `json:"emergency_accounts,omitempty"`
+	Tier0OUs           []string `json:"tier0_ous,omitempty"`
+	Tier1OUs           []string `json:"tier1_ous,omitempty"`
+	Tier2OUs           []string `json:"tier2_ous,omitempty"`
 }
 
 // NewProvenance décrit les fichiers lus et le catalogue chargé.
@@ -64,6 +68,18 @@ func NewProvenance(inputs []InputFile, loaded []*rules.Rule) *Provenance {
 		}
 	}
 	return p
+}
+
+// ExceptionsSignature dit si les exceptions appliquées étaient signées ; vide
+// sans exceptions.
+func (p *Provenance) ExceptionsSignature() string {
+	switch {
+	case p == nil || p.ExceptionsSHA256 == "":
+		return ""
+	case p.ExceptionsSignedBy == "":
+		return "exceptions non signées (signature non vérifiée : --exceptions-signers absent)"
+	}
+	return "exceptions signées par " + p.ExceptionsSignedBy + ", clé " + p.ExceptionsKey
 }
 
 // Warnings signale un catalogue différent du catalogue intégré.

@@ -31,8 +31,10 @@ package exceptions
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"slices"
@@ -42,7 +44,9 @@ import (
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
+	"golang.org/x/crypto/ssh"
 
+	"github.com/adham-baomar/rempart/internal/evidence"
 	"github.com/adham-baomar/rempart/internal/rules"
 )
 
@@ -103,28 +107,68 @@ type Set struct {
 	Items []Exception
 	// SHA256 est l'empreinte du fichier lu (traçabilité du rapport).
 	SHA256 string
+	// SignedBy et SignerKey : signataire vérifié (--exceptions-signers) ; vides
+	// si la signature n'a pas été demandée.
+	SignedBy  string
+	SignerKey string
 }
 
 // Load lit et valide le fichier. known liste les règles chargées (une règle
 // inconnue est une erreur, sauf pour une exception déjà expirée) ; now sert
 // aux dates (futur, expiration).
 func Load(path string, known map[string]bool, now time.Time) (*Set, error) {
-	st, err := os.Stat(path)
+	return LoadSigned(path, nil, known, now)
+}
+
+// LoadSigned fait de même et, si signers n'est pas vide, exige une signature
+// valide de l'un d'eux dans <path>.sig (« rempart sign »). La signature porte
+// sur les octets mêmes qui sont ensuite lus : le fichier n'est ouvert qu'une
+// fois.
+func LoadSigned(path string, signers []evidence.Signer, known map[string]bool, now time.Time) (*Set, error) {
+	data, err := readBounded(path, maxFileSize)
 	if err != nil {
 		return nil, fmt.Errorf("exceptions illisibles : %w", err)
 	}
-	if st.Size() > maxFileSize {
-		return nil, fmt.Errorf("exceptions : fichier trop gros (%d octets, maximum %d)", st.Size(), maxFileSize)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("exceptions illisibles : %w", err)
+	var signer evidence.Signer
+	if len(signers) > 0 {
+		sig, err := readBounded(path+".sig", evidence.MaxSignatureSize)
+		if err != nil {
+			return nil, fmt.Errorf("signature des exceptions illisible (signer le fichier avec « rempart sign ») : %w", err)
+		}
+		d, err := evidence.Hash(bytes.NewReader(data))
+		if err != nil {
+			return nil, err
+		}
+		if signer, err = evidence.Verify(sig, d, signers); err != nil {
+			return nil, fmt.Errorf("%s : signature refusée : %w", path, err)
+		}
 	}
 	s, err := Parse(data, known, now)
 	if err != nil {
 		return nil, fmt.Errorf("%s : %w", path, err)
 	}
+	s.SHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
+	if signer.Key != nil {
+		s.SignedBy, s.SignerKey = signer.Name, ssh.FingerprintSHA256(signer.Key)
+	}
 	return s, nil
+}
+
+// readBounded lit un fichier d'au plus max octets.
+func readBounded(path string, max int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > max {
+		return nil, fmt.Errorf("%s : fichier trop gros (maximum %d octets)", path, max)
+	}
+	return data, nil
 }
 
 // Parse valide le contenu d'un fichier d'exceptions. Toutes les erreurs de
@@ -236,7 +280,7 @@ func Parse(data []byte, known map[string]bool, now time.Time) (*Set, error) {
 // Filter garde les exceptions dont la règle satisfait keep : « analyze » et
 // « merge » partagent un même fichier et n'en traitent chacun qu'une partie.
 func (s *Set) Filter(keep func(rule string) bool) *Set {
-	out := &Set{SHA256: s.SHA256}
+	out := &Set{SHA256: s.SHA256, SignedBy: s.SignedBy, SignerKey: s.SignerKey}
 	for _, e := range s.Items {
 		if keep(e.Rule) {
 			out.Items = append(out.Items, e)

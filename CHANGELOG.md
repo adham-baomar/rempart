@@ -3,6 +3,20 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.4.0-alpha.4]
+
+### Ajouté
+
+- `analyze` et `merge` : `--exceptions-signers` exige une signature valide du
+  fichier d'exceptions (`rempart sign`). Le rapport nomme le signataire et
+  l'empreinte de sa clé. Sans l'option, les exceptions sont appliquées comme
+  avant et le rapport les dit non signées.
+
+### Corrigé
+
+- L'empreinte SHA-256 du fichier d'exceptions, annoncée depuis la v2.2, était
+  toujours absente des rapports.
+
 ## [2.4.0-alpha.3]
 
 ### Ajouté

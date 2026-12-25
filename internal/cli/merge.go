@@ -17,6 +17,7 @@ import (
 
 	"github.com/adham-baomar/rempart/internal/enrich"
 	"github.com/adham-baomar/rempart/internal/enterprise"
+	"github.com/adham-baomar/rempart/internal/evidence"
 	"github.com/adham-baomar/rempart/internal/exceptions"
 	"github.com/adham-baomar/rempart/internal/model"
 	"github.com/adham-baomar/rempart/internal/report"
@@ -24,7 +25,7 @@ import (
 )
 
 func newMergeCommand(a *app) *cobra.Command {
-	var rulesDir, output, htmlOut, format, exceptionsPath, matrixOut, identity string
+	var rulesDir, output, htmlOut, format, exceptionsPath, signersPath, matrixOut, identity string
 	var emergency []string
 	cmd := &cobra.Command{
 		Use:   "merge <foret1.json> <foret2.json>...",
@@ -52,8 +53,12 @@ func newMergeCommand(a *app) *cobra.Command {
 			}
 			now := time.Now()
 			var set *exceptions.Set
+			signers, err := exceptionSigners(signersPath, exceptionsPath)
+			if err != nil {
+				return err
+			}
 			if exceptionsPath != "" {
-				if set, err = enterpriseExceptions(exceptionsPath, loaded, now); err != nil {
+				if set, err = enterpriseExceptions(exceptionsPath, signers, loaded, now); err != nil {
 					return err
 				}
 			}
@@ -78,6 +83,7 @@ func newMergeCommand(a *app) *cobra.Command {
 			rep.Provenance.EmergencyAccounts = emergency
 			if set != nil {
 				rep.Provenance.ExceptionsSHA256 = set.SHA256
+				rep.Provenance.ExceptionsSignedBy, rep.Provenance.ExceptionsKey = set.SignedBy, set.SignerKey
 			}
 			if output != "" {
 				if err := rep.WriteFile(output); err != nil {
@@ -123,6 +129,7 @@ func newMergeCommand(a *app) *cobra.Command {
 	fl.StringVarP(&output, "output", "o", "", "écrire aussi le rapport d'entreprise JSON dans ce fichier (droits 0600)")
 	fl.StringVar(&identity, "identity", "", identityHelp)
 	fl.StringVar(&exceptionsPath, "exceptions", "", "fichier exceptions.yaml : seules les exceptions RMP-ENT sont appliquées")
+	fl.StringVar(&signersPath, "exceptions-signers", "", signersHelp)
 	fl.StringVar(&matrixOut, "matrix-csv", "", "écrire aussi la matrice de conformité des constats d'entreprise au format CSV (droits 0600)")
 	fl.StringVar(&htmlOut, "html", "", "écrire aussi le rapport d'entreprise HTML dans ce fichier (droits 0600)")
 	fl.StringArrayVar(&emergency, "emergency-account", nil, "compte de secours Tier 0 (répétable), appliqué à chaque forêt")
@@ -156,7 +163,7 @@ func analyzeForestFile(opener *inputOpener, path string, engine *rules.Engine, e
 
 // enterpriseExceptions charge le fichier et n'en garde que les exceptions
 // RMP-ENT, celles des autres règles relevant de « analyze ».
-func enterpriseExceptions(path string, loaded []*rules.Rule, now time.Time) (*exceptions.Set, error) {
+func enterpriseExceptions(path string, signers []evidence.Signer, loaded []*rules.Rule, now time.Time) (*exceptions.Set, error) {
 	ent, err := rules.LoadEnterprise()
 	if err != nil {
 		return nil, err
@@ -165,7 +172,7 @@ func enterpriseExceptions(path string, loaded []*rules.Rule, now time.Time) (*ex
 	for _, r := range append(append([]*rules.Rule(nil), loaded...), ent...) {
 		known[r.ID] = true
 	}
-	set, err := exceptions.Load(path, known, now)
+	set, err := exceptions.LoadSigned(path, signers, known, now)
 	if err != nil {
 		return nil, newUsageError("%v", err)
 	}
