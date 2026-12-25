@@ -3,6 +3,24 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.0.0-alpha.1]
+
+Étape 1 de la v3.0 : simulateur « what-if ». Aucune nouvelle collecte, aucune règle nouvelle.
+
+### Ajouté
+
+- `rempart simulate <snapshot>` : retire virtuellement un membre d'un groupe
+  (`--remove-member "membre>groupe"`), les droits d'un principal sur un objet
+  (`--remove-ace "qui>objet"`) ou un lien de GPO (`--unlink-gpo "gpo>conteneur"`), rejoue
+  l'analyse complète et compare : chemins vers le Tier 0 fermés ou déviés, comptes pouvant
+  encore l'atteindre, règles qui changent, score. Rien n'est écrit.
+
+### Limites
+
+- Les retraits portent sur le snapshot : un droit donné par le registre d'une autorité, les
+  délégations Kerberos ou un groupe local ne se retire pas encore.
+- Une ACE identique héritée d'un conteneur plus haut est ôtée avec la copie simulée.
+
 ## [2.4.0] - 2026-12-25
 
 Version 2.4 : confusions d'identité, dMSA et exceptions signées. 149 règles de domaine et
