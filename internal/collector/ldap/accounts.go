@@ -68,7 +68,7 @@ func (c *Conn) CollectUsers(ctx context.Context, rd *RootDSE, opts CollectOption
 		name:   "utilisateurs",
 		baseDN: rd.DefaultNamingContext,
 		filter: filterUsers,
-		attrs:  attributeList(principalAttributes, accountAttributes, []string{"userPrincipalName", "displayName", "msDS-GroupMSAMembership"}),
+		attrs:  attributeList(principalAttributes, accountAttributes, []string{"userPrincipalName", "displayName", "msDS-GroupMSAMembership", "msDS-ManagedAccountPrecededByLink"}),
 		convert: func(r *attrReader) model.User {
 			u := model.User{
 				Principal:         r.principal(),
@@ -88,6 +88,9 @@ func (c *Conn) CollectUsers(ctx context.Context, rd *RootDSE, opts CollectOption
 			// décodé par internal/enrich. Le mot de passe n'est jamais demandé.
 			if u.ManagedServiceAccount == "gmsa" || u.ManagedServiceAccount == "dmsa" {
 				u.GroupMSAMembership = r.raw("msDS-GroupMSAMembership")
+			}
+			if u.ManagedServiceAccount == "dmsa" {
+				u.PrecededByDN = r.str("msDS-ManagedAccountPrecededByLink")
 			}
 			return u
 		},

@@ -98,6 +98,8 @@ type Result struct {
 	ADBackups    []ADBackup
 	RODCPolicies []RODCPolicy
 	DNSZones     []DNSZone
+	// DMSACreators : dmsa.go (v2.4).
+	DMSACreators []DMSACreator
 	// Unavailable : collections qui ne peuvent pas être évaluées sur ce
 	// snapshot, avec la raison (les règles qui les lisent sont non évaluées).
 	Unavailable map[string]string
@@ -212,6 +214,11 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	r.Examined["delegations"] = delegationTargets(snap)
 	if snap.Containers == nil {
 		r.Unavailable["delegations"] = "UO et conteneurs non collectés (snapshot sans la source ldap_containers)"
+	}
+	r.DMSACreators = enrichDMSACreators(snap, r.Directory, r.Tiering, r.Users, r.Computers, r.Groups)
+	r.Examined["dmsa_creators"] = delegationTargets(snap)
+	if snap.Containers == nil {
+		r.Unavailable["dmsa_creators"] = "UO et conteneurs non collectés (snapshot sans la source ldap_containers)"
 	}
 	r.ExternalTier0Members, r.ForestTier0Members = enrichForeignMembers(snap, r.Directory)
 	if why := forestMembersUnavailable(r.Directory.forest); why != "" {

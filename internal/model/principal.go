@@ -117,6 +117,19 @@ type User struct {
 	// autorisés à récupérer le mot de passe géré (msDS-ManagedPassword). Le
 	// mot de passe lui-même n'est jamais lu. Source ldap_msa.
 	GroupMSAMembership []byte `json:"group_msa_membership,omitempty"`
+	// PrecededByDN : msDS-ManagedAccountPrecededByLink d'un dMSA, le compte
+	// auquel il est déclaré succéder. Source ldap_dmsa.
+	PrecededByDN string `json:"preceded_by_dn,omitempty"`
+	// PasswordMetadata : métadonnées de réplication du mot de passe, lues
+	// pour les seuls comptes privilégiés. Source ldap_pwdmeta.
+	PasswordMetadata *PasswordMetadata `json:"password_metadata,omitempty"`
+}
+
+// PasswordMetadata : date de la dernière écriture d'origine de pwdLastSet et
+// de unicodePwd (le mot de passe lui-même n'est jamais lu).
+type PasswordMetadata struct {
+	PwdLastSetChanged *time.Time `json:"pwd_last_set_changed,omitempty"`
+	UnicodePwdChanged *time.Time `json:"unicode_pwd_changed,omitempty"`
 }
 
 // Group est un groupe de sécurité ou de distribution.

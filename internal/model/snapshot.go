@@ -38,6 +38,10 @@ const (
 	// des mots de passe de gMSA et dMSA). Absente des snapshots antérieurs à la
 	// v1.6 : les règles qui en dépendent y sont non évaluées.
 	SourceLDAPMSA = "ldap_msa"
+	// SourceLDAPDMSA : lien de succession des dMSA lu (v2.4).
+	SourceLDAPDMSA = "ldap_dmsa"
+	// SourceLDAPPwdMeta : métadonnées des mots de passe privilégiés (v2.4).
+	SourceLDAPPwdMeta = "ldap_pwdmeta"
 )
 
 // Snapshot regroupe tout ce qui a été collecté sur un domaine.

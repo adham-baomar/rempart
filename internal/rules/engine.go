@@ -95,6 +95,7 @@ func collections(r *enrich.Result) map[string]any {
 		"laps_readers":             r.LAPSReaders,
 		"tier2_paths":              r.Tier2Paths,
 		"delegations":              r.Delegations,
+		"dmsa_creators":            r.DMSACreators,
 		"directory_settings":       r.DirectorySettings,
 		"kds_root_keys":            r.KDSRootKeys,
 		"dc_subnets":               r.DCSubnets,

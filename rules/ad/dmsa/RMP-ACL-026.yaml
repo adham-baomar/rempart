@@ -1,0 +1,91 @@
+# rules/ad/dmsa/RMP-ACL-026.yaml
+id: RMP-ACL-026
+schema_version: 1
+revision: 1
+status: stable
+title: Compte hors Tier 0 pouvant créer un dMSA dans une UO ou un conteneur
+description: >
+  Avec au moins un contrôleur de domaine Windows Server 2025, qui peut créer un
+  compte de service géré délégué (dMSA) et écrire sur un compte peut s'en faire
+  le successeur et hériter de ses droits (BadSuccessor, CVE-2025-53779). Le
+  correctif exige désormais les deux droits, il ne supprime pas l'abus. Seules
+  les ACE explicites sont lues. Sans DC 2025 la règle est conforme.
+i18n:
+  en:
+    title: Non-Tier 0 principal able to create a dMSA in an OU or container
+category: acl_delegation
+severity: high
+anssi_level: 2
+weight: 6
+saturation: 3
+tiering: any
+tags: [dmsa, badsuccessor, delegation, acl]
+references:
+  mitre:
+    - T1098
+    - T1078.002
+  links:
+    - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2025-53779
+target:
+  collection: dmsa_creators
+  requires: [ldap, ldap_sd, ldap_schema]
+condition:
+  engine: expr
+  unknown: |
+    obj.unread
+  where: |
+    !obj.unread
+evidence:
+  fields:
+    - name
+    - containerDn
+    - trustee
+    - trusteeSid
+    - right
+    - openToAll
+  message: >-
+    {{ .trustee }}{{ if .openToAll }} (ouvert à tous){{ end }} peut créer un dMSA dans {{ .containerDn }} ({{ .right }}).
+remediation:
+  summary: >
+    Retirer le droit de création d'objets (ou le contrôle total) sur cette UO, ou
+    le limiter aux classes réellement nécessaires.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-026 - Retire les ACE explicites d'un principal sur une UO.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. L'ACL est sauvegardée en
+        SDDL avant modification. Vérifier la liste affichée : la délégation
+        retirée peut servir à l'administration courante.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $TargetDN,
+        [Parameter(Mandatory = $true)] [string] $Trustee,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    if (-not (Get-PSDrive -Name RMPAD -ErrorAction SilentlyContinue)) {
+        New-PSDrive -Name RMPAD -PSProvider ActiveDirectory -Root '//RootDSE/' -Server $Server -WhatIf:$false | Out-Null
+    }
+    $path = "RMPAD:\$TargetDN"
+    $acl = Get-Acl -Path $path
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $acl.Sddl | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-026_$stamp.sddl") -Encoding UTF8 -WhatIf:$false
+    $sid = (New-Object System.Security.Principal.NTAccount($Trustee)).Translate([System.Security.Principal.SecurityIdentifier])
+    $mine = @($acl.Access | Where-Object {
+        try { $_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]) -eq $sid } catch { $false } })
+    $mine = @($mine | Where-Object { -not $_.IsInherited -and $_.AccessControlType -eq 'Allow' -and
+        ($_.ActiveDirectoryRights -band [System.DirectoryServices.ActiveDirectoryRights]::CreateChild) })
+    $mine | Format-Table ActiveDirectoryRights, ObjectType, InheritanceType -AutoSize
+    foreach ($ace in $mine) { [void]$acl.RemoveAccessRuleSpecific($ace) }
+    if ($mine.Count -and $PSCmdlet.ShouldProcess($TargetDN, "Retirer les droits de création de $Trustee")) {
+        Set-Acl -Path $path -AclObject $acl
+    }

@@ -1,0 +1,75 @@
+# rules/ad/dmsa/RMP-ACL-027.yaml
+id: RMP-ACL-027
+schema_version: 1
+revision: 1
+status: stable
+title: dMSA déclaré successeur d'un compte privilégié
+description: >
+  Un compte de service géré délégué (dMSA) désigne un compte privilégié comme
+  celui qu'il remplace (msDS-ManagedAccountPrecededByLink). Selon l'état de la
+  migration, il peut en hériter les droits : c'est la trace laissée par
+  BadSuccessor. Une migration volontaire d'un compte de service privilégié
+  produit la même situation et doit être vérifiée puis documentée.
+i18n:
+  en:
+    title: dMSA declared successor of a privileged account
+category: acl_delegation
+severity: critical
+anssi_level: 1
+weight: 9
+saturation: 1
+tiering: tier0_only
+tags: [dmsa, badsuccessor, impersonation]
+references:
+  mitre:
+    - T1098
+    - T1078.002
+  links:
+    - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2025-53779
+target:
+  collection: users
+  requires: [ldap, ldap_dmsa]
+condition:
+  engine: expr
+  where: |
+    obj.msaKind == "dmsa" && obj.supersedesPrivileged
+evidence:
+  fields:
+    - sAMAccountName
+    - distinguishedName
+    - supersedes
+    - enabled
+  message: >-
+    Le dMSA {{ .sAMAccountName }} est déclaré successeur du compte privilégié {{ .supersedes }}.
+remediation:
+  summary: >
+    Confirmer que la migration est voulue. Sinon, traiter comme une
+    compromission : désactiver le dMSA, identifier son créateur et changer les
+    secrets du compte visé.
+  effort: 2
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-ACL-027 - Désactive un dMSA successeur d'un compte privilégié.
+    .DESCRIPTION
+        Simulation par défaut ; -Apply pour modifier. Les attributs de succession
+        sont sauvegardés et laissés en place comme preuve.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param(
+        [Parameter(Mandatory = $true)] [string] $DmsaDN,
+        [string] $Server = (Get-ADDomainController -Discover).HostName[0],
+        [string] $BackupDirectory = $env:TEMP,
+        [switch] $Apply
+    )
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
+    $o = Get-ADObject -Identity $DmsaDN -Server $Server -Properties 'msDS-ManagedAccountPrecededByLink', 'msDS-DelegatedMSAState', msDS-GroupMSAMembership, userAccountControl, whenCreated
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $o | Format-List * | Out-String | Set-Content -Path (Join-Path $BackupDirectory "RMP-ACL-027_$stamp.txt") -Encoding UTF8 -WhatIf:$false
+    if ($PSCmdlet.ShouldProcess($DmsaDN, 'Désactiver le dMSA')) {
+        Set-ADObject -Identity $o -Server $Server -Replace @{ userAccountControl = ($o.userAccountControl -bor 2) }
+    }

@@ -471,6 +471,19 @@ func batchCases() []batchCase {
 			acct("hit_svc", func(a *enrich.Account) { a.DelegatesToKrbtgt, a.DelegatesTo = true, []string{"krbtgt/CORP.TEST"} }),
 			acct("ok_user"),
 		}}, []string{"hit_svc"}, "krbtgt/CORP.TEST"},
+		{"RMP-PRIV-024", enrich.Result{Users: []enrich.User{
+			{Account: acct("hit_adm", priv), PwdMetadataRead: true, PwdDateForged: true, PwdDateWritten: "2026-12-01", PwdRealChange: "2019-01-01"},
+			{Account: acct("ok_adm", priv), PwdMetadataRead: true},
+			{Account: acct("ok_user"), PwdMetadataRead: true, PwdDateForged: true},
+		}}, []string{"hit_adm"}, "réécrite le 2026-12-01, dernier changement réel le 2019-01-01"},
+		{"RMP-ACL-026", enrich.Result{DMSACreators: []enrich.DMSACreator{
+			{Name: "hit / GG-HELP", Container: "hit", ContainerDN: "OU=hit,DC=corp,DC=local", Trustee: "GG-HELP", TrusteeSID: "S-1-5-21-1-2-3-1200", Right: "création d'objets"},
+		}}, []string{"hit / GG-HELP"}, "GG-HELP peut créer un dMSA dans OU=hit,DC=corp,DC=local"},
+		{"RMP-ACL-027", enrich.Result{Users: []enrich.User{
+			{Account: acct("hit_dmsa"), MSAKind: "dmsa", Supersedes: "adm", SupersedesPrivileged: true},
+			{Account: acct("ok_dmsa"), MSAKind: "dmsa", Supersedes: "svc"},
+			{Account: acct("ok_user")},
+		}}, []string{"hit_dmsa"}, "successeur du compte privilégié adm"},
 		{"RMP-PRIV-022", enrich.Result{Users: []enrich.User{
 			{Account: acct("hit_user"), UserPrincipalName: "admin", UPNCollision: "admin", UPNCollisionPrivileged: true},
 			{Account: acct("ok_user"), UserPrincipalName: "ok@corp.test"},
@@ -1421,7 +1434,7 @@ func TestBatchRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema, model.SourceLDAPForest, model.SourceLDAPAuthN, model.SourceLDAPCDP, model.SourceHTTPPKI, model.SourceRPCDCRegistry, model.SourceRPCCoercion, model.SourceLDAPSACL, model.SourceLDAPCertMap, model.SourceLDAPDSHeuristics, model.SourceLDAPKDS, model.SourceLegacyProtocols, model.SourceLDAPSites, model.SourceLDAPBackup, model.SourceLDAPRODC, model.SourceLDAPDNS}}}
+	snap := &model.Snapshot{Meta: model.Meta{Sources: []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPADCS, model.SourceRPCRegistry, model.SourceLDAPTrusts, model.SourceLDAPPSO, model.SourceSMBGPOContent, model.SourceHTTPCA, model.SourceLDAPMSA, model.SourceLDAPSchema, model.SourceLDAPForest, model.SourceLDAPAuthN, model.SourceLDAPCDP, model.SourceHTTPPKI, model.SourceRPCDCRegistry, model.SourceRPCCoercion, model.SourceLDAPSACL, model.SourceLDAPCertMap, model.SourceLDAPDSHeuristics, model.SourceLDAPKDS, model.SourceLegacyProtocols, model.SourceLDAPSites, model.SourceLDAPBackup, model.SourceLDAPRODC, model.SourceLDAPDNS, model.SourceLDAPDMSA, model.SourceLDAPPwdMeta}}}
 	for _, tc := range batchCases() {
 		t.Run(tc.id, func(t *testing.T) {
 			c, err := Compile(byID(t, rs, tc.id))
@@ -1477,6 +1490,7 @@ func removeHits(er enrich.Result, hits []string) enrich.Result {
 	er.DCSubnets = slices.DeleteFunc(slices.Clone(er.DCSubnets), func(s enrich.DCSubnet) bool { return in(s.Name) })
 	er.ADBackups = slices.DeleteFunc(slices.Clone(er.ADBackups), func(b enrich.ADBackup) bool { return in(b.Name) })
 	er.RODCPolicies = slices.DeleteFunc(slices.Clone(er.RODCPolicies), func(p enrich.RODCPolicy) bool { return in(p.Name) })
+	er.DMSACreators = slices.DeleteFunc(slices.Clone(er.DMSACreators), func(c enrich.DMSACreator) bool { return in(c.Name) })
 	er.DNSZones = slices.DeleteFunc(slices.Clone(er.DNSZones), func(z enrich.DNSZone) bool { return in(z.Name) })
 	er.Users = slices.DeleteFunc(slices.Clone(er.Users), func(u enrich.User) bool { return in(u.SAMAccountName) })
 	er.Computers = slices.DeleteFunc(slices.Clone(er.Computers), func(c enrich.Computer) bool { return in(c.SAMAccountName) })
@@ -1532,7 +1546,7 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 146 {
+	if len(rs) != 149 {
 		t.Errorf("%d règles intégrées, 146 attendues", len(rs))
 	}
 }
