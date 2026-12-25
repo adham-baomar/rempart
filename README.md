@@ -22,7 +22,7 @@ les points de contrôle ANSSI, les recommandations CIS et les techniques MITRE A
 > evaluates 149 YAML rules offline (privileged accounts, Kerberos, ESC1–ESC16 including ESC8 web enrollment relay and ESC10, control
 > paths to Tier 0 and Tier 1 (OU-based tiering model), trusts, SID history, password policies including PSOs, LAPS, gMSA and LAPS password readers, cross-domain and cross-forest Tier 0 membership in multi-domain forests,
 > authentication policy silos and Kerberos armoring for Tier 0, emergency accounts, offline PKI health (CRL, NTAuth, CDP/AIA/OCSP over HTTP),
-> strong certificate mapping (KB5014754), RPC coercion interfaces on DCs, advanced audit policy of DCs and CAs, SMB encryption on DCs, AD Recycle Bin and krbtgt rotation, multi-hop attack paths, domain controller event logs and SACLs, Entra ID hybrid traces read from AD, directory hygiene: unsupported Windows, inactive accounts, AD backup age, RODC password replication, insecure DNS updates, invisible characters in SPNs, delegation to krbtgt, UPN collisions, borrowed domain controller names, forged password dates, dMSA creation and succession). It outputs a 0–100 maturity score, JSON, standalone
+> strong certificate mapping (KB5014754), RPC coercion interfaces on DCs, advanced audit policy of DCs and CAs, SMB encryption on DCs, AD Recycle Bin and krbtgt rotation, multi-hop attack paths, domain controller event logs and SACLs, Entra ID hybrid traces read from AD, directory hygiene: unsupported Windows, inactive accounts, AD backup age, RODC password replication, insecure DNS updates, invisible characters in SPNs, delegation to krbtgt, UPN collisions, borrowed domain controller names, forged password dates, dMSA creation and succession). It simulates fixes offline (what-if), suggests which control-path links to cut first, and outputs a 0–100 maturity score, JSON, standalone
 > HTML and SARIF reports, and PowerShell remediation scripts that only simulate unless run
 > with `-Apply`. Apache-2.0 licensed. The user interface is in French.
 
@@ -106,6 +106,13 @@ compte de secours déclaré (exclu des règles TIER, contrôlé par RMP-PRIV-015
 ```powershell
 .\rempart.exe collect --domain corp.example --auth sspi --forest --rpc-coercion-probe
 .\rempart.exe analyze .\rempart-foret-corp.example-20261215-101500.json -o rapport.json --html rapport.html --emergency-account brk-glass-t0
+```
+
+Pour choisir quoi corriger d'abord, sans toucher à l'annuaire :
+
+```powershell
+.\rempart.exe simulate .\rempart-corp.example-20261215-101500.json --suggest 5
+.\rempart.exe simulate .\rempart-corp.example-20261215-101500.json --remove-ace "GG-Support>svc-sql"
 ```
 
 Pour suivre l'évolution entre deux audits :
@@ -338,7 +345,7 @@ Go 1.26 ou plus récent est nécessaire.
 go mod download
 go vet ./...
 go test -race ./...
-go build -trimpath -ldflags "-s -w -X github.com/adham-baomar/rempart/internal/cli.version=v2.4.0" -o rempart ./cmd/rempart
+go build -trimpath -ldflags "-s -w -X github.com/adham-baomar/rempart/internal/cli.version=v3.0.0" -o rempart ./cmd/rempart
 ```
 
 Compilation pour Windows depuis Linux ou macOS :

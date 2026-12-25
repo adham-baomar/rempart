@@ -113,6 +113,18 @@ if ($Avant) { .\rempart.exe diff $Avant.FullName "rapport-$Date.json" -o "diff-$
 Livrables : le HTML (score, corrections, tendance), la matrice CSV (exigence, preuve, statut) et
 `diff` (défauts apparus et corrigés). Risques acceptés : `--exceptions` ([modèle](exceptions.example.yaml)).
 
+**Quoi corriger d'abord** : le HTML d'un domaine s'ouvre sur deux pages pour la direction
+(score, risques métier, plan à 30, 90 et 180 jours). Sur un poste, `simulate` chiffre l'effet
+d'une correction avant de la faire, sans toucher à l'annuaire (ajoutez vos
+`--emergency-account`) :
+
+```powershell
+.\rempart.exe simulate $Snap --suggest 5
+```
+
+Sur une collecte de forêt, ajoutez `--domain <domaine>` à `analyze` et à `simulate` pour la
+synthèse et le plan d'un domaine.
+
 **Comptes de secours** : déclarez-les tous (`compte` ou `DOMAINE\compte`), un `--emergency-account`
 par compte, à chaque `analyze` (cas 1 et 2 aussi). RID 500 d'office ; nom inconnu : avertissement.
 
