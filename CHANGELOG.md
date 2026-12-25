@@ -3,6 +3,21 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.2.0-alpha.2]
+
+Étape 2 de la v2.2 : signature des preuves.
+
+### Ajouté
+
+- `rempart keygen --sign` : paire de clés Ed25519 au format OpenSSH, protégée par phrase de passe.
+- `rempart sign` et `rempart verify` : signatures détachées `<fichier>.sig` au format SSHSIG
+  (usage `rempart-evidence`), compatibles avec `ssh-keygen -Y sign` et `-Y verify`.
+
+### Limites connues
+
+- La signature ne porte pas de date et ne prouve pas que la collecte était honnête.
+- Pas d'horodatage qualifié ni de clé matérielle.
+
 ## [2.2.0-alpha.1]
 
 Étape 1 de la v2.2 : rapport traçable.

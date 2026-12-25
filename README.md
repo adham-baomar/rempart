@@ -208,6 +208,8 @@ comptent pas dans le score. Elles ne sont jamais comptées comme conformes.
 | `rempart collect` | Collecte en lecture seule et écrit un snapshot JSON (droits 0600). `--forest` collecte tous les domaines de la forêt dans un seul fichier `rempart-foret-<racine>-<date>.json` (`--domain-server domaine=DC` pour imposer un DC). `--rpc-coercion-probe` teste les interfaces RPC de coercition des DC ; `--collect-sacl` lit les SACL des objets sensibles (RMP-AUDIT-005 à 007, compte avec `SeSecurityPrivilege`) ; `--no-pki-http`, `--no-web-enrollment`, `--no-ca-registry`, `--no-dc-registry`, `--no-gpo-content`, `--no-sysvol`, `--no-acl` désactivent une collecte. |
 | `rempart inspect <snapshot>` | Affiche les données enrichies : comptes privilégiés, tiering détecté (UO, objets et serveurs Tier 1, chemins vers le Tier 1), autorités, modèles. Sur une collecte de forêt : liste des domaines puis chaque domaine (`--domain` pour n'en afficher qu'un). |
 | `rempart keygen` | Crée la paire de clés qui chiffre les snapshots : `collect --encrypt-to rempart-cle.txt.pub` chiffre (le poste de collecte ne peut pas relire), `analyze`, `inspect` et `merge` lisent avec `--identity rempart-cle.txt`. Format [age](https://age-encryption.org), clés hybrides X25519 + ML-KEM-768. La phrase de passe est demandée au terminal ou lue dans `RMP_KEY_PASSPHRASE`. Les rapports restent en clair. |
+| `rempart sign <fichier>… --key <clé>` | Signe des preuves (snapshot, rapports) avec la clé Ed25519 de l'auditeur (`keygen --sign`, ou une clé `ssh-keygen`) : écrit `<fichier>.sig`. |
+| `rempart verify <fichier>… --signers <liste>` | Vérifie ces signatures contre une clé publique ou une liste `allowed_signers`. |
 | `rempart analyze <snapshot>` | Évalue les règles. `-o` rapport JSON, `--html` rapport HTML autonome, `--sarif` export SARIF 2.1.0, `--csv` export CSV des défauts (un objet par ligne, `;` et BOM UTF-8 pour Excel ; `--csv-delimiter`, `--csv-no-bom`), `--matrix-csv` matrice de conformité (exigence → règle → preuve → statut), `--exceptions` fichier d'acceptations de risque (règle + objets nommés, justification, approbateur, date, échéance 12 mois au plus ; voir `docs/exceptions.example.yaml`), `--tier0-ou` / `--tier1-ou` / `--tier2-ou` UO de tiering imposées (sinon détection des UO nommées T0, T1, T2, Tier 1…), `--baseline` rapport JSON d'un audit précédent (tendance dans le rapport HTML : flèche par règle et par exigence, score avant/après), `--rules-dir` règles supplémentaires, `--emergency-account` compte de secours (répétable, « compte » ou « DOMAINE\compte » ; le RID 500 l'est toujours). Sur une collecte de forêt : rapport de forêt (score du domaine le plus faible, constats AD CS regroupés, une section par domaine), ou `--domain` pour un seul domaine. |
 | `rempart diff <ancien> <nouveau>` | Compare deux rapports (de domaine, ou de forêt domaine par domaine) : défauts apparus, aggravés, corrigés, et exigences (matrice de conformité) passées en défaut, corrigées, acceptées. `--fail-on-regression` rend le code 3 en cas de recul. |
 | `rempart merge <forêt1> <forêt2>…` | Rapport d'entreprise hors ligne : rapproche plusieurs collectes de forêt (une par forêt, identifiants distincts), relie les approbations aux forêts auditées et signale le maillon faible (RMP-ENT-001 à 003), les chemins d'une forêt vers le Tier 0 d'une autre et l'historique des SID accepté depuis une forêt exposée (RMP-ENT-004 et 005). `-o`, `--html`, `--format`, `--exceptions` (constats RMP-ENT, objet repris de « objet(s) : ») et `--matrix-csv` (matrice de conformité des approbations). |
@@ -218,6 +220,25 @@ Chaque rapport porte un bloc « Traçabilité de la preuve » : SHA-256 des fich
 recalculer avec `sha256sum` ou `Get-FileHash`), du catalogue de règles (celui d'origine est
 affiché par `rempart version`) et du fichier d'exceptions. Une règle remplacée ou ajoutée par
 `--rules-dir` est signalée en tête du rapport.
+
+### Signer les preuves
+
+```sh
+rempart keygen --sign                      # une fois : rempart-signature et rempart-signature.pub
+rempart sign snapshot.json rapport.json rapport.html --key rempart-signature
+rempart verify snapshot.json rapport.json rapport.html --signers rempart-signature.pub
+```
+
+La signature prouve qu'un fichier n'a pas changé depuis que l'auditeur l'a signé, pas que la
+collecte était honnête. Elle ne porte pas de date. Remettez la clé publique au destinataire par un
+canal sûr, pas avec les fichiers qu'elle vérifie. Le format est celui d'OpenSSH, vérifiable sans
+Rempart :
+
+```sh
+ssh-keygen -Y verify -f signataires -I auditeur -n rempart-evidence -s rapport.json.sig < rapport.json
+```
+
+où `signataires` contient une ligne « auditeur ssh-ed25519 AAAA… ».
 
 `rempart <commande> --help` donne toutes les options. Codes de sortie : 0 succès, 1 erreur,
 2 erreur d'utilisation, 3 régression détectée par `diff`, 130 interruption.
