@@ -3,6 +3,26 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.1.0] - 2026-12-25
+
+Version 3.1 : prouver les corrections et les montrer. Tout se fait hors ligne, à partir des
+fichiers ; aucune nouvelle collecte AD et aucune règle nouvelle (149 règles de domaine et
+5 constats d'entreprise). Détail des étapes dans les sections alpha ci-dessous.
+
+### Ajouté
+
+- `rempart export` : tests Pester (échec tant que le chemin reste ouvert), règles Sigma et
+  graphe HTML interactif des chemins vers le Tier 0.
+- `rempart timestamp request` et `verify` : horodatage RFC 3161 par échange de fichiers.
+- `rempart entra` : corrélation d'un export Entra ID avec la collecte (RMP-ENTRA-001 à 006).
+
+### À savoir
+
+- `rempart entra` a été éprouvé sur un export construit à la main, jamais sur un export d'un
+  vrai locataire Entra ID.
+- Les règles Sigma n'ont pas été déclenchées dans un SIEM.
+- L'horodatage suppose une autorité de temps que vous exploitez.
+
 ## [3.1.0-alpha.3]
 
 ### Ajouté
