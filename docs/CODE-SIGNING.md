@@ -39,7 +39,8 @@ export TSA_URL=<service d'horodatage RFC 3161>   # facultatif, voir ci-dessous
 ```
 
 Puis remplacez sur la page de la version : `rempart_windows_amd64.zip`,
-`rempart_vX.Y.Z_airgap.zip` et `SHA256SUMS`, et ajoutez `SHA256SUMS.sig`.
+`rempart_vX.Y.Z_airgap.zip` et `SHA256SUMS`, et ajoutez `SHA256SUMS.sig`, `ac.cer` et
+`signature.cer` (certificats publics, couverts par `SHA256SUMS`).
 
 Sans horodatage, la signature n'est plus valable après l'expiration du certificat de
 signature. L'horodatage envoie une empreinte au service choisi et demande le réseau sur

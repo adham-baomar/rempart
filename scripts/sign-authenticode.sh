@@ -4,7 +4,7 @@
 # Signe rempart.exe dans les archives d'une version téléchargée de GitHub, puis
 # recalcule les empreintes. À lancer AVANT scripts/sign-release.sh, qui signe le
 # SHA256SUMS produit ici. Les archives modifiées et SHA256SUMS sont ensuite à
-# remettre sur la page de la version. TSA_URL, CODESIGN_PASS : voir sign-exe.sh.
+# remettre sur la page de la version, avec ac.cer et signature.cer. TSA_URL, CODESIGN_PASS : voir sign-exe.sh.
 set -euo pipefail
 
 dir="${1:?répertoire de la version}"; pki="${2:?répertoire de codesign-ca.sh}"
@@ -37,7 +37,10 @@ done
 (cd "$tmp/win" && zip -qr "$tmp/rempart_windows_amd64.zip" rempart_windows_amd64)
 
 for f in "$tmp"/*.zip; do mv "$f" "$dir/"; done
-mapfile -t files < <(sed 's/^[0-9a-f]*[ *]*//' "$dir/SHA256SUMS")
+# Les certificats publics sont joints à la version et couverts par SHA256SUMS.
+cp "$pki/ac.cer" "$pki/signature.cer" "$dir/"
+mapfile -t files < <(sed 's/^[0-9a-f]*[ *]*//' "$dir/SHA256SUMS" | grep -vxE '(ac|signature)\.cer')
+files+=(ac.cer signature.cer)
 (cd "$dir" && sha256sum "${files[@]}" > "$tmp/SHA256SUMS")
 mv "$tmp/SHA256SUMS" "$dir/SHA256SUMS"
 rm -f "$dir/SHA256SUMS.sig"

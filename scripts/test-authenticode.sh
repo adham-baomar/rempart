@@ -33,6 +33,9 @@ cp "$exe" "$tmp/air/rempart_v0_airgap/rempart.exe"
 "$here/sign-authenticode.sh" "$tmp/rel" "$tmp/pki" > /dev/null
 
 (cd "$tmp/rel" && sha256sum --quiet --strict -c SHA256SUMS)
+for c in ac.cer signature.cer; do
+  grep -q " $c\$" "$tmp/rel/SHA256SUMS" || { echo "$c absent de SHA256SUMS" >&2; exit 1; }
+done
 unzip -q "$tmp/rel/rempart_windows_amd64.zip" -d "$tmp/w"
 unzip -q "$tmp/rel/rempart_v0_airgap.zip" -d "$tmp/a"
 (cd "$tmp/a/rempart_v0_airgap" && sha256sum --quiet --strict -c SHA256SUMS)

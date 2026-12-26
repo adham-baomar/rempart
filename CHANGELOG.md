@@ -3,6 +3,34 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.2.0] - 2026-12-26
+
+Version 3.2 : renforcements pour l'homologation en environnement sensible ou isolé. Aucune
+règle nouvelle (149 règles de domaine et 5 constats d'entreprise). Détail dans les sections
+alpha ci-dessous.
+
+### Changement de comportement
+
+- `collect` n'émet plus de sonde active sans `--probe`. **Ajoutez `--probe web,pki` à vos
+  scripts** pour garder la couverture de la 3.1.
+
+### Sécurité
+
+- Windows : les fichiers sensibles sont réservés au compte courant (ACL sans héritage).
+- `rempart.exe` peut être signé en Authenticode pour des règles d'éditeur AppLocker ou WDAC.
+
+### Ajouté
+
+- `--probe`, `--strict-passive`, `--inherit-permissions`.
+- Mention de portée ANSSI/CIS dans le rapport HTML et le README.
+- [Signature de code](docs/CODE-SIGNING.md) : AC interne, scripts et procédure PAW.
+
+### À savoir
+
+- La règle d'éditeur AppLocker a été évaluée avec `Test-AppLockerPolicy` et la règle WDAC
+  générée ; aucune des deux politiques n'a été appliquée en mode bloquant.
+- La règle AppLocker générée par Windows n'admet que la version examinée : voir le guide.
+
 ## [3.2.0-alpha.4]
 
 ### Ajouté
