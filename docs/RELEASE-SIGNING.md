@@ -45,8 +45,9 @@ Authenticode ([CODE-SIGNING.md](CODE-SIGNING.md)), puis
 ./scripts/sign-release.sh ~/Downloads/rempart-vX.Y.Z
 ```
 
-et ajouter `SHA256SUMS.sig` à la version (page de la version, « Edit », glisser le
-fichier, « Update release »).
+puis, sur la page de la version (« Edit »), remplacer les deux archives et
+`SHA256SUMS` signés, ajouter `SHA256SUMS.sig`, `ac.cer` et `signature.cer`, et
+« Update release ».
 
 ## Si la clé est perdue ou volée
 
