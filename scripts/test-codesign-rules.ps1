@@ -46,6 +46,7 @@ try {
     Write-Host "`n== AppLocker : règle créée sur la version actuelle ==" -ForegroundColor Cyan
     $xml = Get-AppLockerFileInformation -Path $Current |
         New-AppLockerPolicy -RuleType Publisher -User ((New-Object System.Security.Principal.SecurityIdentifier "S-1-1-0").Translate([System.Security.Principal.NTAccount]).Value) -Xml
+    $xml = $xml -replace 'HighSection="[^"]*"', 'HighSection="*"'
     Set-Content -LiteralPath "$work\applocker.xml" -Value $xml -Encoding UTF8
     $rule = ([xml]$xml).AppLockerPolicy.RuleCollection.FilePublisherRule
     $c = $rule.Conditions.FilePublisherCondition

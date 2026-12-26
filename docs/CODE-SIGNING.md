@@ -76,12 +76,16 @@ vérifié `SHA256SUMS.sig` : les règles ci-dessous s'appliquent avec votre édi
 ## 4. AppLocker
 
 ```powershell
-Get-AppLockerFileInformation -Path .\rempart.exe |
-  New-AppLockerPolicy -RuleType Publisher -User <groupe des auditeurs> -Xml > rempart-applocker.xml
+$xml = Get-AppLockerFileInformation -Path .\rempart.exe |
+  New-AppLockerPolicy -RuleType Publisher -User <groupe des auditeurs> -Xml
+# La règle générée n'admet que la version examinée : ouvrir la borne haute.
+$xml -replace 'HighSection="[^"]*"', 'HighSection="*"' |
+  Set-Content rempart-applocker.xml -Encoding UTF8
 ```
 
-La règle porte sur l'éditeur, le produit, le nom du fichier et une version minimale.
-Importez-la dans votre GPO (fusion avec vos règles) et testez en mode audit d'abord.
+La règle porte sur l'éditeur, le produit et le nom du fichier, à partir de la version
+examinée : les versions suivantes sont admises, les précédentes non. Importez-la dans
+votre GPO (fusion avec vos règles) et testez en mode audit d'abord.
 
 ## 5. WDAC (App Control for Business)
 
