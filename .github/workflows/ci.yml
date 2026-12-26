@@ -75,6 +75,12 @@ jobs:
       - name: Tests (Windows)
         if: runner.os == 'Windows'
         run: go test -count=1 ./...
+      - name: Signature Authenticode (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osslsigncode
+          ./scripts/test-authenticode.sh
       - name: Scripts de signature des versions
         shell: bash
         run: ./scripts/test-release-signature.sh

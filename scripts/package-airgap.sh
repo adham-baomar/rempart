@@ -18,9 +18,13 @@ builds="$(cd "$builds" && pwd)"; out="$(cd "$out" && pwd)"
 cp "$builds/rempart_windows_amd64/rempart.exe" "$dir/rempart.exe"
 cp "$builds/rempart_linux_amd64/rempart" "$dir/rempart-linux-amd64"
 cp "$root/docs/AIRGAP.md" "$dir/LISEZMOI-AIRGAP.md"
-cp "$root/docs/QUICKSTART.md" "$root/docs/RULES.md" "$root/docs/exceptions.example.yaml" "$dir/"
+cp "$root/docs/CODE-SIGNING.md" "$root/docs/RELEASE-SIGNING.md" "$root/docs/QUICKSTART.md" "$root/docs/RULES.md" "$root/docs/exceptions.example.yaml" "$dir/"
 cp "$root/CHANGELOG.md" "$root/CONTRIBUTING.md" "$root/LICENSE" "$root/SECURITY.md" "$root/README.md" "$dir/"
 cp "$root"/schemas/*.json "$dir/schemas/"
+# Certificats publics de l'AC de signature de code, s'ils sont dans le dépôt.
+for cer in "$root"/docs/codesign/*.cer; do
+  [ -f "$cer" ] && cp "$cer" "$dir/"
+done
 cp "$root"/docs/demo/*.json "$dir/demo/"
 for target in windows_amd64 linux_amd64; do
   cp "$builds/sbom/rempart_${version}_${target}.cdx.json" "$dir/sbom/"

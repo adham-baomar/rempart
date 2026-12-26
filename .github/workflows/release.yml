@@ -39,6 +39,8 @@ jobs:
           date="$(git log -1 --format=%cI)"
           ldflags="-s -w -X ${module}/internal/cli.version=${VERSION} -X ${module}/internal/cli.commit=${GITHUB_SHA} -X ${module}/internal/cli.date=${date}"
           mkdir -p dist
+          # Ressource de version de rempart.exe (règles d'éditeur AppLocker et WDAC).
+          ./scripts/winres.sh "${VERSION}"
           for target in windows/amd64 linux/amd64 linux/arm64 darwin/arm64; do
             os="${target%/*}"; arch="${target#*/}"
             name="rempart_${os}_${arch}"
