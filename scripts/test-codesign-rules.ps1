@@ -45,14 +45,14 @@ try {
 
     Write-Host "`n== AppLocker : règle créée sur la version actuelle ==" -ForegroundColor Cyan
     $xml = Get-AppLockerFileInformation -Path $Current |
-        New-AppLockerPolicy -RuleType Publisher -User Everyone -Xml
+        New-AppLockerPolicy -RuleType Publisher -User ((New-Object System.Security.Principal.SecurityIdentifier "S-1-1-0").Translate([System.Security.Principal.NTAccount]).Value) -Xml
     Set-Content -LiteralPath "$work\applocker.xml" -Value $xml -Encoding UTF8
     $rule = ([xml]$xml).AppLockerPolicy.RuleCollection.FilePublisherRule
     $c = $rule.Conditions.FilePublisherCondition
     "éditeur  : $($c.PublisherName)"
     "produit  : $($c.ProductName)   fichier : $($c.BinaryName)"
     "versions : $($c.BinaryVersionRange.LowSection) à $($c.BinaryVersionRange.HighSection)"
-    Test-AppLockerPolicy -XmlPolicy "$work\applocker.xml" -Path $Current, $Next, $Unsigned -User Everyone |
+    Test-AppLockerPolicy -XmlPolicy "$work\applocker.xml" -Path $Current, $Next, $Unsigned -User ((New-Object System.Security.Principal.SecurityIdentifier "S-1-1-0").Translate([System.Security.Principal.NTAccount]).Value) |
         ForEach-Object { '{0,-16} {1}' -f $_.PolicyDecision, $_.FilePath }
 
     Write-Host "`n== WDAC : règle FilePublisher (générée, non déployée) ==" -ForegroundColor Cyan
@@ -76,3 +76,4 @@ try {
         foreach ($p in $added) { Remove-Item -Path $p -Force; Write-Host "certificat retiré : $p" }
     }
 }
+
