@@ -106,6 +106,7 @@
       collecté sur {{ .V.R.Collection.DC }} ({{ .V.R.Collection.Transport }}{{ if not .V.R.Collection.TLSVerified }}, certificat non vérifié{{ end }} ; {{ .V.R.Collection.AuthMethod }} ; {{ .V.R.Collection.Identity }})
     </div>
     {{ template "synthesis" .V }}
+    {{ template "charts" .V.R.Charts }}
     {{ template "trend" .V }}
     {{ template "plan" .V }}
     {{ template "exceptions" .V }}

@@ -101,6 +101,9 @@ var htmlFuncs = template.FuncMap{
 	},
 	"fieldValue": fieldValue,
 	"scoreMark":  ScoreMark,
+	"gaugeOf":    func(r *Report) gaugeView { return gaugeView{Score: r.Score, Charts: r.Charts()} },
+	"deref":      func(n *int) int { return *n },
+	"pctWidth":   func(f *float64) string { return fmt.Sprintf("%.1f", *f*100) },
 	"ruleMarkOf": RuleMarkOf,
 	"reqMarkOf":  ReqMarkOf,
 	"reqStatus":  ReqStatusLabel,
@@ -118,6 +121,12 @@ var htmlFuncs = template.FuncMap{
 type statEntry struct {
 	Key   string
 	Value int
+}
+
+// gaugeView est la vue de la jauge du score.
+type gaugeView struct {
+	Score  scoring.Result
+	Charts Charts
 }
 
 // htmlData est la vue passée au gabarit.

@@ -43,6 +43,20 @@ svg.gauge .fill.lvl4, svg.gauge .fill.lvl5 { stroke: var(--pass); }
 .radar .dot { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
 .matrix .cell { fill: var(--code); }
 .matrix .heat { fill: var(--accent); }
+body.view-direction .tech-only, body.view-technique .dir-only { display: none; }
+.views { margin: 14px 0 0; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.card { text-align: center; }
+.card .label { font-weight: 600; margin-bottom: 8px; }
+.card .big { font-size: 40px; font-weight: 700; line-height: 1.2; }
+.card .big small { font-size: 16px; color: var(--muted); font-weight: 400; }
+.card svg.gauge { max-width: 150px; }
+.card .fw { display: flex; justify-content: space-between; gap: 8px; text-align: left; font-size: 13px; margin-top: 6px; }
+.card .small { font-size: 12px; margin-top: 8px; }
+.card .fw strong { white-space: nowrap; }
+svg.bar .rate { fill: var(--accent); }
+.next { margin-top: 16px; }
+.next p { margin: 0 0 8px; }
 .lvl1 { color: var(--crit); } .lvl2 { color: var(--high); } .lvl3 { color: var(--med); } .lvl4, .lvl5 { color: var(--pass); }
 .warn { border-left: 4px solid var(--med); padding: 8px 12px; margin-top: 12px; background: var(--code); border-radius: 4px; font-size: 14px; }
 table { border-collapse: collapse; width: 100%; }
@@ -90,6 +104,12 @@ footer { padding: 28px 20px 40px; font-size: 13px; }
   .comex td, .comex th { padding: 3px 6px; } .comex ul, .comex ol { margin: 2px 0; }
   .comex-score { font-size: 13pt; } .comex .scope { font-size: 8pt; padding: 4px 8px; margin-top: 6px; } .comex-page + .comex-page { margin-top: 0; }
   .comex-page { break-after: page; }
+  body.view-direction .comex-page:last-child { break-after: auto; }
+  .dash h2 { margin: 6px 0; }
+  .cards { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .card .big { font-size: 24pt; }
+  .charts { gap: 10px; margin-top: 10px; }
+  .charts figure { flex-basis: 300px; padding: 8px 10px; }
   body { background: #fff; color: #000; font-size: 11pt; }
   .toolbar, button.copy { display: none; }
   .panel, details.finding { border-color: #bbb; break-inside: avoid; }
