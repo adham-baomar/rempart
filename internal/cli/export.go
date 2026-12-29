@@ -21,7 +21,7 @@ func newExportCommand(a *app) *cobra.Command {
 	var tier0OUs, tier1OUs, tier2OUs, emergency []string
 	var domain, identity, pester, sigma, graph string
 	cmd := &cobra.Command{
-		Use:   "export <snapshot.json>",
+		Use:   "export <snapshot.json|latest>",
 		Short: "Génère graphe interactif, tests Pester et règles Sigma des chemins vers le Tier 0",
 		Long: `Pour chaque chemin certain vers le Tier 0 : un test Pester qui échoue tant
 que le chemin reste ouvert, et des règles Sigma qui signalent son utilisation.
@@ -33,7 +33,7 @@ Rien n'est lu ni écrit dans l'annuaire.
 			if pester == "" && sigma == "" && graph == "" {
 				return newUsageError("indiquer au moins une sortie : --graph, --pester ou --sigma")
 			}
-			opener := &inputOpener{identity: identity, secrets: a.secrets()}
+			opener := &inputOpener{identity: identity, secrets: a.secrets(), notice: cmd.ErrOrStderr()}
 			in, err := opener.open(args[0])
 			if err != nil {
 				return err

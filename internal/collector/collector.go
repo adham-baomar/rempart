@@ -95,7 +95,34 @@ type Options struct {
 	ToolVersion string
 	Logger      *slog.Logger
 	Dialer      Dialer // nil = DefaultDialer
-	now         func() time.Time
+	// Progress : appelée au début de chaque étape (nil : silencieux).
+	Progress func(Step)
+	now      func() time.Time
+}
+
+// Step décrit l'étape en cours d'une collecte.
+type Step struct {
+	Domain string // vide avant la lecture du RootDSE
+	Label  string
+	N      int
+	Total  int
+	// Entries : entrées LDAP reçues depuis la connexion ; nil si inconnu.
+	Entries func() int64
+}
+
+// ldapSteps : étapes toujours faites, de la connexion à l'infrastructure.
+const ldapSteps = 14
+
+// stepCount compte les étapes d'une collecte avec ces options.
+func stepCount(o Options) int {
+	n := ldapSteps
+	for _, on := range []bool{o.Sysvol.Enabled, o.GPOContent.Enabled, o.CARegistry.Enabled, o.WebEnrollment.Enabled,
+		o.PKIHTTP.Enabled, o.SACL.Enabled, o.DCRegistry.Enabled, o.RPCCoercion.Enabled} {
+		if on {
+			n++
+		}
+	}
+	return n
 }
 
 // SysvolOptions règle la lecture de SYSVOL.
@@ -160,11 +187,23 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	}
 	started := now()
 
+	at := Step{Total: stepCount(opts)}
+	step := func(label string) {
+		at.Label, at.N = label, at.N+1
+		if opts.Progress != nil {
+			opts.Progress(at)
+		}
+	}
+
+	step("connexion au DC")
 	sess, err := dial(ctx, opts.LDAP)
 	if err != nil {
 		return nil, err
 	}
 	defer sess.Close()
+	if c, ok := sess.(interface{ EntriesRead() int64 }); ok {
+		at.Entries = c.EntriesRead
+	}
 
 	// Le RootDSE est lisible avant authentification : on vérifie la cible au
 	// plus tôt et on obtient le FQDN du DC (utile à Kerberos si l'on s'est
@@ -188,6 +227,8 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		cred.SPN = "ldap/" + rd.DNSHostName
 		log.Info("SPN déduit du RootDSE", "spn", cred.SPN)
 	}
+	at.Domain = rd.DomainDNSName()
+	step("authentification")
 	bind, err := sess.Bind(ctx, cred)
 	if err != nil {
 		return nil, err
@@ -216,6 +257,7 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		},
 	}
 
+	step("objet domaine")
 	domain, w, err := sess.CollectDomain(ctx, rd, opts.Collect)
 	if err != nil {
 		return nil, err
@@ -241,6 +283,7 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		return nil
 	}
 
+	step("utilisateurs")
 	users, w, err := sess.CollectUsers(ctx, rd, opts.Collect)
 	// msDS-GroupMSAMembership est demandé avec les comptes : la source
 	// ldap_msa suit le succès de cette collection.
@@ -251,6 +294,7 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	}
 	snap.Users = users
 
+	step("groupes")
 	groups, w, err := sess.CollectGroups(ctx, rd, opts.Collect)
 	groupsOK := err == nil
 	if err := record("groups", len(groups), w, err); err != nil {
@@ -258,6 +302,7 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	}
 	snap.Groups = groups
 
+	step("ordinateurs")
 	computers, w, err := sess.CollectComputers(ctx, rd, opts.Collect)
 	computersOK := err == nil
 	if err := record("computers", len(computers), w, err); err != nil {
@@ -291,6 +336,7 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		return true, nil
 	}
 
+	step("schéma")
 	schema, w, err := sess.CollectSchema(ctx, rd, opts.Collect)
 	schemaFailed, err := optionalFailed("schema", w, err)
 	if err != nil {
@@ -303,6 +349,7 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		snap.Meta.Stats["extended_rights"] = len(schema.ExtendedRights)
 	}
 
+	step("AD CS")
 	adcs, w, err := sess.CollectADCS(ctx, rd, opts.Collect)
 	adcsFailed, err := optionalFailed("adcs", w, err)
 	if err != nil {
@@ -314,6 +361,7 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		snap.Meta.Stats["enrollment_services"] = len(adcs.EnrollmentServices)
 	}
 
+	step("conteneurs et GPO")
 	containers, w, err := sess.CollectContainers(ctx, rd, opts.Collect)
 	containersFailed, err := optionalFailed("containers", w, err)
 	if err != nil {
@@ -325,6 +373,7 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 		snap.Meta.Stats["gpos"] = len(containers.GPOs)
 	}
 
+	step("approbations")
 	trusts, w, err := sess.CollectTrusts(ctx, rd, opts.Collect)
 	trustsFailed, err := optionalFailed("trusts", w, err)
 	if err != nil {
@@ -336,6 +385,7 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	}
 
 	// Domaines de la forêt (partition de configuration). Non bloquant.
+	step("forêt")
 	forest, w, err := sess.CollectForest(ctx, rd, opts.Collect)
 	forestFailed, err := optionalFailed("forest", w, err)
 	if err != nil {
@@ -347,6 +397,7 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	}
 
 	// Stratégies et silos d'authentification (v1.8). Non bloquant.
+	step("stratégies d'authentification")
 	authn, w, err := sess.CollectAuthN(ctx, rd, opts.Collect)
 	authnFailed, err := optionalFailed("authn", w, err)
 	if err != nil {
@@ -361,6 +412,7 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	// PSO : la source n'est déclarée que si toutes les PSO sont lisibles, pour
 	// qu'un compte sans droit de lecture ne rende pas les règles faussement
 	// conformes.
+	step("stratégies de mot de passe")
 	psos, w, err := sess.CollectPSO(ctx, rd, opts.Collect)
 	psoFailed, err := optionalFailed("pso", w, err)
 	if err != nil {
@@ -378,6 +430,7 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	}
 
 	// Sous-réseaux, sauvegarde, RODC et zones DNS (v2.3). Non bloquant.
+	step("sites, sauvegarde et DNS")
 	infra, w, err := sess.CollectInfra(ctx, rd, opts.Collect)
 	infraFailed, err := optionalFailed("infra", w, err)
 	if err != nil {
@@ -397,6 +450,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 
 	// SYSVOL : après les GPO, sur le DC interrogé. Non bloquant.
 	sysvolOK := false
+	if opts.Sysvol.Enabled {
+		step("ACL de SYSVOL")
+	}
 	if opts.Sysvol.Enabled && snap.Containers != nil && len(snap.Containers.GPOs) > 0 {
 		reader := opts.Sysvol.Reader
 		if reader == nil {
@@ -428,6 +484,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 
 	// Contenu des GPO dans SYSVOL. Non bloquant.
 	contentOK := false
+	if opts.GPOContent.Enabled {
+		step("contenu des GPO")
+	}
 	if opts.GPOContent.Enabled && snap.Containers != nil && len(snap.Containers.GPOs) > 0 {
 		reader := opts.GPOContent.Reader
 		if reader == nil {
@@ -493,6 +552,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 
 	// Registre des autorités d'entreprise. Non bloquant.
 	caregOK := false
+	if opts.CARegistry.Enabled {
+		step("registre des autorités")
+	}
 	if opts.CARegistry.Enabled && snap.ADCS != nil && len(snap.ADCS.EnrollmentServices) > 0 {
 		reader := opts.CARegistry.Reader
 		if reader == nil {
@@ -524,6 +586,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 
 	// Points d'inscription web (ESC8). Non bloquant.
 	webOK := false
+	if opts.WebEnrollment.Enabled {
+		step("inscription web AD CS")
+	}
 	if opts.WebEnrollment.Enabled && snap.ADCS != nil && len(snap.ADCS.EnrollmentServices) > 0 {
 		po := opts.WebEnrollment.Probe
 		if opts.WebEnrollment.EPA && po.Auth == nil {
@@ -554,6 +619,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	// Points HTTP de CDP, AIA et OCSP. Non bloquant ; après le registre des
 	// autorités, dont viennent les emplacements de publication.
 	pkiHTTPOK := false
+	if opts.PKIHTTP.Enabled {
+		step("CDP, AIA et OCSP")
+	}
 	if opts.PKIHTTP.Enabled && snap.ADCS != nil && snap.ADCS.Installed {
 		eps, crls, w, err := pkihttp.Collect(ctx, opts.PKIHTTP.Probe, snap.ADCS)
 		failed, err := optionalFailed("pki_http", w, err)
@@ -579,6 +647,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 	// bloquant : la source n'est déclarée que si une SACL au moins a été lue.
 	saclOK := false
 	if opts.SACL.Enabled {
+		step("SACL")
+	}
+	if opts.SACL.Enabled {
 		targets := SACLTargets(snap)
 		objs, w, err := sess.ReadSACLs(ctx, targets)
 		failed, err := optionalFailed("sacl", w, err)
@@ -601,6 +672,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 
 	// Registre des contrôleurs de domaine. Non bloquant.
 	dcregOK := false
+	if opts.DCRegistry.Enabled {
+		step("registre des contrôleurs de domaine")
+	}
 	if opts.DCRegistry.Enabled && !computersFailed(snap) {
 		reader := opts.DCRegistry.Reader
 		if reader == nil {
@@ -633,6 +707,9 @@ func Run(ctx context.Context, opts Options) (*model.Snapshot, error) {
 
 	// Interfaces RPC de coercition des DC (facultatif). Non bloquant.
 	rpcOK := false
+	if opts.RPCCoercion.Enabled {
+		step("interfaces RPC")
+	}
 	if opts.RPCCoercion.Enabled && !computersFailed(snap) {
 		tr := opts.RPCCoercion.Transport
 		if tr == nil {

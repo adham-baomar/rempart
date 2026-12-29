@@ -140,12 +140,18 @@ func checkPassphrase(pw string) (string, error) {
 type inputOpener struct {
 	identity string
 	secrets  secretSource
-	ids      []age.Identity
+	// notice : où dire quel fichier « latest » désigne.
+	notice io.Writer
+	ids    []age.Identity
 	// read : empreinte de chaque fichier lu, dans l'ordre.
 	read []report.InputFile
 }
 
 func (o *inputOpener) open(path string) (model.Input, error) {
+	path, err := o.resolve(path)
+	if err != nil {
+		return model.Input{}, err
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return model.Input{}, newUsageError("snapshot illisible : %v", err)

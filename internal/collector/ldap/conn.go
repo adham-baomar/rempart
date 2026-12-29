@@ -29,6 +29,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	goldap "github.com/go-ldap/ldap/v3"
@@ -144,7 +145,12 @@ type Conn struct {
 	// dnsServer et dialTimeout : résolution des noms des DC (ResolveHost).
 	dnsServer   string
 	dialTimeout time.Duration
+	// entries : entrées reçues depuis la connexion (progression).
+	entries atomic.Int64
 }
+
+// EntriesRead renvoie le nombre d'entrées LDAP reçues depuis la connexion.
+func (c *Conn) EntriesRead() int64 { return c.entries.Load() }
 
 // Info renvoie les caractéristiques de la connexion.
 func (c *Conn) Info() ConnInfo { return c.info }
@@ -215,6 +221,7 @@ func (c *Conn) SearchStream(ctx context.Context, req *goldap.SearchRequest, fn f
 	for resp.Next() {
 		if e := resp.Entry(); e != nil {
 			out.Entries++
+			c.entries.Add(1)
 			if err := fn(e); err != nil {
 				if errors.Is(err, ErrStopSearch) {
 					return out, nil
@@ -384,6 +391,9 @@ func dialTarget(ctx context.Context, t Target, opts Options, base *tls.Config) (
 		tc := tls.Client(raw, cfg)
 		if err := tc.HandshakeContext(dialCtx); err != nil {
 			_ = raw.Close()
+			if dialCtx.Err() != nil && ctx.Err() == nil {
+				return nil, handshakeTimeout("TLS", opts.DialTimeout, err)
+			}
 			return nil, explainTLSError(err, cfg.ServerName)
 		}
 		lc = goldap.NewConn(tc, true)
@@ -404,6 +414,9 @@ func dialTarget(ctx context.Context, t Target, opts Options, base *tls.Config) (
 		if err != nil {
 			_ = lc.Close()
 			if ctxErr := dialCtx.Err(); ctxErr != nil {
+				if ctx.Err() == nil {
+					return nil, handshakeTimeout("StartTLS", opts.DialTimeout, ctxErr)
+				}
 				return nil, fmt.Errorf("négociation StartTLS : %w", ctxErr)
 			}
 			if verr := verifyErr(); verr != nil {
@@ -555,6 +568,12 @@ func splitHostPortOptional(s string) (string, int, error) {
 		return "", 0, fmt.Errorf("serveur invalide %q", s)
 	}
 	return host, 0, nil
+}
+
+// handshakeTimeout explique un délai dépassé alors que la connexion TCP est
+// ouverte.
+func handshakeTimeout(what string, d time.Duration, err error) error {
+	return fmt.Errorf("connexion TCP ouverte mais négociation %s non terminée en %s (vérification du certificat lente, CRL ou OCSP injoignable ?) : réessayer, ou augmenter --dial-timeout : %w", what, d, err)
 }
 
 // explainTLSError ajoute une piste de correction aux erreurs TLS les plus courantes.

@@ -74,8 +74,7 @@ $Domaine = $env:USERDNSDOMAIN.ToLower()
 $Date = Get-Date -Format yyyyMMdd-HHmm
 .\rempart.exe doctor --domain $Domaine --auth sspi    # contrôles préalables, n'écrit rien
 .\rempart.exe collect --domain $Domaine --auth sspi
-$Snap = (Get-ChildItem ".\rempart-$Domaine-*.json" | Sort-Object Name | Select-Object -Last 1).FullName
-.\rempart.exe analyze $Snap -o "rapport-$Date.json" --html "rapport-$Date.html"
+.\rempart.exe analyze latest -o "rapport-$Date.json" --html "rapport-$Date.html"   # snapshot le plus récent du dossier
 Invoke-Item "rapport-$Date.html"
 ```
 
