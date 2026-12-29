@@ -3,6 +3,30 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.3.0] - 2026-12-29
+
+Version 3.3 : confort d'utilisation pour l'administrateur. Aucune règle nouvelle
+(149 règles de domaine et 5 constats d'entreprise), aucune dépendance nouvelle, format des
+snapshots et des rapports inchangé. Détail dans les sections alpha ci-dessous.
+
+### Ajouté
+
+- `rempart wizard` : assistant pas à pas qui compose les commandes, les affiche et les
+  lance sur confirmation.
+- `rempart doctor` : contrôles préalables d'une collecte et nombre de règles qui ne seront
+  pas évaluées.
+- `latest` à la place d'un nom de snapshot.
+- Ligne de progression de `collect` sur un terminal.
+
+### Changement de comportement
+
+- Sur un terminal, `collect` n'affiche plus que les avertissements pendant la collecte
+  (`--log-level info` rétablit les journaux). Redirigée, la sortie ne change pas.
+
+### Corrigé
+
+- Délai TLS ou StartTLS dépassé : le message le dit et propose `--dial-timeout`.
+
 ## [3.3.0-alpha.3] - 2026-12-29
 
 ### Ajouté
