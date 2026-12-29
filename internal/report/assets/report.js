@@ -50,6 +50,42 @@
     });
   });
 
+  // Deux vues : « direction » (indicateurs et synthèse) et « technique ». Un
+  // lien vers une règle, ou une adresse #technique, ouvre la vue technique.
+  var views = Array.prototype.slice.call(document.querySelectorAll("button[data-view]"));
+  function show(view) {
+    document.body.className = "view-" + view;
+    views.forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.view === view));
+    });
+  }
+  function isTechnical(hash) {
+    if (hash === "#technique") { return true; }
+    var target = hash && document.getElementById(hash.slice(1));
+    return !!(target && target.closest(".tech-only"));
+  }
+  if (views.length) {
+    views.forEach(function (b) {
+      b.addEventListener("click", function () { show(b.dataset.view); });
+    });
+    document.querySelectorAll('a[href^="#"]').forEach(function (a) {
+      a.addEventListener("click", function () {
+        if (isTechnical(a.getAttribute("href"))) { show("technique"); }
+      });
+    });
+    window.addEventListener("hashchange", function () {
+      if (isTechnical(location.hash)) {
+        show("technique");
+        (document.getElementById(location.hash.slice(1)) || document.getElementById("views")).scrollIntoView();
+      }
+    });
+    document.getElementById("views").classList.remove("hidden");
+    show(isTechnical(location.hash) ? "technique" : "direction");
+    if (isTechnical(location.hash) && location.hash !== "#technique") {
+      document.getElementById(location.hash.slice(1)).scrollIntoView();
+    }
+  }
+
   // À l'impression, tout déplier et tout afficher.
   window.addEventListener("beforeprint", function () {
     findings.forEach(function (d) { d.open = true; d.classList.remove("hidden"); });

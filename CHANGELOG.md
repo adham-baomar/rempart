@@ -3,6 +3,20 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.4.0-alpha.2] - 2026-12-29
+
+### Ajouté
+
+- Rapport HTML d'un domaine : sélecteur « Vue Direction / COMEX » et « Vue Technique / Admin ».
+  La vue Direction, affichée à l'ouverture, réunit les cartes d'indicateurs (score, exposition
+  du Tier 0, règles critiques ou élevées en défaut, taux de conformité, trois gains rapides),
+  les graphiques et la synthèse. Un lien vers une règle, ou `#technique` à la fin de
+  l'adresse, ouvre la vue Technique.
+
+### Modifié
+
+- L'impression suit la vue affichée. Sans JavaScript, tout reste visible.
+
 ## [3.4.0-alpha.1] - 2026-12-29
 
 ### Ajouté

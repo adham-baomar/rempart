@@ -18,14 +18,25 @@
     Collecté le {{ fmtTime .R.Collection.StartedAt }} sur {{ .R.Collection.DC }} ({{ .R.Collection.Transport }}{{ if not .R.Collection.TLSVerified }}, certificat non vérifié{{ end }} ; {{ .R.Collection.AuthMethod }} ; {{ .R.Collection.Identity }}).
     Rapport généré le {{ fmtTime .R.GeneratedAt }} par Rempart {{ .R.Tool.Version }}.
   </div>
+  <div id="views" class="toolbar views hidden" role="toolbar" aria-label="Vue">
+    <button type="button" data-view="direction">Vue Direction / COMEX</button>
+    <button type="button" data-view="technique">Vue Technique / Admin</button>
+  </div>
 </header>
 <main>
   {{ template "modified" .R.Provenance }}
-  {{ template "executive" .V }}
+  {{ template "dashboard" .V }}
 
+  <div class="tech-only">
   <h2>Synthèse</h2>
   {{ template "synthesis" .V }}
+  </div>
 
+  {{ template "charts" .R.Charts }}
+
+  {{ template "executive" .V }}
+
+  <div class="tech-only">
   {{ template "trend" .V }}
 
   {{ template "plan" .V }}
@@ -54,6 +65,7 @@
   {{ template "collection" .V }}
 
   {{ template "provenance" .R.Provenance }}
+  </div>
 </main>
 <footer class="muted">
   Rapport confidentiel : il décrit les faiblesses du domaine. Score selon la méthode de Rempart inspirée des niveaux de maturité ANSSI ; ce n'est pas une évaluation officielle de l'ANSSI.
@@ -64,7 +76,7 @@
 
 {{- define "executive" }}
   {{ $r := .R }}{{ $x := .R.ExecutiveSummary }}
-  <section class="comex" aria-label="Synthèse exécutive">
+  <section class="comex dir-only" aria-label="Synthèse exécutive">
     <div class="comex-page">
       <h2>Synthèse pour la direction</h2>
       <div class="panel">
@@ -115,10 +127,9 @@
 {{- end }}
 
 {{- define "synthesis" }}
-  {{ $charts := .R.Charts }}
   <div class="grid">
     <section class="panel score" aria-label="Score global">
-      <svg class="gauge" viewBox="0 0 120 68" aria-hidden="true"><path class="track" d="M 10 62 A 50 50 0 0 1 110 62"></path>{{ if gt .R.Score.Score 0.0 }}<path class="fill lvl{{ .R.Score.Level }}" d="M 10 62 A 50 50 0 0 1 110 62" pathLength="100" stroke-dasharray="{{ $charts.Gauge }}"></path>{{ end }}</svg>
+      {{ template "gauge" (gaugeOf .R) }}
       <div class="value lvl{{ .R.Score.Level }}">{{ printf "%.0f" .R.Score.Score }}<small>/100</small></div>
       <div class="level lvl{{ .R.Score.Level }}">Niveau de maturité {{ .R.Score.Level }}/5</div>
       <div class="muted">couverture {{ pct .R.Score.Coverage }}</div>
@@ -155,7 +166,6 @@
       </div>
     </section>
   </div>
-  {{ template "charts" $charts }}
 {{- end }}
 
 {{- define "plan" }}
@@ -517,3 +527,51 @@
   </div>
   {{ end }}
 {{- end }}
+
+{{- define "dashboard" }}
+  {{ $r := .R }}{{ $d := .R.Dashboard }}
+  <section class="dash dir-only" aria-label="Indicateurs clés">
+    <h2>Indicateurs clés</h2>
+    <div class="cards">
+      <div class="panel card">
+        <div class="label">Score de maturité</div>
+        {{ template "gauge" (gaugeOf $r) }}
+        <div class="big lvl{{ $r.Score.Level }}">{{ printf "%.0f" $r.Score.Score }}<small>/100</small></div>
+        <div class="muted">niveau {{ $r.Score.Level }}/5{{ with .Trend }}{{ $m := scoreMark .ScoreDelta }} · <span class="{{ $m.Class }}">{{ $m.Arrow }} {{ $m.Label }}</span>{{ end }}</div>
+        {{ if $r.Score.Indicative }}<div class="muted">score indicatif</div>{{ end }}
+      </div>
+      <div class="panel card">
+        <div class="label">Exposition du Tier 0</div>
+        {{ with $d.Exposed }}<div class="big {{ if deref . }}st-fail{{ else }}st-pass{{ end }}">{{ deref . }}</div>
+        <div class="muted">compte(s) sans privilège pouvant prendre le contrôle du cœur de l'annuaire</div>
+        {{ else }}<div class="big muted">n/a</div><div class="muted">non calculée</div>{{ end }}
+      </div>
+      <div class="panel card">
+        <div class="label">Règles critiques ou élevées en défaut</div>
+        <div class="big {{ if $d.Severe }}st-fail{{ else }}st-pass{{ end }}">{{ $d.Severe }}</div>
+        <div class="muted">sur {{ $d.Open }} règle(s) en défaut{{ with $d.NotEvaluated }} ; {{ . }} non évaluée(s){{ end }}</div>
+      </div>
+      {{ with $r.Compliance }}
+      <div class="panel card">
+        <div class="label">Conformité aux référentiels</div>
+        {{ range .Frameworks }}
+          <div class="fw"><span>{{ .Title }}{{ with .Version }} <span class="muted">({{ . }})</span>{{ end }}</span><strong>{{ with .Rate }}{{ ratePct . }}{{ else }}n/a{{ end }}</strong></div>
+          {{ with .Rate }}<svg class="bar" viewBox="0 0 100 12" preserveAspectRatio="none" aria-hidden="true"><rect class="track" x="0" y="0" width="100" height="12" rx="3"></rect><rect class="rate" x="0" y="0" width="{{ pctWidth . }}" height="12" rx="3"></rect></svg>{{ end }}
+        {{ end }}
+        <div class="muted small">exigences évaluées, couverture partielle</div>
+      </div>
+      {{ end }}
+    </div>
+    {{ if or $r.Score.Blocking $d.Wins }}
+    <div class="panel next">
+      {{ with $r.Score.Blocking }}<p><strong>Pour passer au niveau {{ add $r.Score.Level 1 }} :</strong> corriger {{ len .RuleIDs }} règle(s), soit +{{ printf "%.1f" .Gain }} points.</p>{{ end }}
+      {{ with $d.Wins }}<strong>3 gains rapides (gain par unité d'effort)</strong>
+      <ol class="wins">
+        {{ range . }}<li>{{ range $i, $id := .RuleIDs }}{{ if $i }}, {{ end }}<a href="#{{ $.Prefix }}{{ $id }}">{{ $id }}</a> {{ ruleTitle $id }}{{ end }} <span class="muted">+{{ printf "%.1f" .Gain }} point(s), effort {{ .Effort }}</span></li>{{ end }}
+      </ol>{{ end }}
+    </div>
+    {{ end }}
+  </section>
+{{- end }}
+
+{{- define "gauge" }}<svg class="gauge" viewBox="0 0 120 68" aria-hidden="true"><path class="track" d="M 10 62 A 50 50 0 0 1 110 62"></path>{{ if gt .Score.Score 0.0 }}<path class="fill lvl{{ .Score.Level }}" d="M 10 62 A 50 50 0 0 1 110 62" pathLength="100" stroke-dasharray="{{ .Charts.Gauge }}"></path>{{ end }}</svg>{{ end }}
