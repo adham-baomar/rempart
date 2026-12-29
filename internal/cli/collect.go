@@ -273,8 +273,12 @@ func (a *app) runCollect(cmd *cobra.Command, f collectFlags) error {
 		opts.WebEnrollment.Probe = *a.webProbe
 	}
 
+	stop := a.startProgress(cmd, &opts)
+	defer stop()
+
 	if f.forest {
 		b, runErr := collector.RunForest(cmd.Context(), collector.ForestOptions{Options: opts, DomainServers: servers})
+		stop()
 		if b == nil {
 			return runErr
 		}
@@ -290,6 +294,7 @@ func (a *app) runCollect(cmd *cobra.Command, f collectFlags) error {
 	}
 
 	snap, runErr := collector.Run(cmd.Context(), opts)
+	stop()
 	if snap == nil {
 		return runErr
 	}

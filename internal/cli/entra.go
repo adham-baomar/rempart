@@ -25,7 +25,7 @@ func newEntraCommand(a *app) *cobra.Command {
 	var tier0OUs, emergency []string
 	var domain, identity, export, format, output string
 	cmd := &cobra.Command{
-		Use:   "entra <snapshot.json> --export <entra-export.json>",
+		Use:   "entra <snapshot.json|latest> --export <entra-export.json>",
 		Short: "Rapproche un export Entra ID et une collecte AD, hors ligne",
 		Long: `Croise les comptes synchronisés (par leur SID d'origine) pour repérer ce qui
 permet de passer de l'AD au locataire Entra ID. Aucune connexion, et le score du
@@ -49,7 +49,7 @@ domaine ne change pas.
 			if err != nil {
 				return err
 			}
-			opener := &inputOpener{identity: identity, secrets: a.secrets()}
+			opener := &inputOpener{identity: identity, secrets: a.secrets(), notice: cmd.ErrOrStderr()}
 			in, err := opener.open(args[0])
 			if err != nil {
 				return err

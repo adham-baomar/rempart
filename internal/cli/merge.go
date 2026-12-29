@@ -62,7 +62,7 @@ func newMergeCommand(a *app) *cobra.Command {
 					return err
 				}
 			}
-			opener := &inputOpener{identity: identity, secrets: a.secrets()}
+			opener := &inputOpener{identity: identity, secrets: a.secrets(), notice: cmd.ErrOrStderr()}
 			var inputs []enterprise.ForestInput
 			for _, path := range args {
 				fi, err := analyzeForestFile(opener, path, engine, emergency)

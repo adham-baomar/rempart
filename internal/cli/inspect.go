@@ -23,11 +23,11 @@ func newInspectCommand(a *app) *cobra.Command {
 	var tier0OUs, tier1OUs, tier2OUs, emergency []string
 	var domain, identity string
 	cmd := &cobra.Command{
-		Use:   "inspect <snapshot.json>",
+		Use:   "inspect <snapshot.json|latest>",
 		Short: "Affiche les données enrichies d'un snapshot (sans connexion au domaine)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			opener := &inputOpener{identity: identity, secrets: a.secrets()}
+			opener := &inputOpener{identity: identity, secrets: a.secrets(), notice: cmd.ErrOrStderr()}
 			in, err := opener.open(args[0])
 			if err != nil {
 				return err

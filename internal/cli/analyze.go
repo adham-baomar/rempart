@@ -42,7 +42,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 	var csvNoBOM bool
 	var domain, identity string
 	cmd := &cobra.Command{
-		Use:   "analyze <snapshot.json>",
+		Use:   "analyze <snapshot.json|latest>",
 		Short: "Évalue les règles sur un snapshot (sans connexion au domaine)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -66,7 +66,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			opener := &inputOpener{identity: identity, secrets: a.secrets()}
+			opener := &inputOpener{identity: identity, secrets: a.secrets(), notice: cmd.ErrOrStderr()}
 			in, err := opener.open(args[0])
 			if err != nil {
 				return err

@@ -26,7 +26,7 @@ func newSimulateCommand(a *app) *cobra.Command {
 	var domain, identity, rulesDir, format string
 	var suggest int
 	cmd := &cobra.Command{
-		Use:   "simulate <snapshot.json>",
+		Use:   "simulate <snapshot.json|latest>",
 		Short: "Simule des retraits (membre, droit, lien de GPO) et mesure leur effet",
 		Long: `Applique des retraits à une copie en mémoire du snapshot, puis rejoue
 l'analyse : chemins vers le Tier 0 fermés, comptes encore exposés, règles
@@ -80,7 +80,7 @@ corrigées et score. Rien n'est écrit dans l'annuaire ni dans le snapshot.
 			if err != nil {
 				return err
 			}
-			opener := &inputOpener{identity: identity, secrets: a.secrets()}
+			opener := &inputOpener{identity: identity, secrets: a.secrets(), notice: cmd.ErrOrStderr()}
 			in, err := opener.open(args[0])
 			if err != nil {
 				return err

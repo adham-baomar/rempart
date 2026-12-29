@@ -3,6 +3,24 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.3.0-alpha.2] - 2026-12-29
+
+### Ajouté
+
+- `latest` à la place d'un snapshot (`analyze`, `inspect`, `simulate`, `export`, `entra`) :
+  le plus récent du dossier courant, d'après la date dans son nom.
+- `collect` sur un terminal : ligne de progression (étape, objets LDAP, durée).
+
+### Changement de comportement
+
+- Sur un terminal, `collect` n'affiche plus que les avertissements pendant la collecte.
+  `--log-level info` rétablit les journaux détaillés ; redirigée, la sortie ne change pas.
+
+### Corrigé
+
+- Délai TLS ou StartTLS dépassé : le message le dit et propose `--dial-timeout`, au lieu de
+  « context deadline exceeded ».
+
 ## [3.3.0-alpha.1] - 2026-12-29
 
 ### Ajouté
