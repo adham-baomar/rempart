@@ -25,6 +25,7 @@ import (
 
 	"filippo.io/age"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/adham-baomar/rempart/internal/collector"
 	ldapc "github.com/adham-baomar/rempart/internal/collector/ldap"
@@ -99,7 +100,13 @@ saisie masquée.`,
 		RunE: func(cmd *cobra.Command, _ []string) error { return a.runCollect(cmd, f) },
 	}
 
-	fl := cmd.Flags()
+	bindCollectFlags(cmd.Flags(), &f)
+	return cmd
+}
+
+// bindCollectFlags déclare les options de la collecte, partagées avec
+// « rempart doctor ».
+func bindCollectFlags(fl *pflag.FlagSet, f *collectFlags) {
 	fl.StringVar(&f.domain, "domain", "", "nom DNS du domaine (découverte des DC par DNS)")
 	fl.StringVar(&f.server, "server", "", "DC explicite (FQDN ou IP, « hôte:port » accepté)")
 	fl.StringVar(&f.site, "site", "", "site AD à privilégier pour la découverte")
@@ -144,7 +151,6 @@ saisie masquée.`,
 	fl.BoolVar(&f.pretty, "pretty", false, "JSON indenté (fichier plus gros)")
 	fl.StringArrayVar(&f.encryptTo, "encrypt-to", nil, "chiffrer le snapshot pour cette clé publique (« age1… » ou fichier .pub de « rempart keygen » ; répétable) ; ce poste ne pourra pas le relire")
 	fl.BoolVar(&f.force, "force", false, "écraser le fichier de sortie s'il existe")
-	return cmd
 }
 
 func (f collectFlags) toOptions() (collector.Options, error) {
