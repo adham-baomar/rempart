@@ -38,6 +38,7 @@ var severityOrder = map[string]int{"critical": 0, "high": 1, "medium": 2, "low":
 
 func newAnalyzeCommand(a *app) *cobra.Command {
 	var rulesDir, format, output, htmlOut, sarifOut, csvOut, csvDelim, matrixOut, exceptionsPath, signersPath, baselinePath string
+	var historyPaths []string
 	var tier0OUs, tier1OUs, tier2OUs, emergency []string
 	var csvNoBOM bool
 	var domain, identity string
@@ -63,6 +64,10 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			}
 			csvOpt := report.CSVOptions{Delimiter: delim, NoBOM: csvNoBOM}
 			base, err := loadBaseline(baselinePath)
+			if err != nil {
+				return err
+			}
+			history, err := loadHistory(historyPaths, cmd.ErrOrStderr())
 			if err != nil {
 				return err
 			}
@@ -130,6 +135,9 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 				if len(tier0OUs)+len(tier1OUs)+len(tier2OUs) > 0 {
 					return newUsageError("--tier0-ou, --tier1-ou et --tier2-ou portent sur un seul domaine : ajouter --domain")
 				}
+				if len(historyPaths) > 0 {
+					return newUsageError("--history porte sur un seul domaine : ajouter --domain")
+				}
 				return analyzeForest(out, cmd.ErrOrStderr(), in.Forest, engine, eopts, files, format, exc, base, prov)
 			}
 
@@ -144,6 +152,13 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 				if trend, err = attachDomainBaseline(a.rep, base, cmd.ErrOrStderr()); err != nil {
 					return err
 				}
+			}
+			// La baseline est aussi un point de la courbe.
+			if base != nil {
+				history = append(history, historyFile{path: baselinePath, report: *base, named: true})
+			}
+			if err := attachHistory(a.rep, history, cmd.ErrOrStderr()); err != nil {
+				return err
 			}
 			if htmlOut != "" || format == "html" {
 				// En dernier : le calcul des coupures modifie le snapshot en mémoire.
@@ -166,6 +181,13 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			if trend != nil {
 				printTrend(out, trend)
 				fmt.Fprintln(out)
+			}
+			if len(historyPaths) > 0 {
+				if n := len(a.rep.History); n == 0 {
+					fmt.Fprintln(out, "Évolution : aucun audit précédent, pas encore de courbe")
+				} else {
+					fmt.Fprintf(out, "Évolution : %d audits dans la courbe du rapport HTML\n\n", n+1)
+				}
 			}
 			printProvenance(out, prov)
 			printTiering(out, a.er.Tiering)
@@ -191,6 +213,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 	fl.StringVar(&exceptionsPath, "exceptions", "", "fichier exceptions.yaml : défauts connus et acceptés (règle + objets nommés, justification, approbateur, date, échéance 12 mois au plus) ; ils sortent du score « avec exceptions » mais restent listés")
 	fl.StringVar(&signersPath, "exceptions-signers", "", signersHelp)
 	fl.StringVar(&baselinePath, "baseline", "", "rapport JSON d'un audit précédent (analyze -o) : le rapport HTML affiche la tendance (flèche par règle et par exigence, score avant/après, défauts apparus et corrigés) ; sans cette option, rien ne change")
+	fl.StringArrayVar(&historyPaths, "history", nil, "rapports JSON d'audits précédents (analyze -o), fichier ou répertoire, répétable : le rapport HTML trace la courbe d'évolution du score")
 	fl.StringVar(&csvDelim, "csv-delimiter", ";", "séparateur CSV : ; (Excel en français), , ou tab")
 	fl.BoolVar(&csvNoBOM, "csv-no-bom", false, "ne pas écrire le BOM UTF-8 en tête du CSV (Excel en a besoin pour les accents)")
 	return cmd

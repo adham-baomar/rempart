@@ -61,6 +61,8 @@ type Report struct {
 	// le seul rapport HTML. Jamais écrite dans le JSON : le rapport reste le
 	// même avec ou sans baseline.
 	Trend *Diff `json:"-"`
+	// History : audits précédents, pour la courbe d'évolution du rapport HTML.
+	History []ReportRef `json:"-"`
 	// Executive : complément de la synthèse COMEX du rapport HTML (v3.0).
 	// Jamais écrit dans le JSON.
 	Executive *Executive `json:"-"`
