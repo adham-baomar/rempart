@@ -83,7 +83,7 @@
       <h2>Synthèse pour la direction</h2>
       <div class="panel">
         <p class="comex-score"><span class="lvl{{ $r.Score.Level }}"><strong>{{ printf "%.0f" $r.Score.Score }}/100</strong> · niveau de maturité {{ $r.Score.Level }}/5</span>
-        {{ with .Trend }}{{ $m := scoreMark .ScoreDelta }} · <span class="{{ $m.Class }}">{{ $m.Arrow }} {{ $m.Label }}</span> depuis le {{ fmtDay .Old.CollectedAt }} ({{ index .Counts "fixed" }} règle(s) corrigée(s), {{ index .Counts "new_failure" }} nouveau(x) défaut(s)){{ else }} <span class="muted">· pas de mesure précédente (option --baseline)</span>{{ end }}</p>
+        {{ with .Trend }}{{ $m := scoreMark .ScoreDelta }} · <span class="{{ $m.Class }}">{{ $m.Arrow }} {{ $m.Label }}</span> depuis le {{ fmtDay .Old.CollectedAt }} ({{ index .Counts "fixed" }} règle(s) corrigée(s), {{ index .Counts "new_failure" }} nouveau(x) défaut(s)){{ else }}{{ if $r.History }} <span class="muted">· évolution tracée ci-dessus, détail des écarts avec --baseline</span>{{ else }} <span class="muted">· pas de mesure précédente (option --baseline ou --history)</span>{{ end }}{{ end }}</p>
         <p>{{ $x.Open }} règle(s) en défaut : {{ range $i, $s := .Severities }}{{ with index $x.BySeverity $s }}<span class="badge sev-{{ $s }}">{{ . }} {{ sevCount $s . }}</span> {{ end }}{{ end }}
         {{ with $r.Executive }}<br><strong>{{ .Exposed }}</strong> compte(s) sans privilège peuvent aujourd'hui prendre le contrôle du cœur de l'annuaire (Tier 0){{ if not $r.AttackPaths }} : aucun chemin détecté{{ end }}.{{ end }}
         {{ with $r.Exceptions }}<br>{{ .AcceptedCount }} objet(s) en risque accepté, comptés dans le score mesuré ; les règles entièrement acceptées ne figurent ni dans les risques ni dans le plan.{{ end }}
@@ -593,6 +593,6 @@
         <tbody>{{ range .Points }}<tr><td>{{ .When }}</td><td class="num">{{ .Score }}{{ if .Indicative }}*{{ end }}</td><td class="num">{{ .Level }}/5</td><td class="num">{{ .Failing }}</td></tr>{{ end }}</tbody>
       </table>
     </details>
-    <p class="muted">Un changement de version de Rempart, de sondes ou de droits de collecte peut aussi déplacer le score.</p>
+    <p class="muted">{{ if .Hollow }}Point creux : score indicatif (trop peu de règles évaluées). {{ end }}Un changement de version de Rempart, de sondes ou de droits de collecte peut aussi déplacer le score.</p>
   </figure>
 {{- end }}
