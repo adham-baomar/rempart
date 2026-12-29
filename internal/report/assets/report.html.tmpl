@@ -115,8 +115,10 @@
 {{- end }}
 
 {{- define "synthesis" }}
+  {{ $charts := .R.Charts }}
   <div class="grid">
     <section class="panel score" aria-label="Score global">
+      <svg class="gauge" viewBox="0 0 120 68" aria-hidden="true"><path class="track" d="M 10 62 A 50 50 0 0 1 110 62"></path>{{ if gt .R.Score.Score 0.0 }}<path class="fill lvl{{ .R.Score.Level }}" d="M 10 62 A 50 50 0 0 1 110 62" pathLength="100" stroke-dasharray="{{ $charts.Gauge }}"></path>{{ end }}</svg>
       <div class="value lvl{{ .R.Score.Level }}">{{ printf "%.0f" .R.Score.Score }}<small>/100</small></div>
       <div class="level lvl{{ .R.Score.Level }}">Niveau de maturité {{ .R.Score.Level }}/5</div>
       <div class="muted">couverture {{ pct .R.Score.Coverage }}</div>
@@ -153,6 +155,7 @@
       </div>
     </section>
   </div>
+  {{ template "charts" $charts }}
 {{- end }}
 
 {{- define "plan" }}
@@ -480,6 +483,36 @@
         </tbody>
       </table>
     </details>
+    {{ end }}
+  </div>
+  {{ end }}
+{{- end }}
+
+{{- define "charts" }}
+  {{ if or .Radar .Matrix }}
+  <div class="charts">
+    {{ with .Radar }}
+    <figure class="panel">
+      <figcaption>Profil par domaine (score sur 100)</figcaption>
+      <svg class="radar" viewBox="{{ .ViewBox }}" role="img" aria-label="Score par domaine :{{ range .Axes }} {{ .Label }} {{ .Value }} ;{{ end }}">
+        {{ range .Rings }}<polygon class="ring" points="{{ . }}"></polygon>{{ end }}
+        {{ range .Axes }}<line class="ring" x1="210" y1="140" x2="{{ .X2 }}" y2="{{ .Y2 }}"></line>{{ end }}
+        <polygon class="area" points="{{ .Area }}"></polygon>
+        {{ range .Axes }}{{ if .Evaluated }}<circle class="dot" cx="{{ .PX }}" cy="{{ .PY }}" r="4"><title>{{ .Label }} : {{ .Value }}/100</title></circle>{{ end }}
+        <text x="{{ .LX }}" y="{{ .LY }}" text-anchor="{{ .Anchor }}">{{ .Label }}</text><text class="val" x="{{ .LX }}" y="{{ .VY }}" text-anchor="{{ .Anchor }}">{{ .Value }}</text>{{ end }}
+      </svg>
+    </figure>
+    {{ end }}
+    {{ with .Matrix }}
+    <figure class="panel">
+      <figcaption>Défauts par gravité et effort de correction</figcaption>
+      <svg class="matrix" viewBox="{{ .ViewBox }}" role="img" aria-label="{{ .Total }} règle(s) en défaut, par gravité et effort">
+        {{ range .Cols }}<text class="head" x="{{ .X }}" y="{{ .Y }}" text-anchor="middle">{{ .Text }}</text>{{ end }}
+        {{ range .Rows }}<text class="head" x="{{ .X }}" y="{{ .Y }}" text-anchor="end">{{ .Text }}</text>{{ end }}
+        {{ range .Cells }}<g><title>{{ .Title }}</title><rect class="cell" x="{{ .X }}" y="{{ .Y }}" width="60" height="32" rx="4"></rect><rect class="heat" x="{{ .X }}" y="{{ .Y }}" width="60" height="32" rx="4" fill-opacity="{{ .Opacity }}"></rect>{{ if .N }}<text class="val" x="{{ .CX }}" y="{{ .CY }}" text-anchor="middle">{{ .N }}</text>{{ end }}</g>{{ end }}
+      </svg>
+      <p class="muted">En haut à gauche : grave et peu coûteux à corriger. Risques entièrement acceptés exclus.</p>
+    </figure>
     {{ end }}
   </div>
   {{ end }}
