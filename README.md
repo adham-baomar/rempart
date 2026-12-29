@@ -281,7 +281,8 @@ où `signataires` contient une ligne « auditeur ssh-ed25519 AAAA… ».
 `rempart <commande> --help` donne toutes les options. Codes de sortie : 0 succès, 1 erreur,
 2 erreur d'utilisation, 3 régression détectée par `diff`, 130 interruption.
 
-Le rapport HTML est un fichier unique, sans ressource externe ni connexion réseau. Il est
+La synthèse porte trois graphiques SVG : jauge du score, profil par domaine et défauts par
+gravité et effort. Le rapport HTML est un fichier unique, sans ressource externe ni connexion réseau. Il est
 protégé par une politique CSP stricte et peut être transmis tel quel.
 
 ## Score de maturité

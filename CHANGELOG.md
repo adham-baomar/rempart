@@ -3,6 +3,14 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.4.0-alpha.1] - 2026-12-29
+
+### Ajouté
+
+- Rapport HTML : jauge du score, profil radar par domaine et matrice des défauts par gravité
+  et effort de correction, en SVG produit par Rempart (aucune dépendance, aucun script
+  nouveau, CSP inchangée).
+
 ## [3.3.0] - 2026-12-29
 
 Version 3.3 : confort d'utilisation pour l'administrateur. Aucune règle nouvelle
