@@ -55,12 +55,14 @@ type app struct {
 	// Points d'injection pour les tests (nil = comportement réel).
 	dialer collector.Dialer
 	// webProbe : remplace les options de la sonde d'inscription web (tests).
-	webProbe  *adcsweb.Options
-	secretSrc *secretSource
-	stdout    io.Writer
-	stderr    io.Writer
-	logger    *slog.Logger
-	logSink   io.Closer // fichier de log éventuel, fermé en fin d'exécution
+	webProbe *adcsweb.Options
+	// doctorReaders : remplace les lecteurs natifs de « doctor » (tests).
+	doctorReaders func(*collector.Options)
+	secretSrc     *secretSource
+	stdout        io.Writer
+	stderr        io.Writer
+	logger        *slog.Logger
+	logSink       io.Closer // fichier de log éventuel, fermé en fin d'exécution
 }
 
 // Execute construit l'arbre de commandes, l'exécute et traduit le résultat
@@ -149,7 +151,7 @@ niveaux de maturité ANSSI, et restitués en HTML, JSON ou SARIF.`,
 
 	f.BoolVar(&a.opts.inheritPerms, "inherit-permissions", false, "Windows : les fichiers écrits héritent des droits du dossier au lieu d'être réservés au compte courant")
 
-	cmd.AddCommand(newVersionCommand(a), newCollectCommand(a), newInspectCommand(a), newAnalyzeCommand(a), newSimulateCommand(a), newExportCommand(a), newEntraCommand(a), newTimestampCommand(a), newDiffCommand(a), newRulesCommand(a), newMergeCommand(a), newKeygenCommand(a), newSignCommand(a), newVerifyCommand(a))
+	cmd.AddCommand(newVersionCommand(a), newDoctorCommand(a), newCollectCommand(a), newInspectCommand(a), newAnalyzeCommand(a), newSimulateCommand(a), newExportCommand(a), newEntraCommand(a), newTimestampCommand(a), newDiffCommand(a), newRulesCommand(a), newMergeCommand(a), newKeygenCommand(a), newSignCommand(a), newVerifyCommand(a))
 	return cmd
 }
 

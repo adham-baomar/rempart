@@ -3,6 +3,15 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.3.0-alpha.1] - 2026-12-29
+
+### Ajouté
+
+- `rempart doctor` : contrôles préalables d'une collecte, avec les mêmes options que
+  `collect` (dossier de sortie, connexion, certificat, horloge, authentification, lectures
+  LDAP, SYSVOL, registres distants, SACL, sondes demandées) et nombre de règles qui ne
+  seront pas évaluées. Lecture seule, aucun snapshot écrit, aucune sonde sans `--probe`.
+
 ## [3.2.0] - 2026-12-26
 
 Version 3.2 : renforcements pour l'homologation en environnement sensible ou isolé. Aucune
