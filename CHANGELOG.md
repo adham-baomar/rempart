@@ -3,6 +3,15 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.4.0-alpha.3] - 2026-12-29
+
+### Ajouté
+
+- `analyze --history <fichier ou répertoire>` (répétable) : le rapport HTML trace l'évolution
+  du score à partir des rapports JSON d'audits précédents (`analyze -o`) du même domaine.
+  Dans un répertoire, les fichiers JSON qui ne sont pas des rapports sont ignorés avec un
+  avertissement. `--baseline` ajoute aussi son point à la courbe.
+
 ## [3.4.0-alpha.2] - 2026-12-29
 
 ### Ajouté

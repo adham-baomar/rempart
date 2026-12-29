@@ -34,6 +34,8 @@
 
   {{ template "charts" .R.Charts }}
 
+  {{ with .R.Evolution }}{{ template "history" . }}{{ end }}
+
   {{ template "executive" .V }}
 
   <div class="tech-only">
@@ -575,3 +577,22 @@
 {{- end }}
 
 {{- define "gauge" }}<svg class="gauge" viewBox="0 0 120 68" aria-hidden="true"><path class="track" d="M 10 62 A 50 50 0 0 1 110 62"></path>{{ if gt .Score.Score 0.0 }}<path class="fill lvl{{ .Score.Level }}" d="M 10 62 A 50 50 0 0 1 110 62" pathLength="100" stroke-dasharray="{{ .Charts.Gauge }}"></path>{{ end }}</svg>{{ end }}
+
+{{- define "history" }}
+  <figure class="panel evolution">
+    <figcaption>Évolution du score</figcaption>
+    <svg class="history" viewBox="0 0 720 210" role="img" aria-label="Score par audit :{{ range .Points }} {{ .When }} {{ .Score }} ;{{ end }}">
+      {{ range .Grid }}<line class="ring" x1="40" y1="{{ .Y }}" x2="700" y2="{{ .Y }}"></line><text x="{{ .X }}" y="{{ .Y }}" dy="4" text-anchor="end">{{ .Text }}</text>{{ end }}
+      <polyline class="line" points="{{ .Line }}"></polyline>
+      {{ range .Points }}<circle class="dot{{ if .Indicative }} hollow{{ end }}" cx="{{ .X }}" cy="{{ .Y }}" r="4"><title>{{ .When }} : {{ .Score }}/100, niveau {{ .Level }}/5, {{ .Failing }} règle(s) en défaut{{ if .Indicative }} (score indicatif){{ end }}</title></circle>{{ if .Label }}<text class="val" x="{{ .X }}" y="{{ .VY }}" text-anchor="middle">{{ .Score }}</text><text x="{{ .X }}" y="204" text-anchor="middle">{{ .When }}</text>{{ end }}{{ end }}
+    </svg>
+    <details>
+      <summary>Valeurs par audit</summary>
+      <table>
+        <thead><tr><th>Audit</th><th class="num">Score</th><th class="num">Niveau</th><th class="num">En défaut</th></tr></thead>
+        <tbody>{{ range .Points }}<tr><td>{{ .When }}</td><td class="num">{{ .Score }}{{ if .Indicative }}*{{ end }}</td><td class="num">{{ .Level }}/5</td><td class="num">{{ .Failing }}</td></tr>{{ end }}</tbody>
+      </table>
+    </details>
+    <p class="muted">Un changement de version de Rempart, de sondes ou de droits de collecte peut aussi déplacer le score.</p>
+  </figure>
+{{- end }}

@@ -38,6 +38,15 @@ svg.gauge .fill.lvl4, svg.gauge .fill.lvl5 { stroke: var(--pass); }
 .charts svg { width: 100%; max-width: 480px; height: auto; display: block; margin: 0 auto; }
 .charts text { fill: var(--muted); font-size: 12px; }
 .charts text.val { fill: var(--text); font-weight: 700; font-size: 13px; }
+.evolution { margin: 20px 0 0; break-inside: avoid; }
+.evolution figcaption { font-weight: 600; margin-bottom: 8px; }
+.history { width: 100%; height: auto; display: block; }
+.history text { fill: var(--muted); font-size: 12px; }
+.history text.val { fill: var(--text); font-weight: 700; }
+.history .ring { stroke: var(--line); stroke-width: 1; }
+.history .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.history .dot { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
+.history .dot.hollow { fill: var(--panel); stroke: var(--accent); }
 .radar .ring { fill: none; stroke: var(--line); stroke-width: 1; }
 .radar .area { fill: var(--accent); fill-opacity: .18; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
 .radar .dot { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
@@ -105,6 +114,7 @@ footer { padding: 28px 20px 40px; font-size: 13px; }
   .comex-score { font-size: 13pt; } .comex .scope { font-size: 8pt; padding: 4px 8px; margin-top: 6px; } .comex-page + .comex-page { margin-top: 0; }
   .comex-page { break-after: page; }
   body.view-direction .comex-page:last-child { break-after: auto; }
+  .evolution + .comex { break-before: page; }
   .dash h2 { margin: 6px 0; }
   .cards { grid-template-columns: repeat(2, 1fr); gap: 10px; }
   .card .big { font-size: 24pt; }

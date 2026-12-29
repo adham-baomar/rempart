@@ -284,7 +284,9 @@ où `signataires` contient une ligne « auditeur ssh-ed25519 AAAA… ».
 Le rapport HTML d'un domaine s'ouvre sur la « Vue Direction / COMEX » (indicateurs clés,
 graphiques et synthèse) ; la « Vue Technique / Admin » donne le détail. Il porte trois
 graphiques SVG : jauge du score, profil par domaine et défauts par gravité et effort.
-L'impression suit la vue affichée. Le rapport HTML est un fichier unique, sans ressource externe ni connexion réseau. Il est
+L'impression suit la vue affichée.
+Pour tracer l'évolution du score, conserver le rapport JSON de chaque audit
+(`analyze -o historique/AAAA-MM-JJ.json`) puis passer `--history historique`. Le rapport HTML est un fichier unique, sans ressource externe ni connexion réseau. Il est
 protégé par une politique CSP stricte et peut être transmis tel quel.
 
 ## Score de maturité
