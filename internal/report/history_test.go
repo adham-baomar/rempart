@@ -63,6 +63,12 @@ func TestEvolutionInHTML(t *testing.T) {
 			t.Errorf("%q absent", want)
 		}
 	}
+	if strings.Contains(s, "pas de mesure précédente") || !strings.Contains(s, "évolution tracée ci-dessus") {
+		t.Error("la synthèse ignore la courbe")
+	}
+	if strings.Contains(s, "Point creux") {
+		t.Error("légende sans score indicatif")
+	}
 	if strings.Contains(s, "ZgotmplZ") || strings.Contains(s, ` style="`) {
 		t.Error("attribut refusé")
 	}

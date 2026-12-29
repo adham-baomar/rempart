@@ -3,6 +3,29 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.4.0] - 2026-12-29
+
+Version 3.4 : tableau de bord du rapport HTML. Aucune règle nouvelle (149 règles de domaine et
+5 constats d'entreprise), aucune dépendance nouvelle, format des snapshots et des rapports
+JSON inchangé, rapport toujours autonome sous la même politique CSP. Détail dans les sections
+alpha ci-dessous.
+
+### Ajouté
+
+- Graphiques SVG : jauge du score, profil par domaine, défauts par gravité et effort.
+- Vues « Direction / COMEX » (à l'ouverture) et « Technique / Admin », cartes d'indicateurs.
+- `analyze --history` : courbe d'évolution du score.
+
+### Changement de comportement
+
+- Le rapport d'un domaine s'ouvre sur la vue Direction, et l'impression suit la vue affichée.
+  La vue Technique, ou `#technique` à la fin de l'adresse, donne le détail.
+
+### Corrigé
+
+- La synthèse ne dit plus « pas de mesure précédente » quand la courbe en montre.
+- Courbe : une légende explique le point creux (score indicatif).
+
 ## [3.4.0-alpha.3] - 2026-12-29
 
 ### Ajouté

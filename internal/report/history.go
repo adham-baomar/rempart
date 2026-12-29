@@ -34,6 +34,7 @@ type HistoryChart struct {
 	Line   string
 	Grid   []MatrixLabel
 	Points []HistoryPoint
+	Hollow bool // au moins un score indicatif : légende du point creux
 }
 
 // SameDomain indique si deux rapports portent sur le même domaine (nom DNS, et
@@ -98,6 +99,7 @@ func (r *Report) Evolution() *HistoryChart {
 			Level: a.Level, Failing: a.Failing, Indicative: a.Indicative,
 			X: coord(xs[i]), Y: coord(y(a.Score)), VY: coord(y(a.Score) - 10), Label: label,
 		}
+		c.Hollow = c.Hollow || a.Indicative
 		if i > 0 {
 			c.Line += " "
 		}
