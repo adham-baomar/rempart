@@ -3,6 +3,14 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.3.0-alpha.3] - 2026-12-29
+
+### Ajouté
+
+- `rempart wizard` : assistant pas à pas qui compose les commandes (`doctor`, `collect`,
+  `analyze`, `simulate`), les affiche et les lance sur confirmation. Sans dépendance
+  nouvelle ; aucun secret demandé, rien d'enregistré.
+
 ## [3.3.0-alpha.2] - 2026-12-29
 
 ### Ajouté
