@@ -67,6 +67,9 @@ cd .\rempart_windows_amd64
 .\rempart.exe version
 ```
 
+Pour être guidé question par question, lancez `.\rempart.exe wizard` : il affiche aussi les
+commandes équivalentes.
+
 ## 3. Cas 1 : audit d'un domaine depuis Windows
 
 ```powershell
