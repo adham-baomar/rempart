@@ -389,3 +389,8 @@ func (d *Directory) Principals() []*Principal {
 func isPlaceholder(sid winsec.SID) bool {
 	return sid.Equal(sidCreatorOwner) || sid.Equal(sidSelf) || sid.Equal(winsec.OwnerRightsSID)
 }
+
+// ResolveMember renvoie le SID désigné par le DN d'un membre de groupe
+// (objet collecté, principal étranger, ou membre d'un autre domaine connu par
+// la collecte de forêt). Faux si le DN n'est pas résolu.
+func (d *Directory) ResolveMember(dn string) (string, bool) { return d.resolveDN(dn) }
