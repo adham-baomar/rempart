@@ -71,6 +71,8 @@ type Options struct {
 	// Forest : collecte de forêt dont fait partie le snapshot (nil : snapshot
 	// seul ; les autres domaines ne sont alors connus que par les approbations).
 	Forest *ForestContext
+	// PatchTable : table des correctifs des DC (nil : table intégrée).
+	PatchTable *PatchTable
 }
 
 // TierOU décrit une UO de tiering retenue et son contenu.

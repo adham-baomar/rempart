@@ -142,7 +142,7 @@ func BuildWith(snap *model.Snapshot, now time.Time, opt Options) *Result {
 	}
 	r.GPOUserRights = enrichGPOUserRights(snap, r.Directory, r.Computers)
 	r.GPOLocalGroups = enrichGPOLocalGroups(snap, r.Directory, r.Tiering, r.Computers)
-	r.DCHardening = enrichDCHardening(snap, r.Computers)
+	r.DCHardening = enrichDCHardening(snap, r.Computers, opt.PatchTable)
 	if why := dcHardeningUnavailable(snap); why != "" {
 		r.Unavailable["dc_hardening"] = why
 	}

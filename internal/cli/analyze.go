@@ -42,6 +42,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 	var tier0OUs, tier1OUs, tier2OUs, emergency []string
 	var csvNoBOM bool
 	var domain, identity string
+	var patch patchFlags
 	cmd := &cobra.Command{
 		Use:   "analyze <snapshot.json|latest>",
 		Short: "Évalue les règles sur un snapshot (sans connexion au domaine)",
@@ -124,6 +125,9 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 				exc = &excContext{set: set, source: exceptionsPath, now: now}
 			}
 			eopts := enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs, EmergencyAccounts: emergency}
+			if eopts.PatchTable, prov.PatchTable, err = patch.load(); err != nil {
+				return err
+			}
 			if in.Forest != nil {
 				// Résolution des comptes des autres domaines (règles inter-domaines).
 				eopts.Forest = enrich.NewForestContext(in.Forest)
@@ -196,6 +200,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			return nil
 		},
 	}
+	patch.register(cmd)
 	fl := cmd.Flags()
 	fl.StringVar(&domain, "domain", "", "collecte de forêt (--forest) : n'analyser que ce domaine (sans : toute la forêt, score de forêt)")
 	fl.StringVar(&rulesDir, "rules-dir", "", "répertoire de règles YAML supplémentaires (une règle de même identifiant remplace la règle intégrée)")
@@ -491,6 +496,9 @@ func printProvenance(w io.Writer, p *report.Provenance) {
 	fmt.Fprintf(w, "Catalogue : %d règles (SHA-256 %s)\n", p.Catalogue.Rules, p.Catalogue.SHA256)
 	if s := p.ExceptionsSignature(); s != "" {
 		fmt.Fprintf(w, "Signature : %s\n", s)
+	}
+	if t := p.PatchTable; t != nil {
+		fmt.Fprintf(w, "Table des correctifs : %s, signée par %s (SHA-256 %s)\n", t.Date, t.SignedBy, t.SHA256)
 	}
 	for _, msg := range p.Warnings() {
 		fmt.Fprintf(w, "avertissement : %s\n", msg)

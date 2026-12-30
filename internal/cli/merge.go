@@ -27,6 +27,7 @@ import (
 func newMergeCommand(a *app) *cobra.Command {
 	var rulesDir, output, htmlOut, format, exceptionsPath, signersPath, matrixOut, identity string
 	var emergency []string
+	var patch patchFlags
 	cmd := &cobra.Command{
 		Use:   "merge <foret1.json> <foret2.json>...",
 		Short: "Rapport d'entreprise : rapproche plusieurs collectes de forêt (approbations, maillon faible) sans les connecter",
@@ -51,6 +52,10 @@ func newMergeCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			table, _, err := patch.load()
+			if err != nil {
+				return err
+			}
 			now := time.Now()
 			var set *exceptions.Set
 			signers, err := exceptionSigners(signersPath, exceptionsPath)
@@ -65,7 +70,7 @@ func newMergeCommand(a *app) *cobra.Command {
 			opener := &inputOpener{identity: identity, secrets: a.secrets(), notice: cmd.ErrOrStderr()}
 			var inputs []enterprise.ForestInput
 			for _, path := range args {
-				fi, err := analyzeForestFile(opener, path, engine, emergency)
+				fi, err := analyzeForestFile(opener, path, engine, emergency, table)
 				if err != nil {
 					return err
 				}
@@ -133,11 +138,12 @@ func newMergeCommand(a *app) *cobra.Command {
 	fl.StringVar(&matrixOut, "matrix-csv", "", "écrire aussi la matrice de conformité des constats d'entreprise au format CSV (droits 0600)")
 	fl.StringVar(&htmlOut, "html", "", "écrire aussi le rapport d'entreprise HTML dans ce fichier (droits 0600)")
 	fl.StringArrayVar(&emergency, "emergency-account", nil, "compte de secours Tier 0 (répétable), appliqué à chaque forêt")
+	patch.register(cmd)
 	return cmd
 }
 
 // analyzeForestFile lit une collecte (forêt ou domaine) et l'analyse.
-func analyzeForestFile(opener *inputOpener, path string, engine *rules.Engine, emergency []string) (enterprise.ForestInput, error) {
+func analyzeForestFile(opener *inputOpener, path string, engine *rules.Engine, emergency []string, table *enrich.PatchTable) (enterprise.ForestInput, error) {
 	in, err := opener.open(path)
 	if err != nil {
 		return enterprise.ForestInput{}, fmt.Errorf("%s : %w", path, err)
@@ -148,7 +154,7 @@ func analyzeForestFile(opener *inputOpener, path string, engine *rules.Engine, e
 		b = &model.ForestBundle{Forest: model.Forest{RootDomain: s.Domain.DNSName,
 			Domains: []model.ForestDomain{{DNSName: s.Domain.DNSName, Root: true}}}, Domains: []*model.Snapshot{s}}
 	}
-	eopts := enrich.Options{EmergencyAccounts: emergency, Forest: enrich.NewForestContext(b)}
+	eopts := enrich.Options{EmergencyAccounts: emergency, Forest: enrich.NewForestContext(b), PatchTable: table}
 	var reports []*report.Report
 	fi := enterprise.ForestInput{Root: b.Forest.RootDomain}
 	for _, snap := range b.Domains {

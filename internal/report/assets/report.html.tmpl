@@ -397,6 +397,7 @@
       <dt>Catalogue</dt><dd>{{ .Catalogue.Rules }} règles<br><code>SHA-256 {{ .Catalogue.SHA256 }}</code></dd>
       {{ with .ExceptionsSHA256 }}<dt>Exceptions</dt><dd><code>SHA-256 {{ . }}</code></dd>{{ end }}
       {{ with .ExceptionsSignature }}<dt>Signature</dt><dd>{{ . }}</dd>{{ end }}
+      {{ with .PatchTable }}<dt>Table des correctifs</dt><dd>{{ .Date }}, signée par {{ .SignedBy }} (<code>SHA-256 {{ .SHA256 }}</code>)</dd>{{ end }}
       {{ with .EmergencyAccounts }}<dt>Comptes de secours déclarés</dt><dd>{{ join . ", " }}</dd>{{ end }}
       {{ with .Tier0OUs }}<dt>UO Tier 0 imposées</dt><dd>{{ join . " ; " }}</dd>{{ end }}
       {{ with .Tier1OUs }}<dt>UO Tier 1 imposées</dt><dd>{{ join . " ; " }}</dd>{{ end }}

@@ -51,6 +51,13 @@ type DCHardening struct {
 	RegistryError string `json:"registryError" expr:"registryError"`
 
 	// Signature LDAP : 0 aucune, 1 négociée, 2 exigée.
+	// Niveau de correctifs (v3.5, voir patchlevel.go).
+	PatchStatus    string   `json:"patchStatus" expr:"patchStatus"`
+	PatchReason    string   `json:"patchReason" expr:"patchReason"`
+	PatchRequired  string   `json:"patchRequired" expr:"patchRequired"`
+	PatchTableDate string   `json:"patchTableDate" expr:"patchTableDate"`
+	MissingCVEs    []string `json:"missingCves" expr:"missingCves"`
+
 	LDAPSigning         int    `json:"ldapSigning" expr:"ldapSigning"`
 	LDAPSigningOrigin   string `json:"ldapSigningOrigin" expr:"ldapSigningOrigin"`
 	LDAPSigningRequired bool   `json:"ldapSigningRequired" expr:"ldapSigningRequired"`
@@ -342,7 +349,7 @@ func startLabel(v int) string {
 }
 
 // enrichDCHardening construit la collection dc_hardening.
-func enrichDCHardening(snap *model.Snapshot, computers []Computer) []DCHardening {
+func enrichDCHardening(snap *model.Snapshot, computers []Computer, patches *PatchTable) []DCHardening {
 	out := []DCHardening{}
 	regs := map[string]*model.DCRegistry{}
 	for i := range snap.DCRegistry {
@@ -415,6 +422,11 @@ func enrichDCHardening(snap *model.Snapshot, computers []Computer) []DCHardening
 		}
 		h.KDCArmorLabel, h.KDCArmorSupported = kdcArmorLabel(h.KDCArmorLevel), h.KDCArmorLevel >= 1
 		applyCertMapping(&h, reg, gpos, osVersions[strings.ToLower(c.SAMAccountName)])
+		var ubr *uint32
+		if reg != nil {
+			ubr = reg.UBR
+		}
+		applyPatchLevel(&h, ubr, patches, snap.Meta.StartedAt)
 		applySMBEncryption(&h, reg, gpos)
 		h.CoercionExposed, h.CoercionUntested, h.CoercionFiltered = []string{}, []string{}, []string{}
 		if p := probes[strings.ToLower(c.SAMAccountName)]; p != nil {

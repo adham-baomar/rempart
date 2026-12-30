@@ -50,6 +50,16 @@ type Provenance struct {
 	Tier0OUs           []string `json:"tier0_ous,omitempty"`
 	Tier1OUs           []string `json:"tier1_ous,omitempty"`
 	Tier2OUs           []string `json:"tier2_ous,omitempty"`
+	// PatchTable : table des correctifs remplaçant la table intégrée (v3.5).
+	PatchTable *PatchSource `json:"patch_table,omitempty"`
+}
+
+// PatchSource identifie une table des correctifs signée.
+type PatchSource struct {
+	Date     string `json:"date"`
+	SHA256   string `json:"sha256"`
+	SignedBy string `json:"signed_by"`
+	Key      string `json:"signer_key"`
 }
 
 // NewProvenance décrit les fichiers lus et le catalogue chargé.

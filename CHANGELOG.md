@@ -3,6 +3,28 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.5.0-alpha.3] - 2026-12-30
+
+Version 3.5, étape 3 : niveau de correctifs des contrôleurs de domaine. Format des
+snapshots inchangé, aucune collecte supplémentaire.
+
+### Ajouté
+
+- Règle RMP-PROTO-046 (critique) : DC en retard sur une CVE d'une table hors ligne
+  « CVE → révision minimale par build », datée du 2026-12-30, tirée des fiches CVE
+  publiées par Microsoft. Elle **compte dans le score** : un score peut baisser.
+- `--patch-table` et `--patch-signers` (`analyze`, `simulate`, `merge`) : remplacer la
+  table par un fichier signé (`rempart sign`).
+
+### Limites connues
+
+- La table est une sélection de 9 CVE, pas la liste de tous les correctifs : « conforme »
+  signifie « à jour pour ces CVE ».
+- Builds couverts : 14393, 17763, 20348, 26100. Les autres donnent « non évaluée ».
+- Les correctifs à chaud (hotpatch) ne sont pas décrits : un DC ainsi mis à jour peut
+  être signalé à tort.
+- Une CVE publiée après la date de la collecte n'est pas reprochée.
+
 ## [3.5.0-alpha.2] - 2026-12-30
 
 Version 3.5, étape 2 : dérive du contrôle du Tier 0. Aucune règle nouvelle, format des
