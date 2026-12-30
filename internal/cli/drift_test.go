@@ -61,3 +61,43 @@ func TestDriftCommand(t *testing.T) {
 		t.Errorf("format inconnu : %d", code)
 	}
 }
+
+func TestDriftSignedReferenceAndExitCode(t *testing.T) {
+	dir := t.TempDir()
+	snap := filepath.Join(dir, "reference.json")
+	env := &testEnv{env: map[string]string{envPassword: "S3cret!"}}
+	if code, _, e := runCollectCLI(t, env, collectortest.New(), "--server", "dc01.corp.test", "-u", "audit@corp.test", "-o", snap); code != ExitOK {
+		t.Fatalf("collecte : %s", e)
+	}
+	// Le domaine simulé n'a ni SYSVOL ni registre : ces éléments non
+	// comparables suffisent à faire échouer --fail-on-change.
+	if code, _, e := driftCLI(t, snap, snap, "--fail-on-change"); code != ExitRegression || !strings.Contains(e, "non comparable") {
+		t.Errorf("--fail-on-change : %d %s", code, e)
+	}
+
+	key := filepath.Join(dir, "cle")
+	t.Setenv(envKeyPassphrase, "une phrase assez longue")
+	if code, _, e := run(t, "keygen", "--sign", "-o", key); code != ExitOK {
+		t.Fatalf("keygen : %s", e)
+	}
+	if code, _, e := driftCLI(t, snap, snap, "--reference-signers", key+".pub"); code != ExitError || !strings.Contains(e, "non vérifiée") {
+		t.Errorf("référence non signée acceptée : %d %s", code, e)
+	}
+	if code, _, e := run(t, "sign", snap, "--key", key); code != ExitOK {
+		t.Fatalf("sign : %s", e)
+	}
+	code, out, e := driftCLI(t, snap, snap, "--reference-signers", key+".pub")
+	if code != ExitOK || !strings.Contains(out, "Référence signée par") {
+		t.Fatalf("référence signée : %d %s %s", code, out, e)
+	}
+	b, err := os.ReadFile(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(snap, append(b, ' '), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := driftCLI(t, snap, snap, "--reference-signers", key+".pub"); code != ExitError {
+		t.Errorf("référence modifiée acceptée : %d", code)
+	}
+}

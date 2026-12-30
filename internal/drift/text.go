@@ -20,6 +20,10 @@ var categoryTitles = map[string]string{
 	CategoryController: "Contrôleurs de domaine",
 	CategoryAccount:    "Attributs des comptes du Tier 0",
 	CategoryDelegation: "Délégations vers un DC ou krbtgt",
+	CategoryRights:     "Droits et propriétaires",
+	CategoryGPO:        "GPO appliquées au Tier 0",
+	CategoryADCS:       "Services de certificats (AD CS)",
+	CategoryTrust:      "Approbations",
 }
 
 var kindMarks = map[string]string{KindAdded: "+", KindRemoved: "-", KindModified: "~"}
@@ -52,9 +56,13 @@ func (r *Report) WriteFile(path string) error {
 func (r *Report) WriteText(w io.Writer) error {
 	var b strings.Builder
 	const layout = "2006-01-02 15:04 UTC"
-	fmt.Fprintf(&b, "Dérive du Tier 0 (identités), domaine %s\n", r.Domain)
+	fmt.Fprintf(&b, "Dérive du Tier 0, domaine %s\n", r.Domain)
 	fmt.Fprintf(&b, "Référence : %s, %d comptes Tier 0\n", r.Reference.CollectedAt.UTC().Format(layout), r.Reference.Tier0)
 	fmt.Fprintf(&b, "Actuel    : %s, %d comptes Tier 0\n", r.Current.CollectedAt.UTC().Format(layout), r.Current.Tier0)
+
+	if r.Reference.SignedBy != "" {
+		fmt.Fprintf(&b, "Référence signée par %s\n", clean(r.Reference.SignedBy))
+	}
 
 	category := ""
 	for _, c := range r.Changes {
@@ -90,7 +98,7 @@ func (r *Report) WriteText(w io.Writer) error {
 	}
 	switch {
 	case len(r.Changes) == 0 && len(r.NotComparable) == 0:
-		b.WriteString("Aucun changement des identités du Tier 0.\n")
+		b.WriteString("Aucun changement du Tier 0.\n")
 	case len(r.Changes) == 0:
 		b.WriteString("Aucun changement dans ce qui a pu être comparé.\n")
 	default:

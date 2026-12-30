@@ -26,7 +26,7 @@ const (
 	ExitOK          = 0 // succès
 	ExitError       = 1 // erreur d'exécution (connexion, lecture, écriture du rapport…)
 	ExitUsage       = 2 // arguments ou options invalides
-	ExitRegression  = 3 // rempart diff --fail-on-regression : régression détectée
+	ExitRegression  = 3 // diff --fail-on-regression ou drift --fail-on-change
 	ExitInterrupted = 130
 )
 

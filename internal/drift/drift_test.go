@@ -4,6 +4,7 @@ package drift_test
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -36,19 +37,68 @@ func computer(name string, rid uint32, primary uint32, uac uint32) model.Compute
 	}
 }
 
+func inOU(c model.Computer, ou string) model.Computer {
+	c.DN = "CN=" + c.Name + "," + ou
+	return c
+}
+
 func group(name string, rid uint32, members ...string) model.Group {
 	return model.Group{Principal: model.Principal{Object: model.Object{DN: dn(name), Name: name}, SID: dom.WithRID(rid), SAMAccountName: name},
 		Members: members}
 }
 
+const (
+	dcOU = "OU=Domain Controllers," + base
+	gpo1 = "CN={1111},CN=Policies,CN=System," + base
+	gpo2 = "CN={2222},CN=Policies,CN=System," + base
+	full = winsec.DSGenericAll
+	read = winsec.RightDSReadProperty
+)
+
+var allSources = []string{model.SourceLDAP, model.SourceLDAPSD, model.SourceLDAPContainers, model.SourceLDAPADCS,
+	model.SourceLDAPTrusts, model.SourceLDAPAuthN, model.SourceLDAPCertMap, model.SourceLDAPDMSA,
+	model.SourceSMBSysvol, model.SourceSMBGPOContent, model.SourceRPCRegistry}
+
+func allow(rid uint32, mask winsec.AccessMask, flags winsec.ACEFlags) winsec.ACE {
+	return winsec.ACE{Type: winsec.ACETypeAccessAllowed, Flags: flags, Mask: mask, SID: dom.WithRID(rid)}
+}
+
+// sd construit un descripteur dont le propriétaire est Domain Admins.
+func sd(aces ...winsec.ACE) []byte {
+	owner := dom.WithRID(512)
+	b, err := (&winsec.SecurityDescriptor{Owner: &owner, Control: winsec.SEDACLPresent, DACL: &winsec.ACL{ACEs: aces}}).Marshal()
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
 func snapshot() *model.Snapshot {
 	return &model.Snapshot{
-		Meta:      model.Meta{StartedAt: now, Sources: []string{model.SourceLDAP}},
-		Domain:    model.Domain{Object: model.Object{DN: base}, DNSName: "corp.test", SID: dom},
+		Meta:      model.Meta{StartedAt: now, Sources: slices.Clone(allSources)},
+		Domain:    model.Domain{Object: model.Object{DN: base, SecurityDescriptor: sd()}, DNSName: "corp.test", SID: dom},
 		Users:     []model.User{user("adm", 1001), user("bob", 1002), user("svc", 1003)},
-		Computers: []model.Computer{computer("DC01", 2001, 516, model.UACServerTrustAccount), computer("WEB01", 2002, 515, 0)},
+		Computers: []model.Computer{inOU(computer("DC01", 2001, 516, model.UACServerTrustAccount), dcOU), computer("WEB01", 2002, 515, 0)},
 		Groups: []model.Group{group("Domain Admins", 512, dn("adm")), group("Domain Users", 513),
 			group("Domain Controllers", 516), group("Helpdesk", 1100, dn("bob"))},
+		Containers: &model.Containers{
+			Items: []model.Container{
+				{Object: model.Object{DN: base}},
+				{Object: model.Object{DN: dcOU, SecurityDescriptor: sd()}, GPLink: "[LDAP://" + gpo1 + ";0]"},
+			},
+			GPOs: []model.GPO{
+				{Object: model.Object{DN: gpo1, Name: "{1111}", SecurityDescriptor: sd()}, DisplayName: "DC", Version: 3,
+					Sysvol:  &model.SysvolACL{SecurityDescriptor: sd()},
+					Content: &model.GPOContent{UserRights: []model.UserRight{{Right: "SeDebugPrivilege", Trustees: []string{"*" + dom.WithRID(512).String()}}}}},
+				{Object: model.Object{DN: gpo2, Name: "{2222}", SecurityDescriptor: sd()}, DisplayName: "Autre"},
+			},
+			AdminSDHolder: &model.Object{DN: "CN=AdminSDHolder,CN=System," + base, SecurityDescriptor: sd()},
+		},
+		ADCS: &model.ADCS{Installed: true,
+			Templates: []model.CertTemplate{{Object: model.Object{DN: dn("User"), Name: "User", SecurityDescriptor: sd()}}},
+			EnrollmentServices: []model.EnrollmentService{{Object: model.Object{DN: dn("CA1"), Name: "CA1", SecurityDescriptor: sd()},
+				CAName: "CA1", Templates: []string{"User"}, Registry: &model.CARegistry{Security: sd(), Extended: true, AuditFilter: 127}}},
+		},
 	}
 }
 
@@ -83,8 +133,7 @@ func expect(t *testing.T, r *drift.Report, category, kind, object, field string,
 
 func TestNoChange(t *testing.T) {
 	r := compare(t, snapshot(), snapshot())
-	if len(r.Changes) != 0 || len(r.NotComparable) != 3 {
-		// trois attributs facultatifs sans source : authn, certmap, dmsa
+	if len(r.Changes) != 0 || len(r.NotComparable) != 0 {
 		t.Fatalf("changements %+v, non comparables %+v", r.Changes, r.NotComparable)
 	}
 }
@@ -163,7 +212,7 @@ func TestMissingDataIsNotUnchanged(t *testing.T) {
 	if err := r.WriteText(&b); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(b.String(), "Aucun changement des identités") || !strings.Contains(b.String(), "ce qui a pu être comparé") {
+	if strings.Contains(b.String(), "Aucun changement du Tier 0") || !strings.Contains(b.String(), "ce qui a pu être comparé") {
 		t.Errorf("texte trompeur :\n%s", b.String())
 	}
 }
@@ -191,5 +240,90 @@ func TestTextNeutralisesControlCharacters(t *testing.T) {
 	}
 	if strings.ContainsAny(b.String(), "\x1b\u202e") {
 		t.Errorf("caractères non neutralisés : %q", b.String())
+	}
+}
+
+func TestRightsAndOwner(t *testing.T) {
+	cur := snapshot()
+	// Contrôle total ajouté sur AdminSDHolder, lecture ajoutée sur le domaine,
+	// ACE héritée ignorée, propriétaire et ACE changés sur un compte hors périmètre.
+	cur.Containers.AdminSDHolder.SecurityDescriptor = sd(allow(1100, full, 0))
+	cur.Domain.SecurityDescriptor = sd(allow(1100, read, 0))
+	cur.Containers.Items[1].SecurityDescriptor = sd(allow(1100, full, winsec.ACEFlagInherited))
+	cur.Users[2].SecurityDescriptor = sd(allow(1100, full, 0))
+	ref := snapshot()
+	ref.Users[2].SecurityDescriptor = sd()
+	r := compare(t, ref, cur)
+	expect(t, r, drift.CategoryRights, drift.KindAdded, "AdminSDHolder", "Helpdesk", true)
+	expect(t, r, drift.CategoryRights, drift.KindAdded, "domaine corp.test", "Helpdesk", false)
+	if len(r.Changes) != 2 {
+		t.Errorf("changements en trop : %+v", r.Changes)
+	}
+
+	cur = snapshot()
+	owner := dom.WithRID(1002)
+	cur.Containers.Items[1].SecurityDescriptor, _ = (&winsec.SecurityDescriptor{Owner: &owner,
+		Control: winsec.SEDACLPresent, DACL: &winsec.ACL{}}).Marshal()
+	expect(t, compare(t, snapshot(), cur), drift.CategoryRights, drift.KindModified, dcOU, "propriétaire", true)
+}
+
+func TestUnreadableDescriptorIsNotUnchanged(t *testing.T) {
+	cur := snapshot()
+	cur.Domain.SecurityDescriptor = []byte{1, 2, 3}
+	cur.Containers.AdminSDHolder.SecurityDescriptor = nil
+	r := compare(t, snapshot(), cur)
+	if len(r.NotComparable) != 2 {
+		t.Fatalf("non comparables : %+v", r.NotComparable)
+	}
+}
+
+func TestGPO(t *testing.T) {
+	cur := snapshot()
+	cur.Containers.Items[1].GPLink += "[LDAP://" + gpo2 + ";0]"
+	g := &cur.Containers.GPOs[0]
+	g.Version = 4
+	g.Content.UserRights[0].Trustees = append(g.Content.UserRights[0].Trustees, "*"+dom.WithRID(1100).String())
+	g.Sysvol.SecurityDescriptor = sd(allow(1100, 0x2, 0))
+	r := compare(t, snapshot(), cur)
+	expect(t, r, drift.CategoryGPO, drift.KindAdded, dcOU, "Autre", true)
+	expect(t, r, drift.CategoryGPO, drift.KindAdded, "GPO « DC »", "droit d'utilisateur", true)
+	expect(t, r, drift.CategoryGPO, drift.KindAdded, "GPO « DC » (SYSVOL)", "Helpdesk", true)
+	if c := find(r, drift.CategoryGPO, drift.KindModified, "GPO « DC »", "version"); c != nil {
+		t.Errorf("version répétée alors que le contenu est détaillé : %+v", c)
+	}
+
+	// Version seule : contenu modifié sans détail.
+	cur = snapshot()
+	cur.Containers.GPOs[0].Version = 4
+	expect(t, compare(t, snapshot(), cur), drift.CategoryGPO, drift.KindModified, "GPO « DC »", "version", true)
+
+	// Lecture partielle : non comparable.
+	cur = snapshot()
+	cur.Containers.GPOs[0].Content.Error = "accès refusé"
+	if r := compare(t, snapshot(), cur); len(r.NotComparable) != 1 {
+		t.Errorf("non comparables : %+v", r.NotComparable)
+	}
+}
+
+func TestADCSAndTrusts(t *testing.T) {
+	cur := snapshot()
+	cur.ADCS.Templates[0].CertificateNameFlag = model.CertNameEnrolleeSuppliesSubject
+	ca := &cur.ADCS.EnrollmentServices[0]
+	ca.Templates = append(ca.Templates, "ESC1")
+	ca.Registry.EditFlags = model.EditfAttributeSubjectAltName2
+	ca.Registry.Security = sd(allow(1100, winsec.AccessMask(model.CAManageCA), 0))
+	cur.Trusts = []model.Trust{{Partner: "autre.test", Direction: model.TrustDirectionOutbound}}
+	r := compare(t, snapshot(), cur)
+	expect(t, r, drift.CategoryADCS, drift.KindModified, "modèle User", "Name-Flag", true)
+	expect(t, r, drift.CategoryADCS, drift.KindAdded, "autorité CA1", "modèle publié", true)
+	expect(t, r, drift.CategoryADCS, drift.KindModified, "autorité CA1", "EditFlags", true)
+	expect(t, r, drift.CategoryADCS, drift.KindAdded, "autorité CA1 (droits de l'autorité)", "Helpdesk", true)
+	expect(t, r, drift.CategoryTrust, drift.KindAdded, "autre.test", "", true)
+
+	cur = snapshot()
+	cur.ADCS.EnrollmentServices[0].Registry = &model.CARegistry{Error: "injoignable"}
+	r = compare(t, snapshot(), cur)
+	if len(r.Changes) != 0 || len(r.NotComparable) != 1 {
+		t.Errorf("registre illisible : changements %+v, non comparables %+v", r.Changes, r.NotComparable)
 	}
 }

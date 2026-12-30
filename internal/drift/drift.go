@@ -5,10 +5,11 @@
 // la dérive compare l'état de l'annuaire : un changement du Tier 0 qui ne fait
 // basculer aucune règle reste visible.
 //
-// Périmètre de la v3.5 étape 1 (identités) : membres directs des groupes
-// privilégiés (groupe principal compris), comptes entrés ou sortis du Tier 0,
-// contrôleurs de domaine, attributs de sécurité des comptes Tier 0, et
-// délégations ouvertes sur n'importe quel compte vers un DC ou krbtgt.
+// Identités (drift.go) : membres directs des groupes privilégiés (groupe
+// principal compris), comptes entrés ou sortis du Tier 0, contrôleurs de
+// domaine, attributs de sécurité des comptes Tier 0, et délégations ouvertes
+// sur n'importe quel compte vers un DC ou krbtgt. Contrôle : droits et
+// propriétaires (control.go), GPO (gpo.go), AD CS et approbations (pki.go).
 //
 // Règle de conception : une donnée absente d'un des deux snapshots donne « non
 // comparable », jamais « inchangé ».
@@ -18,6 +19,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -39,6 +41,10 @@ const (
 	CategoryController = "controller" // contrôleurs de domaine
 	CategoryAccount    = "account"    // attributs des comptes Tier 0
 	CategoryDelegation = "delegation" // délégations vers un DC ou krbtgt
+	CategoryRights     = "rights"     // droits et propriétaires
+	CategoryGPO        = "gpo"        // GPO appliquées au Tier 0
+	CategoryADCS       = "adcs"       // services de certificats
+	CategoryTrust      = "trust"      // approbations
 )
 
 // Natures de changement.
@@ -76,6 +82,7 @@ type Side struct {
 	ToolVersion string    `json:"tool_version"`
 	DC          string    `json:"dc,omitempty"`
 	File        string    `json:"file,omitempty"`
+	SignedBy    string    `json:"signed_by,omitempty"`
 	SHA256      string    `json:"sha256,omitempty"`
 	Tier0       int       `json:"tier0_accounts"`
 }
@@ -113,12 +120,13 @@ type state struct {
 	tier0    map[string]bool              // comptes du Tier 0, par SID
 	members  map[string]map[string]string // groupe privilégié → membre → nom
 	groups   map[string]string            // SID de groupe → nom
+	schema   *model.SchemaIndex
 }
 
 func load(snap *model.Snapshot, opt enrich.Options) *state {
 	er := enrich.BuildWith(snap, snap.Meta.StartedAt, opt)
 	s := &state{snap: snap, dir: er.Directory, accounts: map[string]*account{}, tier0: map[string]bool{},
-		members: map[string]map[string]string{}, groups: map[string]string{}}
+		members: map[string]map[string]string{}, groups: map[string]string{}, schema: er.Schema}
 
 	enriched := map[string]enrich.Account{}
 	for _, a := range er.Accounts {
@@ -212,8 +220,44 @@ func Compare(ref, cur *model.Snapshot, opt Options) (*Report, error) {
 	compareMembers(r, a, b)
 	compareAccounts(r, a, b)
 	compareDelegations(r, a, b)
+	compareControls(r, a, b)
 	sortChanges(r.Changes)
 	return r, nil
+}
+
+// compareControls compare ce qui commande le Tier 0, source par source : une
+// source absente d'un côté donne « non comparable ».
+func compareControls(r *Report, a, b *state) {
+	has := func(source, what string) bool {
+		if a.snap.Meta.HasSource(source) && b.snap.Meta.HasSource(source) {
+			return true
+		}
+		r.NotComparable = append(r.NotComparable, Skipped{What: what, Reason: "source " + source + " absente d'un des deux snapshots"})
+		return false
+	}
+	containers, keys := a.controlScope()
+	nc, nk := b.controlScope()
+	maps.Copy(containers, nc)
+	maps.Copy(keys, nk)
+
+	structure := has(model.SourceLDAPContainers, "UO, GPO et AdminSDHolder") && a.snap.Containers != nil && b.snap.Containers != nil
+	if has(model.SourceLDAPSD, "droits et propriétaires") {
+		compareRights(r, a, b, keys)
+		if structure && (a.snap.Containers.AdminSDHolder == nil || b.snap.Containers.AdminSDHolder == nil) {
+			r.NotComparable = append(r.NotComparable, Skipped{What: "AdminSDHolder", Reason: "illisible dans un des deux snapshots"})
+		}
+	}
+	if structure {
+		has(model.SourceSMBGPOContent, "contenu des GPO")
+		has(model.SourceSMBSysvol, "droits des dossiers SYSVOL")
+		compareGPOs(r, a, b, containers, keys)
+	}
+	if has(model.SourceLDAPADCS, "services de certificats (AD CS)") {
+		compareADCS(r, a, b)
+	}
+	if has(model.SourceLDAPTrusts, "approbations") {
+		compareTrusts(r, a, b)
+	}
 }
 
 func side(s *state) Side {
@@ -475,7 +519,8 @@ func date(t *time.Time) string {
 	return t.UTC().Format("2006-01-02 15:04 UTC")
 }
 
-var categoryOrder = []string{CategoryMembership, CategoryTier0, CategoryController, CategoryAccount, CategoryDelegation}
+var categoryOrder = []string{CategoryMembership, CategoryTier0, CategoryController, CategoryAccount, CategoryDelegation,
+	CategoryRights, CategoryGPO, CategoryADCS, CategoryTrust}
 
 func sortChanges(c []Change) {
 	sort.SliceStable(c, func(i, j int) bool {
