@@ -3,6 +3,27 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.5.0-alpha.2] - 2026-12-30
+
+Version 3.5, étape 2 : dérive du contrôle du Tier 0. Aucune règle nouvelle, format des
+snapshots inchangé, aucune collecte supplémentaire.
+
+### Ajouté
+
+- `rempart drift` compare aussi les droits et propriétaires des objets qui commandent le
+  Tier 0, les GPO qui s'y appliquent (liens, contenu, SYSVOL), AD CS (modèles, autorités,
+  certificats de confiance, registre des autorités) et les approbations.
+- `--fail-on-change` : code 3 en cas de changement ou d'élément non comparable.
+- `--reference-signers` : exige une référence signée (`rempart sign`).
+
+### Limites connues
+
+- Seules les ACE explicites sont comparées ; une ACE héritée se voit sur le conteneur qui la
+  pose.
+- Seules les valeurs de GPO lues par la collecte sont détaillées ; les autres modifications
+  apparaissent comme un changement de version de la GPO.
+- Les CRL et les valeurs de registre des DC ne sont pas comparées.
+
 ## [3.5.0-alpha.1] - 2026-12-30
 
 Version 3.5, étape 1 : dérive des identités du Tier 0. Aucune règle nouvelle, format des
