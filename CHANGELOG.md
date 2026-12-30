@@ -3,6 +3,24 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.5.0-alpha.1] - 2026-12-30
+
+Version 3.5, étape 1 : dérive des identités du Tier 0. Aucune règle nouvelle, format des
+snapshots et des rapports inchangé, aucune collecte supplémentaire.
+
+### Ajouté
+
+- `rempart drift <référence> <actuel>` : compare deux snapshots d'un même domaine (membres
+  des groupes privilégiés, comptes entrés ou sortis du Tier 0, contrôleurs de domaine,
+  attributs de sécurité des comptes Tier 0, délégations vers un DC ou krbtgt). Sortie texte
+  ou JSON. Une donnée absente d'un des deux snapshots est « non comparable ».
+
+### Limites connues
+
+- Les droits (ACE, propriétaires), les GPO, AD CS et les approbations ne sont pas encore
+  comparés (étape 2). Une absence de changement ne porte que sur les identités.
+- Pas encore de code de sortie sur dérive ni de référence signée (étape 2).
+
 ## [3.4.0] - 2026-12-29
 
 Version 3.4 : tableau de bord du rapport HTML. Aucune règle nouvelle (149 règles de domaine et
