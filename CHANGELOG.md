@@ -3,6 +3,29 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [3.5.0] - 2026-12-30
+
+Version 3.5 : dérive du Tier 0 et correctifs des contrôleurs de domaine. Format des
+snapshots inchangé, aucune collecte supplémentaire, aucune dépendance nouvelle. Détail
+dans les sections alpha ci-dessous.
+
+### Ajouté
+
+- `rempart drift` : dérive du Tier 0 (identités, droits, GPO, AD CS, approbations) entre
+  deux snapshots, référence signée et `--fail-on-change`.
+- Règle RMP-PROTO-046 (150 règles) : DC en retard sur une CVE d'une table datée,
+  remplaçable par un fichier signé (`--patch-table`, `--patch-signers`).
+
+### Changement de comportement
+
+- RMP-PROTO-046 est critique et compte dans le score : un domaine dont un DC est en retard
+  d'un correctif listé voit son score baisser par rapport à la 3.4.
+
+### Limites connues
+
+- La table couvre 9 CVE et les builds 14393, 17763, 20348 et 26100 ; les correctifs à
+  chaud (hotpatch) ne sont pas décrits.
+
 ## [3.5.0-alpha.3] - 2026-12-30
 
 Version 3.5, étape 3 : niveau de correctifs des contrôleurs de domaine. Format des

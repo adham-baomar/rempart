@@ -383,7 +383,7 @@ Go 1.26 ou plus récent est nécessaire.
 go mod download
 go vet ./...
 go test -race ./...
-go build -trimpath -ldflags "-s -w -X github.com/adham-baomar/rempart/internal/cli.version=v3.4.0" -o rempart ./cmd/rempart
+go build -trimpath -ldflags "-s -w -X github.com/adham-baomar/rempart/internal/cli.version=v3.5.0" -o rempart ./cmd/rempart
 ```
 
 Compilation pour Windows depuis Linux ou macOS :

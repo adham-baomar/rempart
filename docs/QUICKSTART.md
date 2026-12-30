@@ -159,6 +159,20 @@ d'une correction avant de la faire, sans toucher à l'annuaire (ajoutez vos
 Sur une collecte de forêt, ajoutez `--domain <domaine>` à `analyze` et à `simulate` pour la
 synthèse et le plan d'un domaine.
 
+**Surveiller le Tier 0 entre deux audits** : gardez le snapshot validé comme référence,
+signez-le, puis comparez chaque nouvelle collecte. Code de sortie 3 si quelque chose a
+changé ou n'est pas comparable.
+
+```powershell
+.\rempart.exe keygen --sign -o rempart-signature          # une seule fois
+.\rempart.exe sign reference.json --key rempart-signature
+.\rempart.exe drift reference.json latest --reference-signers rempart-signature.pub --fail-on-change
+```
+
+**Correctifs des DC** : RMP-PROTO-046 compare la version de chaque DC à une table de CVE
+embarquée et datée. Pour une table plus récente, signée par vos soins :
+`analyze ... --patch-table table.json --patch-signers rempart-signature.pub`.
+
 **Prouver et montrer** : `export` produit le graphe des chemins (à ouvrir dans un navigateur),
 les tests Pester à rejouer après correction et les règles Sigma pour le SOC. `timestamp`
 date un rapport auprès de votre autorité de temps (RFC 3161).
