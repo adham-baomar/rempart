@@ -1298,6 +1298,14 @@ func batchCases() []batchCase {
 			}),
 			dch("DC04$"),
 		), []string{"DC01$", "DC02$"}, "Le contrôleur de domaine DC01$ n'applique pas le mappage fort des certificats (mode compatibilité : StrongCertificateBindingEnforcement = 1 (mode compatibilité), build 20348.3300 (source : registre du DC))."},
+		{"RMP-PROTO-046", dcs(
+			dch("DC01$", func(h *enrich.DCHardening) {
+				h.PatchStatus, h.WindowsVersion, h.PatchRequired, h.PatchTableDate = enrich.PatchOutdated, "20348.587", "20348.6016", "2026-12-30"
+				h.MissingCVEs = []string{"CVE-2024-49112", "CVE-2026-41089"}
+			}),
+			dch("DC02$", func(h *enrich.DCHardening) { h.PatchStatus, h.MissingCVEs = enrich.PatchCurrent, []string{} }),
+			dch("DC03$", func(h *enrich.DCHardening) { h.PatchStatus, h.MissingCVEs = enrich.PatchUnknown, []string{} }),
+		), []string{"DC01$"}, "Le contrôleur de domaine DC01$ (build 20348.587) est en retard sur 2 CVE de la table du 2026-12-30 (CVE-2024-49112, CVE-2026-41089) : révision minimale 20348.6016."},
 		{"RMP-PKI-024", dcs(
 			dch("DC01$", func(h *enrich.DCHardening) {
 				h.SchannelMapping, h.SchannelUPNMapping, h.SchannelMappingOrigin = 0x1F, true, "GPO « Legacy »"
@@ -1546,8 +1554,8 @@ func TestBatchCoverage(t *testing.T) {
 			t.Errorf("%s n'a pas de cas de test", r.ID)
 		}
 	}
-	if len(rs) != 149 {
-		t.Errorf("%d règles intégrées, 146 attendues", len(rs))
+	if len(rs) != 150 {
+		t.Errorf("%d règles intégrées, 150 attendues", len(rs))
 	}
 }
 

@@ -1,0 +1,85 @@
+# rules/ad/dc/RMP-PROTO-046.yaml
+id: RMP-PROTO-046
+schema_version: 1
+revision: 1
+status: stable
+title: Contrôleur de domaine sans les correctifs de sécurité critiques pour l'annuaire
+description: >
+  La version de Windows du contrôleur de domaine (build et UBR, lus dans son
+  registre) est antérieure à la mise à jour qui corrige au moins une CVE de la
+  table des correctifs de Rempart, publiée avant la date de la collecte : LDAP,
+  Netlogon, Kerberos, LSA ou AD DS. La table est une sélection de CVE touchant
+  les contrôleurs de domaine, datée, tirée des fiches publiées par Microsoft ;
+  une conformité signifie « à jour pour ces CVE », pas « à jour ». Un registre
+  non lu ou un build absent de la table donne « non évaluée ». Un DC mis à jour
+  par correctifs à chaud (hotpatch) porte une révision propre : vérifier à la
+  main et, s'il est à jour, le déclarer en exception datée.
+i18n:
+  en:
+    title: Domain controller missing critical directory security updates
+    remediation_summary: >
+      Install the latest monthly cumulative update on every domain controller,
+      one at a time, after a system state backup.
+category: protocols_gpo
+severity: critical
+anssi_level: 1
+weight: 8
+saturation: 2
+tiering: any
+tags: [domain-controllers, patching, cve]
+references:
+  mitre:
+    - T1210
+    - T1068
+  links:
+    - https://learn.microsoft.com/windows/release-health/windows-server-release-info
+target:
+  collection: dc_hardening
+  requires: [ldap, rpc_dc_registry]
+condition:
+  engine: expr
+  # unknown : version non lue ou hors table ; jamais comptée comme conforme.
+  unknown: |
+    obj.patchStatus == "unknown"
+  where: |
+    obj.patchStatus == "outdated"
+evidence:
+  fields:
+    - name
+    - windowsVersion
+    - patchRequired
+    - patchTableDate
+    - missingCves
+  message: >-
+    Le contrôleur de domaine {{ .name }} (build {{ .windowsVersion }}) est en retard sur {{ len .missingCves }} CVE
+    de la table du {{ .patchTableDate }} ({{ range $i, $c := .missingCves }}{{ if $i }}, {{ end }}{{ $c }}{{ end }}) :
+    révision minimale {{ .patchRequired }}.
+remediation:
+  summary: >
+    Installer la dernière mise à jour cumulative mensuelle sur chaque contrôleur
+    de domaine, un DC à la fois, après une sauvegarde de l'état du système, puis
+    vérifier la réplication avant de passer au suivant.
+  effort: 3
+  powershell: |
+    #Requires -Version 5.1
+    #Requires -Modules ActiveDirectory
+    <#
+    .SYNOPSIS
+        RMP-PROTO-046 - Version de Windows et dernier correctif de chaque DC.
+    .DESCRIPTION
+        Lecture seule (registre et WMI à distance) : aucun changement.
+    #>
+    [CmdletBinding()]
+    param([string] $Domain = $env:USERDNSDOMAIN)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    foreach ($dc in Get-ADDomainController -Filter * -Server $Domain) {
+        try {
+            $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+            $cv = $hklm.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion')
+            $build = '{0}.{1}' -f $cv.GetValue('CurrentBuildNumber'), $cv.GetValue('UBR')
+            $hklm.Close()
+            $last = Get-HotFix -ComputerName $dc.HostName | Sort-Object InstalledOn -Descending | Select-Object -First 1
+            [pscustomobject]@{ DC = $dc.HostName; Version = $build; Correctif = $last.HotFixID; Installe = $last.InstalledOn }
+        } catch { Write-Warning "$($dc.HostName) : $($_.Exception.Message)" }
+    }

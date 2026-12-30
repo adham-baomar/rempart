@@ -2,7 +2,7 @@
 
 # Règles de Rempart
 
-149 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
+150 règles intégrées. Chaque règle est un fichier YAML de `rules/` ; une règle de même identifiant passée avec `--rules-dir` remplace la règle intégrée.
 
 Une règle dont une source manque dans le snapshot est **non évaluée** et sort du score. Sources :
 
@@ -144,6 +144,7 @@ Une règle dont une source manque dans le snapshot est **non évaluée** et sort
 | [RMP-PROTO-014](#rmp-proto-014) | critique | Privilège sensible accordé hors Tier 0 sur des contrôleurs de domaine ou des serveurs Tier 0 |
 | [RMP-PROTO-017](#rmp-proto-017) | critique | Groupe d'administration de contrôleurs de domaine ou de serveurs Tier 0 rempli hors Tier 0 par GPO |
 | [RMP-PROTO-041](#rmp-proto-041) | critique | Contrôleur de domaine sous un système hors support |
+| [RMP-PROTO-046](#rmp-proto-046) | critique | Contrôleur de domaine sans les correctifs de sécurité critiques pour l'annuaire |
 | [RMP-AUDIT-005](#rmp-audit-005) | élevée | SACL de la racine du domaine sans audit des accès critiques |
 | [RMP-AUDIT-006](#rmp-audit-006) | élevée | SACL d'AdminSDHolder, des groupes privilégiés ou de krbtgt sans audit des modifications |
 | [RMP-PROTO-003](#rmp-proto-003) | élevée | Stockage des mots de passe avec chiffrement réversible |
@@ -7776,6 +7777,61 @@ $ErrorActionPreference = 'Stop'
 if (-not $Apply) { $WhatIfPreference = $true; Write-Warning 'Mode simulation : ajoutez -Apply pour appliquer.' }
 Get-ADDomainController -Filter * -Server $Server |
     Select-Object HostName, OperatingSystem, OperatingSystemVersion, OperationMasterRoles
+```
+
+</details>
+
+### RMP-PROTO-046
+
+**Contrôleur de domaine sans les correctifs de sécurité critiques pour l'annuaire**
+
+*Domain controller missing critical directory security updates*
+
+| | |
+|---|---|
+| Sévérité | critique |
+| Niveau ANSSI | 1 |
+| Poids | 8 |
+| Statut | stable (révision 1) |
+| Collection | `dc_hardening` |
+| Sources requises | `ldap`, `rpc_dc_registry` |
+| Références | MITRE ATT&CK T1210, T1068 ; <https://learn.microsoft.com/windows/release-health/windows-server-release-info> |
+
+La version de Windows du contrôleur de domaine (build et UBR, lus dans son registre) est antérieure à la mise à jour qui corrige au moins une CVE de la table des correctifs de Rempart, publiée avant la date de la collecte : LDAP, Netlogon, Kerberos, LSA ou AD DS. La table est une sélection de CVE touchant les contrôleurs de domaine, datée, tirée des fiches publiées par Microsoft ; une conformité signifie « à jour pour ces CVE », pas « à jour ». Un registre non lu ou un build absent de la table donne « non évaluée ». Un DC mis à jour par correctifs à chaud (hotpatch) porte une révision propre : vérifier à la main et, s'il est à jour, le déclarer en exception datée.
+
+Condition :
+
+```
+obj.patchStatus == "outdated"
+```
+
+**Correction** (effort 3) : Installer la dernière mise à jour cumulative mensuelle sur chaque contrôleur de domaine, un DC à la fois, après une sauvegarde de l'état du système, puis vérifier la réplication avant de passer au suivant.
+
+<details><summary>Script PowerShell</summary>
+
+```powershell
+#Requires -Version 5.1
+#Requires -Modules ActiveDirectory
+<#
+.SYNOPSIS
+    RMP-PROTO-046 - Version de Windows et dernier correctif de chaque DC.
+.DESCRIPTION
+    Lecture seule (registre et WMI à distance) : aucun changement.
+#>
+[CmdletBinding()]
+param([string] $Domain = $env:USERDNSDOMAIN)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+foreach ($dc in Get-ADDomainController -Filter * -Server $Domain) {
+    try {
+        $hklm = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine', $dc.HostName)
+        $cv = $hklm.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion')
+        $build = '{0}.{1}' -f $cv.GetValue('CurrentBuildNumber'), $cv.GetValue('UBR')
+        $hklm.Close()
+        $last = Get-HotFix -ComputerName $dc.HostName | Sort-Object InstalledOn -Descending | Select-Object -First 1
+        [pscustomobject]@{ DC = $dc.HostName; Version = $build; Correctif = $last.HotFixID; Installe = $last.InstalledOn }
+    } catch { Write-Warning "$($dc.HostName) : $($_.Exception.Message)" }
+}
 ```
 
 </details>

@@ -25,6 +25,7 @@ func newSimulateCommand(a *app) *cobra.Command {
 	var tier0OUs, tier1OUs, tier2OUs, emergency []string
 	var domain, identity, rulesDir, format string
 	var suggest int
+	var patch patchFlags
 	cmd := &cobra.Command{
 		Use:   "simulate <snapshot.json|latest>",
 		Short: "Simule des retraits (membre, droit, lien de GPO) et mesure leur effet",
@@ -89,8 +90,12 @@ corrigées et score. Rien n'est écrit dans l'annuaire ni dans le snapshot.
 			if err != nil {
 				return newUsageError("%v", err)
 			}
+			table, _, err := patch.load()
+			if err != nil {
+				return err
+			}
 			analyze := func(snap *model.Snapshot) analysis {
-				eopts := enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs, EmergencyAccounts: emergency}
+				eopts := enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs, EmergencyAccounts: emergency, PatchTable: table}
 				if in.Forest != nil {
 					eopts.Forest = enrich.NewForestContext(in.Forest)
 				}
@@ -132,6 +137,7 @@ corrigées et score. Rien n'est écrit dans l'annuaire ni dans le snapshot.
 			return outcome.WriteText(cmd.OutOrStdout())
 		},
 	}
+	patch.register(cmd)
 	fl := cmd.Flags()
 	fl.StringArrayVar(&members, "remove-member", nil, "« membre>groupe » : retirer un membre direct (répétable)")
 	fl.StringArrayVar(&aces, "remove-ace", nil, "« qui>objet » : retirer les droits d'un principal sur un objet, propriété comprise (répétable)")

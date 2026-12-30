@@ -1,0 +1,117 @@
+{
+  "format": 1,
+  "date": "2026-12-30",
+  "builds": [
+    14393,
+    17763,
+    20348,
+    26100
+  ],
+  "entries": [
+    {
+      "cve": "CVE-2024-49112",
+      "title": "Exécution de code à distance par LDAP",
+      "published": "2024-12-10",
+      "source": "https://cveawg.mitre.org/api/cve/CVE-2024-49112",
+      "fixed": {
+        "14393": 7606,
+        "17763": 6659,
+        "20348": 2966,
+        "26100": 2605
+      }
+    },
+    {
+      "cve": "CVE-2025-29810",
+      "title": "Élévation de privilèges dans AD DS",
+      "published": "2025-04-08",
+      "source": "https://cveawg.mitre.org/api/cve/CVE-2025-29810",
+      "fixed": {
+        "14393": 7969,
+        "17763": 7136,
+        "20348": 3453,
+        "26100": 3775
+      }
+    },
+    {
+      "cve": "CVE-2025-53779",
+      "title": "Élévation de privilèges par les dMSA (BadSuccessor)",
+      "published": "2025-08-12",
+      "source": "https://cveawg.mitre.org/api/cve/CVE-2025-53779",
+      "fixed": {
+        "26100": 4946
+      }
+    },
+    {
+      "cve": "CVE-2026-25177",
+      "title": "Élévation de privilèges dans AD DS (SPN)",
+      "published": "2026-03-10",
+      "source": "https://cveawg.mitre.org/api/cve/CVE-2026-25177",
+      "fixed": {
+        "14393": 8957,
+        "17763": 8511,
+        "20348": 4893,
+        "26100": 32522
+      }
+    },
+    {
+      "cve": "CVE-2026-27912",
+      "title": "Élévation de privilèges Kerberos",
+      "published": "2026-04-14",
+      "source": "https://cveawg.mitre.org/api/cve/CVE-2026-27912",
+      "fixed": {
+        "14393": 9060,
+        "17763": 8644,
+        "20348": 5020,
+        "26100": 32690
+      }
+    },
+    {
+      "cve": "CVE-2026-41089",
+      "title": "Exécution de code à distance par Netlogon",
+      "published": "2026-05-12",
+      "source": "https://cveawg.mitre.org/api/cve/CVE-2026-41089",
+      "fixed": {
+        "14393": 9140,
+        "17763": 8755,
+        "20348": 5139,
+        "26100": 32860
+      }
+    },
+    {
+      "cve": "CVE-2026-118148",
+      "title": "Élévation de privilèges dans AD DS",
+      "published": "2026-11-10",
+      "source": "https://cveawg.mitre.org/api/cve/CVE-2026-118148",
+      "fixed": {
+        "14393": 9688,
+        "17763": 9487,
+        "20348": 5870,
+        "26100": 33822
+      }
+    },
+    {
+      "cve": "CVE-2026-132566",
+      "title": "Exécution de code à distance par Kerberos",
+      "published": "2026-12-08",
+      "source": "https://cveawg.mitre.org/api/cve/CVE-2026-132566",
+      "fixed": {
+        "14393": 9782,
+        "17763": 9623,
+        "20348": 6016,
+        "26100": 34029
+      }
+    },
+    {
+      "cve": "CVE-2026-122202",
+      "title": "Exécution de code à distance par LSA",
+      "published": "2026-12-08",
+      "source": "https://cveawg.mitre.org/api/cve/CVE-2026-122202",
+      "fixed": {
+        "14393": 9782,
+        "17763": 9623,
+        "20348": 6016,
+        "26100": 34029
+      }
+    }
+  ]
+}
