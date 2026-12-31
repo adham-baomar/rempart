@@ -3,6 +3,32 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [4.0.0] - 2026-12-31
+
+Version 4.0 : une interface graphique locale, `rempart ui`. Mêmes règles, même
+score et même format de snapshot qu'en 3.5 ; la ligne de commande ne change pas ;
+aucune dépendance nouvelle. Détail dans les sections alpha ci-dessous.
+
+### Ajouté
+
+- `rempart ui` : collecte et diagnostic, tableau de bord en vues « Direction » et
+  « Technique », comparaison de deux audits, simulation, édition des exceptions et
+  des règles, exports.
+
+### Sécurité de l'interface
+
+- Écoute sur 127.0.0.1 seulement, jeton à usage unique, contrôle des en-têtes
+  Host et Origin, CSP stricte, aucune ressource externe.
+- Aucun mot de passe ni clé de signature dans le navigateur ; lecture et écriture
+  limitées au dossier de travail et au dossier des règles.
+
+### Limites connues
+
+- La collecte depuis l'interface exige la session Windows (SSPI) ou un ticket
+  Kerberos ; la signature reste en ligne de commande.
+- Une extension du navigateur peut lire la page : utiliser un poste
+  d'administration (PAW).
+
 ## [4.0.0-alpha.5] - 2026-12-31
 
 ### Ajouté

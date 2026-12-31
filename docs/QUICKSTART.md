@@ -222,7 +222,7 @@ sc.exe \\DC01 start RemoteRegistry
 | RMP-PKI-016, 017, 022 (CDP, AIA, OCSP) | `--probe pki` |
 | RMP-PKI-009 à 012 (ESC6, 7, 11, 16), 019, 020 | le registre des CA lu |
 
-## Interface dans le navigateur (v4.0, en cours)
+## Interface dans le navigateur
 
 Dans le dossier qui contient vos snapshots :
 
