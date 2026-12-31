@@ -86,6 +86,8 @@ type PathHop struct {
 	Via         string `json:"via,omitempty"`
 	Tech        string `json:"tech,omitempty"`
 	Conditional bool   `json:"conditional,omitempty"`
+	// CutOn : voir ControlEdge.CutOn.
+	CutOn string `json:"cutOn,omitempty"`
 	// Nœuds du graphe, pour proposer des coupures (simulate --suggest).
 	FromSID string `json:"-"`
 	ToSID   string `json:"-"`
@@ -96,6 +98,7 @@ type pathEdge struct {
 	rights []string
 	kind   string // EdgeRights, EdgeMember ou arête structurelle
 	tech   string // technique hors ACL (hops.go), vide pour une ACL
+	cutOn  string // ControlEdge.CutOn
 	cond   bool   // arête conditionnelle
 	note   string
 }
@@ -126,7 +129,7 @@ func (d *Directory) newPathGraph(edges []ControlEdge) *pathGraph {
 			}
 		}
 		g.out[e.Trustee.SID] = append(g.out[e.Trustee.SID], pathEdge{to: e.Target.SID, rights: e.Rights,
-			kind: e.Kind, tech: e.Tech, cond: e.Conditional, note: e.Note})
+			kind: e.Kind, tech: e.Tech, cutOn: e.CutOn, cond: e.Conditional, note: e.Note})
 		g.rev[e.Target.SID] = append(g.rev[e.Target.SID], e.Trustee.SID)
 		if e.Kind == EdgeRights {
 			g.sources[e.Trustee.SID] = true
@@ -266,7 +269,7 @@ func (g *pathGraph) path(src *Principal, dist map[string]int, next map[string]pa
 			}
 			cp.Steps = append(cp.Steps, step)
 			cp.Chain = append(cp.Chain, PathHop{From: from, To: to, Kind: "rights", Via: strings.Join(e.rights, ", "),
-				Tech: e.tech, Conditional: e.cond, FromSID: cur, ToSID: e.to})
+				Tech: e.tech, Conditional: e.cond, CutOn: e.cutOn, FromSID: cur, ToSID: e.to})
 			if e.tech != "" && !contains(cp.Techniques, e.tech) {
 				cp.Techniques = append(cp.Techniques, e.tech)
 			}

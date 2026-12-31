@@ -312,12 +312,12 @@ func (d *Directory) adcsEdges(snap *model.Snapshot, templates []Template, author
 		switch {
 		case clean && t.EnrolleeSuppliesSubject && t.AllowsAuthentication:
 			for _, p := range enrollers(t) {
-				add(base(ControlEdge{Trustee: p, Rights: []string{"ESC1 (modèle " + t.Name + ")"}}))
+				add(base(ControlEdge{Trustee: p, Rights: []string{"ESC1 (modèle " + t.Name + ")"}, CutOn: t.DistinguishedName}))
 			}
 		case clean && userSAN && t.AllowsAuthentication:
 			// ESC6 : l'autorité accepte un SAN choisi par le demandeur.
 			for _, p := range enrollers(t) {
-				e := base(ControlEdge{Trustee: p, Rights: []string{"ESC6 (modèle " + t.Name + ", SAN choisi par le demandeur)"}})
+				e := base(ControlEdge{Trustee: p, Rights: []string{"ESC6 (modèle " + t.Name + ", SAN choisi par le demandeur)"}, CutOn: t.DistinguishedName})
 				if strongMapping {
 					e.Conditional = true
 					e.Note = "ESC6 : le mappage fort des certificats (KB5014754) est appliqué sur un DC au moins"
@@ -327,19 +327,19 @@ func (d *Directory) adcsEdges(snap *model.Snapshot, templates []Template, author
 		}
 		if (clean && (t.AnyPurpose || t.EnrollmentAgent)) && !t.AgentRestricted {
 			for _, p := range enrollers(t) {
-				e := base(ControlEdge{Trustee: p, Rights: []string{"ESC2/ESC3 (agent d'inscription, modèle " + t.Name + ")"}})
+				e := base(ControlEdge{Trustee: p, Rights: []string{"ESC2/ESC3 (agent d'inscription, modèle " + t.Name + ")"}, CutOn: t.DistinguishedName})
 				e.Conditional = true
 				e.Note = "ESC2/ESC3 : exige un second modèle d'authentification qui accepte l'inscription par un agent"
 				add(e)
 			}
 		}
 		for _, p := range modifiers(t.EnrollmentRights) {
-			add(base(ControlEdge{Trustee: p, Rights: []string{"ESC4 (écriture sur le modèle " + t.Name + ")"}}))
+			add(base(ControlEdge{Trustee: p, Rights: []string{"ESC4 (écriture sur le modèle " + t.Name + ")"}, CutOn: t.DistinguishedName}))
 		}
 	}
 	for _, a := range authorities {
 		for _, p := range modifiers(a.Rights) {
-			add(base(ControlEdge{Trustee: p, Rights: []string{"ESC5 (écriture sur l'autorité " + a.Name + ")"}}))
+			add(base(ControlEdge{Trustee: p, Rights: []string{"ESC5 (écriture sur l'autorité " + a.Name + ")"}, CutOn: a.DistinguishedName}))
 		}
 		for _, n := range append(append([]string{}, a.LowPrivManagers...), a.LowPrivOfficers...) {
 			if p := byName[n]; p != nil {

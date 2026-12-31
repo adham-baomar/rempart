@@ -68,6 +68,10 @@ type ControlEdge struct {
 	// Tech : technique de l'arête quand elle ne vient pas d'une ACL (v2.0-beta,
 	// voir hops.go : TechRBCD, TechConstrained, TechUnconstrained, TechADCS).
 	Tech string `json:"tech,omitempty"`
+	// CutOn : DN de l'objet sur lequel retirer les droits du trustee ferme
+	// cette arête (modèle de certificat, autorité). Vide pour une ACL, où
+	// c'est la cible, et pour les techniques qu'un retrait de droits ne ferme pas.
+	CutOn string `json:"cut_on,omitempty"`
 	// Conditional : l'arête dépend d'une condition non vérifiée par la
 	// collecte ; Note la dit en clair.
 	Conditional bool   `json:"conditional,omitempty"`

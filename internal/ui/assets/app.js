@@ -15,6 +15,9 @@
   };
   var DRIFT_KINDS = { added: "ajouté", removed: "retiré", modified: "modifié" };
   var analyzed = { file: "", domain: "", emergency: "" }, changes = [];
+  // Nom court d'un objet désigné par son DN (« CN=x,… » -> « x »).
+  function shortName(dn) { var m = /^(?:CN|OU)=([^,]+),/i.exec(dn); return m ? m[1] : dn; }
+
   var CUTS = { member: "remove_member", rights: "remove_ace", gplink: "unlink_gpo" };
   var KINDS = { remove_member: "Membre", remove_ace: "Droits", unlink_gpo: "Lien de GPO" };
   var CHANGES = {
@@ -333,12 +336,15 @@
       (p.chain || []).forEach(function (h, i) {
         if (i === 0) { chain.appendChild(el("span", "node", h.from)); }
         add(chain, el("span", "edge", "── " + (h.via || h.kind) + " →"), el("span", "node" + (i === p.chain.length - 1 ? " target" : ""), h.to));
-        var kind = CUTS[h.kind];
+        // Une technique hors ACL ne se coupe que sur l'objet désigné (cut_on) ;
+        // la RBCD se retire de la cible elle-même. Sinon, pas de bouton.
+        var kind = h.technique && h.technique !== "rbcd" && !h.cut_on ? null : CUTS[h.kind];
         if (kind) {
-          var b = el("button", "", "Simuler la coupure " + h.from + " → " + h.to);
+          var target = h.cut_on || h.to;
+          var b = el("button", "", "Simuler la coupure " + h.from + " → " + shortName(target));
           b.type = "button";
           b.addEventListener("click", function () {
-            changes = [{ kind: kind, source: h.from, target: h.to }];
+            changes = [{ kind: kind, source: h.from, target: target }];
             renderChanges();
             view("simulate");
             runSimulation("/api/simulate");
@@ -444,7 +450,7 @@
       var b = el("button", "", "Retirer");
       b.type = "button";
       b.addEventListener("click", function () { changes.splice(i, 1); renderChanges(); });
-      add(list, add(el("li"), el("span", "", KINDS[c.kind] + " : " + c.source + " → " + c.target), b));
+      add(list, add(el("li"), el("span", "", KINDS[c.kind] + " : " + c.source + " → " + shortName(c.target)), b));
     });
     $("simulate").disabled = !analyzed.file || !changes.length;
     $("suggest").disabled = !analyzed.file;
