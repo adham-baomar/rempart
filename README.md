@@ -3,6 +3,19 @@
 
 **Audit de sécurité Active Directory et AD CS, en lecture seule.**
 
+> **Projet gelé le 31/12/2026.** Maintenance et corrections de bugs seulement, plus de
+> nouvelle fonctionnalité.
+>
+> - Dernière version publiée : **v4.0.0**. Le correctif de la simulation des chemins AD CS
+>   est dans `main` mais dans aucune version publiée (voir [CHANGELOG.md](CHANGELOG.md)).
+> - La table des CVE des contrôleurs de domaine est datée du **30/12/2026** et n'évolue
+>   plus : « à jour » signifie à jour à cette date. Une table plus récente, signée, se passe
+>   avec `--patch-table` et `--patch-signers`.
+> - La CI ne se lance qu'à la main (onglet Actions, « Run workflow »).
+> - `govulncheck ./...` au 31/12/2026 (Go 1.26.12, Linux et Windows) : aucune vulnérabilité
+>   atteinte par le code. À la sortie de Go 1.28, la série 1.26 ne recevra plus de
+>   correctifs : changer de version de Go avant toute nouvelle publication.
+
 Rempart collecte l'état d'un domaine Active Directory et de son infrastructure de
 certificats (AD CS), puis l'évalue avec un catalogue de règles ouvert. Pour chaque défaut,
 il donne les objets en cause, la preuve et un script PowerShell de correction. Le résultat
