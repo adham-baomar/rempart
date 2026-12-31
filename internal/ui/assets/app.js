@@ -5,6 +5,8 @@
   var $ = function (id) { return document.getElementById(id); };
   var all = function (sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); };
   var result = null, domain = null, severity = "";
+  // Écrans ajoutés par les autres scripts (editor.js).
+  var hooks = { files: [], view: [] };
   // Mêmes intitulés que la sortie texte de « rempart drift ».
   var DRIFT_CATEGORIES = {
     membership: "Membres des groupes privilégiés", tier0: "Comptes du Tier 0", controller: "Contrôleurs de domaine",
@@ -101,6 +103,7 @@
         });
         select.value = names.indexOf(old) >= 0 ? old : (names[side[1]] || names[0] || "");
       });
+      hooks.files.forEach(function (f) { f(list); });
       if (!list.snapshots.length) { status("Aucun snapshot JSON dans ce dossier : lancez « rempart collect », puis actualisez.", true); }
     }).catch(function (e) { status(e.message, true); });
   }
@@ -109,10 +112,13 @@
     $("collectPage").hidden = name !== "collect";
     $("comparePage").hidden = name !== "compare";
     $("simulatePage").hidden = name !== "simulate";
-    $("analysisPage").hidden = name === "collect" || name === "compare" || name === "simulate";
+    $("rulesPage").hidden = name !== "rules";
+    $("exceptionsPage").hidden = name !== "exceptions";
+    $("analysisPage").hidden = ["collect", "compare", "simulate", "rules", "exceptions"].indexOf(name) >= 0;
     all("nav button").forEach(function (b) { b.classList.toggle("active", b.dataset.view === name); });
     all("[data-panel]").forEach(function (p) { p.hidden = p.dataset.panel !== name; });
     $("audience").hidden = name !== "dashboard";
+    hooks.view.forEach(function (f) { f(name); });
     window.scrollTo(0, 0);
   }
 
@@ -693,6 +699,13 @@
     showState(s.state);
     if (s.state.running) { view("collect"); poll(); }
   }).catch(function (e) { cStatus(e.message, true); });
+
+  window.rempart = {
+    $: $, all: all, el: el, add: add, clear: clear, call: call, option: option, badge: badge, num: num,
+    plural: plural, hooks: hooks, loadFiles: loadFiles,
+    // Dernière analyse affichée, pour préremplir les éditeurs.
+    current: function () { return { analyzed: analyzed, domain: domain }; }
+  };
 
   loadFiles();
 })();

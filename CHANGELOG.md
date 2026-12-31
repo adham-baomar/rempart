@@ -3,6 +3,17 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [4.0.0-alpha.5] - 2026-12-31
+
+### Ajouté
+
+- `rempart ui`, écran « Exceptions » : créer ou modifier un fichier
+  d'exceptions, reprendre les objets en défaut, l'essayer sur un snapshot puis
+  l'enregistrer. La signature reste en ligne de commande.
+- `rempart ui`, écran « Règles » : catalogue, édition d'une règle YAML, essai
+  sur un snapshot et enregistrement dans le dossier des règles (`--rules-dir`,
+  ou `regles` dans le dossier de travail).
+
 ## [4.0.0-alpha.4] - 2026-12-31
 
 ### Ajouté

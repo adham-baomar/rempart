@@ -217,6 +217,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	files := http.FileServerFS(static)
 	mux.Handle("GET /app.js", files)
+	mux.Handle("GET /editor.js", files)
 	mux.Handle("GET /app.css", files)
 	mux.HandleFunc("GET /api/files", s.handleFiles)
 	mux.HandleFunc("POST /api/analyze", s.handleAnalyze)
@@ -230,6 +231,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/compare", s.handleCompare)
 	mux.HandleFunc("POST /api/simulate", s.handleSimulate)
 	mux.HandleFunc("POST /api/suggest", s.handleSuggest)
+	mux.HandleFunc("GET /api/rules", s.handleRules)
+	mux.HandleFunc("GET /api/rules/source", s.handleRuleSource)
+	mux.HandleFunc("POST /api/rules/test", s.handleRuleTest)
+	mux.HandleFunc("POST /api/rules/save", s.handleRuleSave)
+	mux.HandleFunc("GET /api/exceptions", s.handleExceptions)
+	mux.HandleFunc("POST /api/exceptions/test", s.handleExceptionsTest)
+	mux.HandleFunc("POST /api/exceptions/save", s.handleExceptionsSave)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
