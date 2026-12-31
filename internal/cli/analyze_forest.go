@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	svc "github.com/adham-baomar/rempart/internal/app"
 	"github.com/adham-baomar/rempart/internal/enrich"
 	"github.com/adham-baomar/rempart/internal/exceptions"
 	"github.com/adham-baomar/rempart/internal/model"
@@ -19,14 +20,14 @@ import (
 	"github.com/adham-baomar/rempart/internal/rules"
 )
 
-func analyzeForest(out, warn io.Writer, b *model.ForestBundle, engine *rules.Engine, eopts enrich.Options, files analyzeOutputs, format string, exc *excContext, base *report.AnyReport, prov *report.Provenance) error {
-	results := make([]analysis, 0, len(b.Domains))
+func analyzeForest(out, warn io.Writer, b *model.ForestBundle, engine *rules.Engine, eopts enrich.Options, files analyzeOutputs, format string, exc *svc.Exceptions, base *report.AnyReport, prov *report.Provenance) error {
+	results := make([]svc.Analysis, 0, len(b.Domains))
 	reports := make([]*report.Report, 0, len(b.Domains))
 	for _, snap := range b.Domains {
-		a := analyzeOne(snap, engine, eopts, exc, true)
-		a.rep.Provenance = prov
+		a := svc.Analyze(snap, engine, eopts, exc, true, CurrentBuildInfo().Version)
+		a.Report.Provenance = prov
 		results = append(results, a)
-		reports = append(reports, a.rep)
+		reports = append(reports, a.Report)
 	}
 	fr := report.BuildForest(b, reports, CurrentBuildInfo().Version, time.Now())
 	fr.Provenance = prov
@@ -34,10 +35,10 @@ func analyzeForest(out, warn io.Writer, b *model.ForestBundle, engine *rules.Eng
 		var names []string
 		var per []*exceptions.Applied
 		for _, a := range results {
-			names = append(names, a.snap.Domain.DNSName)
-			per = append(per, a.acc)
+			names = append(names, a.Snapshot.Domain.DNSName)
+			per = append(per, a.Applied)
 		}
-		fr.Forest.Warnings = append(fr.Forest.Warnings, exc.set.ForestWarnings(names, per)...)
+		fr.Forest.Warnings = append(fr.Forest.Warnings, exc.Set.ForestWarnings(names, per)...)
 	}
 	var trend *report.ForestDiff
 	if base != nil {
@@ -66,10 +67,10 @@ func analyzeForest(out, warn io.Writer, b *model.ForestBundle, engine *rules.Eng
 		printForestTrend(out, trend)
 	}
 	for _, a := range results {
-		fmt.Fprintf(out, "\n══════ %s ══════\n\n", a.snap.Domain.DNSName)
-		printScore(out, a.rep.Score, a.rep.ScoreWithExceptions, a.findings)
-		printTiering(out, a.er.Tiering)
-		printFailingFindings(out, a.snap, a.findings, a.er.Warnings, a.acc)
+		fmt.Fprintf(out, "\n══════ %s ══════\n\n", a.Snapshot.Domain.DNSName)
+		printScore(out, a.Report.Score, a.Report.ScoreWithExceptions, a.Findings)
+		printTiering(out, a.Enriched.Tiering)
+		printFailingFindings(out, a.Snapshot, a.Findings, a.Enriched.Warnings, a.Applied)
 	}
 	lines := 0
 	for _, r := range reports {

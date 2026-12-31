@@ -49,8 +49,8 @@ domaine ne change pas.
 			if err != nil {
 				return err
 			}
-			opener := &inputOpener{identity: identity, secrets: a.secrets(), notice: cmd.ErrOrStderr()}
-			in, err := opener.open(args[0])
+			opener := newOpener(identity, a.secrets(), cmd.ErrOrStderr())
+			in, err := opener.Open(args[0])
 			if err != nil {
 				return err
 			}

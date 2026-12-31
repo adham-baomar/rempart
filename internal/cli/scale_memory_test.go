@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	svc "github.com/adham-baomar/rempart/internal/app"
 	"github.com/adham-baomar/rempart/internal/enrich"
 	"github.com/adham-baomar/rempart/internal/model"
 	"github.com/adham-baomar/rempart/internal/rules"
@@ -115,5 +116,5 @@ func TestScaleMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	measure(t, "analyse", func() { analyzeOne(back, engine, enrich.Options{}, nil, false) })
+	measure(t, "analyse", func() { svc.Analyze(back, engine, enrich.Options{}, nil, false, CurrentBuildInfo().Version) })
 }

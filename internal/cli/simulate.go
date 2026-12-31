@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	svc "github.com/adham-baomar/rempart/internal/app"
 	"github.com/adham-baomar/rempart/internal/enrich"
 	"github.com/adham-baomar/rempart/internal/model"
 	"github.com/adham-baomar/rempart/internal/report"
@@ -81,8 +82,8 @@ corrigées et score. Rien n'est écrit dans l'annuaire ni dans le snapshot.
 			if err != nil {
 				return err
 			}
-			opener := &inputOpener{identity: identity, secrets: a.secrets(), notice: cmd.ErrOrStderr()}
-			in, err := opener.open(args[0])
+			opener := newOpener(identity, a.secrets(), cmd.ErrOrStderr())
+			in, err := opener.Open(args[0])
 			if err != nil {
 				return err
 			}
@@ -94,16 +95,16 @@ corrigées et score. Rien n'est écrit dans l'annuaire ni dans le snapshot.
 			if err != nil {
 				return err
 			}
-			analyze := func(snap *model.Snapshot) analysis {
+			analyze := func(snap *model.Snapshot) svc.Analysis {
 				eopts := enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs, EmergencyAccounts: emergency, PatchTable: table}
 				if in.Forest != nil {
 					eopts.Forest = enrich.NewForestContext(in.Forest)
 				}
-				return analyzeOne(snap, engine, eopts, nil, false)
+				return svc.Analyze(snap, engine, eopts, nil, false, CurrentBuildInfo().Version)
 			}
 			state := func(snap *model.Snapshot) simulate.State {
 				r := analyze(snap)
-				return simulate.Capture(r.er, r.rep)
+				return simulate.Capture(r.Enriched, r.Report)
 			}
 			if suggest > 0 {
 				// Les retraits demandés, s'il y en a, sont faits avant le plan.
@@ -113,7 +114,7 @@ corrigées et score. Rien n'est écrit dans l'annuaire ni dans le snapshot.
 				}
 				plan := simulate.Suggest(snap, suggest, func(snap *model.Snapshot) (*enrich.Result, *report.Report) {
 					r := analyze(snap)
-					return r.er, r.rep
+					return r.Enriched, r.Report
 				})
 				plan.Changes = applied
 				if format == "json" {

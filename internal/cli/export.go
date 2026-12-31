@@ -33,8 +33,8 @@ Rien n'est lu ni écrit dans l'annuaire.
 			if pester == "" && sigma == "" && graph == "" {
 				return newUsageError("indiquer au moins une sortie : --graph, --pester ou --sigma")
 			}
-			opener := &inputOpener{identity: identity, secrets: a.secrets(), notice: cmd.ErrOrStderr()}
-			in, err := opener.open(args[0])
+			opener := newOpener(identity, a.secrets(), cmd.ErrOrStderr())
+			in, err := opener.Open(args[0])
 			if err != nil {
 				return err
 			}

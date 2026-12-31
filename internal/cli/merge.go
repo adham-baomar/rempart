@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	svc "github.com/adham-baomar/rempart/internal/app"
 	"github.com/adham-baomar/rempart/internal/enrich"
 	"github.com/adham-baomar/rempart/internal/enterprise"
 	"github.com/adham-baomar/rempart/internal/evidence"
@@ -67,7 +68,7 @@ func newMergeCommand(a *app) *cobra.Command {
 					return err
 				}
 			}
-			opener := &inputOpener{identity: identity, secrets: a.secrets(), notice: cmd.ErrOrStderr()}
+			opener := newOpener(identity, a.secrets(), cmd.ErrOrStderr())
 			var inputs []enterprise.ForestInput
 			for _, path := range args {
 				fi, err := analyzeForestFile(opener, path, engine, emergency, table)
@@ -84,7 +85,7 @@ func newMergeCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rep.Provenance = report.NewProvenance(opener.read, append(append([]*rules.Rule(nil), loaded...), ent...))
+			rep.Provenance = report.NewProvenance(opener.Read, append(append([]*rules.Rule(nil), loaded...), ent...))
 			rep.Provenance.EmergencyAccounts = emergency
 			if set != nil {
 				rep.Provenance.ExceptionsSHA256 = set.SHA256
@@ -143,8 +144,8 @@ func newMergeCommand(a *app) *cobra.Command {
 }
 
 // analyzeForestFile lit une collecte (forêt ou domaine) et l'analyse.
-func analyzeForestFile(opener *inputOpener, path string, engine *rules.Engine, emergency []string, table *enrich.PatchTable) (enterprise.ForestInput, error) {
-	in, err := opener.open(path)
+func analyzeForestFile(opener *svc.Opener, path string, engine *rules.Engine, emergency []string, table *enrich.PatchTable) (enterprise.ForestInput, error) {
+	in, err := opener.Open(path)
 	if err != nil {
 		return enterprise.ForestInput{}, fmt.Errorf("%s : %w", path, err)
 	}
@@ -158,9 +159,9 @@ func analyzeForestFile(opener *inputOpener, path string, engine *rules.Engine, e
 	var reports []*report.Report
 	fi := enterprise.ForestInput{Root: b.Forest.RootDomain}
 	for _, snap := range b.Domains {
-		a := analyzeOne(snap, engine, eopts, nil, true)
-		reports = append(reports, a.rep)
-		fi.Domains = append(fi.Domains, enterprise.DomainInput{Snap: snap, Er: a.er})
+		a := svc.Analyze(snap, engine, eopts, nil, true, CurrentBuildInfo().Version)
+		reports = append(reports, a.Report)
+		fi.Domains = append(fi.Domains, enterprise.DomainInput{Snap: snap, Er: a.Enriched})
 	}
 	fr := report.BuildForest(b, reports, CurrentBuildInfo().Version, time.Now())
 	fi.Score, fi.Level, fi.Indicative, fi.Weakest = fr.Score.Score, fr.Score.Level, fr.Score.Indicative, fr.Score.WeakestDomain

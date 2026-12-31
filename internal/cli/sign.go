@@ -12,18 +12,18 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
 
+	svc "github.com/adham-baomar/rempart/internal/app"
 	"github.com/adham-baomar/rempart/internal/evidence"
 )
 
 const (
-	sigSuffix  = ".sig"
+	sigSuffix  = svc.SigSuffix
 	keyComment = "rempart-signature"
 )
 
@@ -77,31 +77,6 @@ func loadSigningKey(path string, src secretSource) (ssh.Signer, error) {
 		return nil, newUsageError("%s : clé privée illisible : %v", path, err)
 	}
 	return signer, nil
-}
-
-func readLimited(path string, max int64) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, max+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > max {
-		return nil, fmt.Errorf("%s : fichier trop gros", path)
-	}
-	return data, nil
-}
-
-func hashFile(path string) (evidence.Digests, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return evidence.Digests{}, err
-	}
-	defer f.Close()
-	return evidence.Hash(f)
 }
 
 func newSignCommand(a *app) *cobra.Command {
@@ -188,19 +163,6 @@ func newVerifyCommand(_ *app) *cobra.Command {
 	return cmd
 }
 
-func verifyFile(path string, signers []evidence.Signer) (evidence.Signer, evidence.Digests, error) {
-	sig, err := readLimited(path+sigSuffix, evidence.MaxSignatureSize)
-	if err != nil {
-		return evidence.Signer{}, evidence.Digests{}, fmt.Errorf("signature : %w", err)
-	}
-	d, err := hashFile(path)
-	if err != nil {
-		return evidence.Signer{}, evidence.Digests{}, err
-	}
-	s, err := evidence.Verify(sig, d, signers)
-	return s, d, err
-}
-
 const signersHelp = "clé publique (.pub) ou liste allowed_signers : exige une signature valide de --exceptions (<fichier>.sig, « rempart sign »), sinon l'analyse s'arrête"
 
 // exceptionSigners lit les signataires autorisés des exceptions ; nil sans
@@ -212,13 +174,12 @@ func exceptionSigners(path, exceptionsPath string) ([]evidence.Signer, error) {
 	if exceptionsPath == "" {
 		return nil, newUsageError("--exceptions-signers s'emploie avec --exceptions")
 	}
-	data, err := readLimited(path, 1<<20)
-	if err != nil {
-		return nil, newUsageError("signataires des exceptions : %v", err)
-	}
-	signers, err := evidence.ParseSigners(data)
-	if err != nil {
-		return nil, newUsageError("signataires des exceptions : %v", err)
-	}
-	return signers, nil
+	return svc.LoadSigners(path, "des exceptions")
 }
+
+// Lectures bornées et vérification : partagées avec l'interface (internal/app).
+var (
+	readLimited = svc.ReadLimited
+	hashFile    = svc.HashFile
+	verifyFile  = svc.VerifyFile
+)

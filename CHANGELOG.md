@@ -3,6 +3,14 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [4.0.0-alpha.1] - 2026-12-31
+
+### Modifié
+
+- La logique de `analyze` et de `drift` passe dans le paquet `internal/app`, que
+  l'interface `rempart ui` réutilisera. Aucun changement visible : mêmes options,
+  mêmes messages, mêmes fichiers produits.
+
 ## [3.5.0] - 2026-12-30
 
 Version 3.5 : dérive du Tier 0 et correctifs des contrôleurs de domaine. Format des

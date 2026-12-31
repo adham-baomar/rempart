@@ -6,23 +6,17 @@
 package cli
 
 import (
-	"bufio"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
-	"filippo.io/age"
 	"github.com/spf13/cobra"
 
+	svc "github.com/adham-baomar/rempart/internal/app"
 	"github.com/adham-baomar/rempart/internal/fsutil"
-	"github.com/adham-baomar/rempart/internal/model"
-	"github.com/adham-baomar/rempart/internal/report"
 	"github.com/adham-baomar/rempart/internal/snapcrypt"
 )
 
@@ -135,68 +129,18 @@ func checkPassphrase(pw string) (string, error) {
 	return pw, nil
 }
 
-// inputOpener lit les snapshots, chiffrés ou non. La clé privée n'est ouverte
-// (et sa phrase de passe demandée) qu'une fois, au premier fichier chiffré.
-type inputOpener struct {
-	identity string
-	secrets  secretSource
-	// notice : où dire quel fichier « latest » désigne.
-	notice io.Writer
-	ids    []age.Identity
-	// read : empreinte de chaque fichier lu, dans l'ordre.
-	read []report.InputFile
-}
-
-func (o *inputOpener) open(path string) (model.Input, error) {
-	path, err := o.resolve(path)
-	if err != nil {
-		return model.Input{}, err
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return model.Input{}, newUsageError("snapshot illisible : %v", err)
-	}
-	defer f.Close()
-	// L'empreinte porte sur le fichier tel qu'il est sur le disque (chiffré ou
-	// non) : sha256sum et Get-FileHash la recalculent.
-	sum := sha256.New()
-	br := bufio.NewReader(io.TeeReader(f, sum))
-	var r io.Reader = br
-	encrypted := false
-	if snapcrypt.IsEncrypted(br) {
-		encrypted = true
-		if o.identity == "" {
-			return model.Input{}, newUsageError("%s est chiffré : indiquer la clé privée avec --identity", path)
+// newOpener lit les snapshots ; la phrase de passe d'une clé vient de
+// RMP_KEY_PASSPHRASE ou d'une saisie masquée.
+func newOpener(identity string, secrets secretSource, notice io.Writer) *svc.Opener {
+	return &svc.Opener{Identity: identity, Notice: notice, Passphrase: func() (string, error) {
+		if pw := secrets.getenv(envKeyPassphrase); pw != "" {
+			return pw, nil
 		}
-		if o.ids == nil {
-			if o.ids, err = snapcrypt.Identities(o.identity, o.passphrase); err != nil {
-				return model.Input{}, newUsageError("%v", err)
-			}
+		if !secrets.isTerminal() {
+			return "", fmt.Errorf("clé protégée : définir %s ou lancer depuis un terminal", envKeyPassphrase)
 		}
-		if r, err = snapcrypt.Decrypt(br, o.ids); err != nil {
-			return model.Input{}, newUsageError("%s : %v", path, err)
-		}
-	}
-	in, err := model.ReadInput(r)
-	if err != nil {
-		return in, err
-	}
-	// Ce que le décodeur n'a pas consommé entre aussi dans l'empreinte.
-	if _, err := io.Copy(io.Discard, br); err != nil {
-		return model.Input{}, fmt.Errorf("%s : %w", path, err)
-	}
-	o.read = append(o.read, report.InputFile{Name: filepath.Base(path), SHA256: hex.EncodeToString(sum.Sum(nil)), Encrypted: encrypted})
-	return in, nil
-}
-
-func (o *inputOpener) passphrase() (string, error) {
-	if pw := o.secrets.getenv(envKeyPassphrase); pw != "" {
-		return pw, nil
-	}
-	if !o.secrets.isTerminal() {
-		return "", fmt.Errorf("clé protégée : définir %s ou lancer depuis un terminal", envKeyPassphrase)
-	}
-	return o.secrets.readSecret("Phrase de passe de la clé " + o.identity + " : ")
+		return secrets.readSecret("Phrase de passe de la clé " + identity + " : ")
+	}}
 }
 
 const identityHelp = "fichier de clé privée (rempart keygen) pour lire un snapshot chiffré"

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	svc "github.com/adham-baomar/rempart/internal/app"
 	"github.com/adham-baomar/rempart/internal/collector/collectortest"
 )
 
@@ -48,7 +49,7 @@ func TestLatestWarnsOnSeveralScopesAndFailsWhenEmpty(t *testing.T) {
 		}
 	}
 	var notice bytes.Buffer
-	got, err := (&inputOpener{notice: &notice}).resolve("latest")
+	got, err := (&svc.Opener{Notice: &notice}).Resolve("latest")
 	if err != nil || got != "rempart-foret-b.test-20260201-000000.json.age" || !strings.Contains(notice.String(), "2 périmètres") {
 		t.Fatalf("%q %v %q", got, err, notice.String())
 	}

@@ -15,26 +15,19 @@ package cli
 import (
 	"fmt"
 	"io"
-	"io/fs"
-	"os"
 	"path/filepath"
-	"sort"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
-	"github.com/adham-baomar/rempart/internal/compliance"
+	svc "github.com/adham-baomar/rempart/internal/app"
 	"github.com/adham-baomar/rempart/internal/enrich"
 	"github.com/adham-baomar/rempart/internal/exceptions"
 	"github.com/adham-baomar/rempart/internal/model"
 	"github.com/adham-baomar/rempart/internal/report"
 	"github.com/adham-baomar/rempart/internal/rules"
 	"github.com/adham-baomar/rempart/internal/scoring"
-	"github.com/adham-baomar/rempart/internal/simulate"
 )
-
-var severityOrder = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 func newAnalyzeCommand(a *app) *cobra.Command {
 	var rulesDir, format, output, htmlOut, sarifOut, csvOut, csvDelim, matrixOut, exceptionsPath, signersPath, baselinePath string
@@ -72,62 +65,21 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			opener := &inputOpener{identity: identity, secrets: a.secrets(), notice: cmd.ErrOrStderr()}
-			in, err := opener.open(args[0])
+			opener := newOpener(identity, a.secrets(), cmd.ErrOrStderr())
+			in, err := opener.Open(args[0])
 			if err != nil {
 				return err
 			}
 
-			var extra fs.FS
-			if rulesDir != "" {
-				st, err := os.Stat(rulesDir)
-				if err != nil || !st.IsDir() {
-					return newUsageError("--rules-dir : répertoire %q introuvable", rulesDir)
-				}
-				extra = os.DirFS(rulesDir)
-			}
-			loaded, err := rules.Load(extra)
+			ses, err := svc.Prepare(svc.Config{
+				RulesDir: rulesDir, Exceptions: exceptionsPath, ExceptionSigners: signersPath,
+				PatchTable: patch.table, PatchSigners: patch.signers,
+				Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs, EmergencyAccounts: emergency,
+			}, opener.Read)
 			if err != nil {
 				return err
 			}
-			engine, err := rules.NewEngine(loaded)
-			if err != nil {
-				return err
-			}
-			prov := report.NewProvenance(opener.read, loaded)
-			prov.EmergencyAccounts, prov.Tier0OUs, prov.Tier1OUs, prov.Tier2OUs = emergency, tier0OUs, tier1OUs, tier2OUs
-			var exc *excContext
-			signers, err := exceptionSigners(signersPath, exceptionsPath)
-			if err != nil {
-				return err
-			}
-			if exceptionsPath != "" {
-				known := map[string]bool{}
-				for _, r := range loaded {
-					known[r.ID] = true
-				}
-				ent, err := rules.LoadEnterprise()
-				if err != nil {
-					return err
-				}
-				for _, r := range ent {
-					known[r.ID] = true
-				}
-				now := time.Now()
-				set, err := exceptions.LoadSigned(exceptionsPath, signers, known, now)
-				if err != nil {
-					return newUsageError("%v", err)
-				}
-				// Les exceptions RMP-ENT sont celles de « rempart merge ».
-				prov.ExceptionsSHA256 = set.SHA256
-				prov.ExceptionsSignedBy, prov.ExceptionsKey = set.SignedBy, set.SignerKey
-				set = set.Filter(func(rule string) bool { return !rules.IsEnterprise(rule) })
-				exc = &excContext{set: set, source: exceptionsPath, now: now}
-			}
-			eopts := enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs, EmergencyAccounts: emergency}
-			if eopts.PatchTable, prov.PatchTable, err = patch.load(); err != nil {
-				return err
-			}
+			engine, eopts, exc, prov := ses.Engine, ses.Options, ses.Exceptions, ses.Provenance
 			if in.Forest != nil {
 				// Résolution des comptes des autres domaines (règles inter-domaines).
 				eopts.Forest = enrich.NewForestContext(in.Forest)
@@ -149,11 +101,11 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			if err != nil {
 				return newUsageError("%v", err)
 			}
-			a := analyzeOne(snap, engine, eopts, exc, false)
-			a.rep.Provenance = prov
+			a := svc.Analyze(snap, engine, eopts, exc, false, CurrentBuildInfo().Version)
+			a.Report.Provenance = prov
 			var trend *report.Diff
 			if base != nil {
-				if trend, err = attachDomainBaseline(a.rep, base, cmd.ErrOrStderr()); err != nil {
+				if trend, err = attachDomainBaseline(a.Report, base, cmd.ErrOrStderr()); err != nil {
 					return err
 				}
 			}
@@ -161,42 +113,42 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 			if base != nil {
 				history = append(history, historyFile{path: baselinePath, report: *base, named: true})
 			}
-			if err := attachHistory(a.rep, history, cmd.ErrOrStderr()); err != nil {
+			if err := attachHistory(a.Report, history, cmd.ErrOrStderr()); err != nil {
 				return err
 			}
 			if htmlOut != "" || format == "html" {
 				// En dernier : le calcul des coupures modifie le snapshot en mémoire.
-				a.rep.Executive = executiveOf(a, engine, eopts)
+				a.Report.Executive = svc.Executive(a, engine, eopts, CurrentBuildInfo().Version)
 			}
-			if err := files.write(a.rep, nil); err != nil {
+			if err := files.write(a.Report, nil); err != nil {
 				return err
 			}
 			switch format {
 			case "json":
-				return a.rep.WriteJSON(out)
+				return a.Report.WriteJSON(out)
 			case "html":
-				return a.rep.WriteHTML(out)
+				return a.Report.WriteHTML(out)
 			case "sarif":
-				return a.rep.WriteSARIF(out)
+				return a.Report.WriteSARIF(out)
 			case "csv":
-				return a.rep.WriteCSV(out, csvOpt)
+				return a.Report.WriteCSV(out, csvOpt)
 			}
-			printScore(out, a.rep.Score, a.rep.ScoreWithExceptions, a.findings)
+			printScore(out, a.Report.Score, a.Report.ScoreWithExceptions, a.Findings)
 			if trend != nil {
 				printTrend(out, trend)
 				fmt.Fprintln(out)
 			}
 			if len(historyPaths) > 0 {
-				if n := len(a.rep.History); n == 0 {
+				if n := len(a.Report.History); n == 0 {
 					fmt.Fprintln(out, "Évolution : aucun audit précédent, pas encore de courbe")
 				} else {
 					fmt.Fprintf(out, "Évolution : %d audits dans la courbe du rapport HTML\n\n", n+1)
 				}
 			}
 			printProvenance(out, prov)
-			printTiering(out, a.er.Tiering)
-			printFindings(out, snap, a.findings, a.er.Warnings, a.acc)
-			files.print(out, csvRows(a.rep), report.MatrixRows(a.rep, nil))
+			printTiering(out, a.Enriched.Tiering)
+			printFindings(out, snap, a.Findings, a.Enriched.Warnings, a.Applied)
+			files.print(out, csvRows(a.Report), report.MatrixRows(a.Report, nil))
 			return nil
 		},
 	}
@@ -222,71 +174,6 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 	fl.StringVar(&csvDelim, "csv-delimiter", ";", "séparateur CSV : ; (Excel en français), , ou tab")
 	fl.BoolVar(&csvNoBOM, "csv-no-bom", false, "ne pas écrire le BOM UTF-8 en tête du CSV (Excel en a besoin pour les accents)")
 	return cmd
-}
-
-// analysis est le résultat de l'analyse d'un domaine.
-type analysis struct {
-	snap     *model.Snapshot
-	er       *enrich.Result
-	findings []rules.Finding
-	rep      *report.Report
-	acc      *exceptions.Applied
-}
-
-// excContext est le fichier d'exceptions chargé pour l'analyse.
-type excContext struct {
-	set    *exceptions.Set
-	source string
-	now    time.Time
-}
-
-// analyzeOne enrichit un snapshot, évalue les règles et construit le rapport.
-// exc peut être nil (aucune exception) ; forest : analyse d'une forêt entière.
-func analyzeOne(snap *model.Snapshot, engine *rules.Engine, eopts enrich.Options, exc *excContext, forest bool) analysis {
-	er := enrich.BuildWith(snap, snap.Meta.StartedAt, eopts)
-	findings := engine.Run(snap, er)
-	sortFindings(findings)
-	var acc *exceptions.Applied
-	source := ""
-	if exc != nil {
-		acc = exc.set.Apply(snap.Domain.DNSName, findings, exc.now, forest)
-		source = exc.source
-	}
-	rep := report.BuildWith(snap, findings, CurrentBuildInfo().Version, time.Now(), acc, source)
-	rep.Tiering = report.TieringOf(er.Tiering)
-	rep.AttackPaths = report.AttackPathsOf(er)
-	// La matrice ne dépend que des constats ; une erreur ne peut venir que des
-	// fichiers d'exigences embarqués, couverts par les tests.
-	if m, err := compliance.EvaluateWith(findings, acc); err == nil {
-		rep.Compliance = m
-	}
-	return analysis{snap: snap, er: er, findings: findings, rep: rep, acc: acc}
-}
-
-// executiveCuts borne les coupures de la synthèse COMEX.
-const executiveCuts = 4
-
-// executiveOf calcule l'exposition du Tier 0 et les coupures à proposer dans
-// la synthèse. a.snap est modifié quand il existe des chemins.
-func executiveOf(a analysis, engine *rules.Engine, eopts enrich.Options) *report.Executive {
-	x := &report.Executive{Exposed: len(a.er.Tier0Exposure())}
-	if a.rep.AttackPaths == nil {
-		return x
-	}
-	first := true
-	plan := simulate.Suggest(a.snap, executiveCuts, func(snap *model.Snapshot) (*enrich.Result, *report.Report) {
-		if first {
-			first = false
-			return a.er, a.rep
-		}
-		r := analyzeOne(snap, engine, eopts, nil, false)
-		return r.er, r.rep
-	})
-	for _, s := range plan.Steps {
-		x.Cuts = append(x.Cuts, report.ExecutiveCut{Action: s.Action, Exposed: s.Exposed, Score: s.Score})
-	}
-	x.PathsLeft = len(plan.Remaining)
-	return x
 }
 
 // analyzeOutputs regroupe les fichiers demandés par -o, --html, --sarif, --csv.
@@ -340,21 +227,6 @@ func (o analyzeOutputs) print(w io.Writer, csvLines, matrixLines int) {
 	if o.matrix != "" {
 		fmt.Fprintf(w, "Matrice de conformité : %s (%d ligne(s))\n", o.matrix, matrixLines)
 	}
-}
-
-// sortFindings : défauts d'abord, par sévérité puis identifiant.
-func sortFindings(fs []rules.Finding) {
-	rank := map[string]int{rules.StatusFail: 0, rules.StatusError: 1, rules.StatusNotEvaluated: 2, rules.StatusPass: 3}
-	sort.SliceStable(fs, func(i, j int) bool {
-		a, b := fs[i], fs[j]
-		if rank[a.Status] != rank[b.Status] {
-			return rank[a.Status] < rank[b.Status]
-		}
-		if severityOrder[a.Rule.Severity] != severityOrder[b.Rule.Severity] {
-			return severityOrder[a.Rule.Severity] < severityOrder[b.Rule.Severity]
-		}
-		return a.RuleID < b.RuleID
-	})
 }
 
 var statusLabels = map[string]string{
