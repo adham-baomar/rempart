@@ -21,12 +21,14 @@ var openBrowser = ui.OpenBrowser
 func newUICommand(a *app) *cobra.Command {
 	var o ui.Options
 	var noBrowser bool
+	var dnsServer, caFile string
 	cmd := &cobra.Command{
 		Use:   "ui",
-		Short: "Interface dans le navigateur : analyser un snapshot et explorer les résultats",
+		Short: "Interface dans le navigateur : collecter, analyser et explorer les résultats",
 		Long: `Démarre un serveur local, sur 127.0.0.1 seulement, et ouvre le navigateur.
 Aucune ressource externe, aucun accès Internet, aucun mot de passe dans la
-page. L'interface ne lit et n'écrit que dans le dossier de travail (--dir).
+page : la collecte utilise la session Windows (SSPI) ou un ticket Kerberos
+déjà obtenu (kinit). L'interface ne lit et n'écrit que dans le dossier de travail (--dir).
 
 L'adresse affichée porte un jeton à usage unique : pour rouvrir l'interface
 après avoir fermé le navigateur sans garder la session, relancez la commande.
@@ -41,6 +43,7 @@ Ctrl+C arrête le serveur ; il s'arrête aussi seul après --idle-timeout.
 			}
 			o.Version = CurrentBuildInfo().Version
 			o.Log = cmd.ErrOrStderr()
+			o.Collector = &uiCollector{a: a, dnsServer: dnsServer, caFile: caFile}
 			// La phrase de passe est demandée une fois, dans le terminal.
 			if o.Identity != "" {
 				ask := newOpener(o.Identity, a.secrets(), nil).Passphrase
@@ -81,6 +84,8 @@ Ctrl+C arrête le serveur ; il s'arrête aussi seul après --idle-timeout.
 	fl := cmd.Flags()
 	fl.StringVar(&o.Dir, "dir", ".", "dossier de travail (snapshots, exceptions, exports)")
 	fl.IntVar(&o.Port, "port", 0, "port local (0 : choisi par le système)")
+	fl.StringVar(&dnsServer, "dns-server", "", "collecte : serveur DNS à interroger (DNS de l'AD)")
+	fl.StringVar(&caFile, "ca-file", "", "collecte : certificat(s) PEM de la CA interne")
 	fl.BoolVar(&noBrowser, "no-browser", false, "ne pas ouvrir le navigateur : afficher seulement l'adresse")
 	fl.DurationVar(&o.IdleTimeout, "idle-timeout", 30*time.Minute, "arrêt après cette durée sans activité (0 : jamais)")
 	fl.StringArrayVar(&o.Emergency, "emergency-account", nil, "compte de secours Tier 0 proposé par défaut (répétable)")

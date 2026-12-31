@@ -55,6 +55,8 @@ type Options struct {
 	PatchTable       string
 	PatchSigners     string
 	Emergency        []string
+	// Collector : écran « Collecte » ; nil : indisponible.
+	Collector Collector
 
 	// Log reçoit les messages destinés au terminal.
 	Log io.Writer
@@ -76,6 +78,12 @@ type Server struct {
 
 	// work interdit deux analyses simultanées.
 	work sync.Mutex
+
+	// collect est la collecte en cours ; base l'annule à la fermeture.
+	collect job
+	base    context.Context
+	abort   context.CancelFunc
+	jobs    sync.WaitGroup
 }
 
 // New ouvre le port d'écoute. Serve doit être appelée ensuite.
@@ -105,8 +113,10 @@ func New(o Options) (*Server, error) {
 		return nil, fmt.Errorf("écoute sur 127.0.0.1 : %w", err)
 	}
 	port := l.Addr().(*net.TCPAddr).Port
+	base, abort := context.WithCancel(context.Background())
 	return &Server{
 		opts: o, listener: l,
+		base: base, abort: abort,
 		host:    fmt.Sprintf("127.0.0.1:%d", port),
 		cookie:  fmt.Sprintf("rempart_ui_%d", port),
 		token:   token,
@@ -147,6 +157,13 @@ func (s *Server) Serve(ctx context.Context) error {
 	go func() { done <- srv.Serve(s.listener) }()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	// Aucune collecte ne survit au serveur : fichier complet ou aucun.
+	defer func() {
+		s.collect.mu.Lock()
+		s.abort()
+		s.collect.mu.Unlock()
+		s.jobs.Wait()
+	}()
 	for {
 		select {
 		case err := <-done:
@@ -203,6 +220,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/analyze", s.handleAnalyze)
 	mux.HandleFunc("POST /api/export", s.handleExport)
 	mux.HandleFunc("GET /report/{id}", s.handleReport)
+	mux.HandleFunc("GET /api/collect/setup", s.handleCollectSetup)
+	mux.HandleFunc("GET /api/collect", s.handleCollectState)
+	mux.HandleFunc("POST /api/collect", s.handleCollect)
+	mux.HandleFunc("POST /api/collect/cancel", s.handleCancel)
+	mux.HandleFunc("POST /api/doctor", s.handleDoctor)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
