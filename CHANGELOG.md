@@ -12,6 +12,8 @@ selon [SemVer](https://semver.org/lang/fr/).
   coupures proposées (`simulate --suggest`, synthèse COMEX) les incluent. Le
   rapport JSON indique cet objet (`cut_on`). Aucun bouton n'est affiché pour un
   pas qu'un retrait de droits ne ferme pas.
+- Rapport HTML : sur téléphone, les tableaux ne font plus déborder la page ; les
+  plus larges défilent au doigt.
 
 ## [4.0.0] - 2026-12-31
 
