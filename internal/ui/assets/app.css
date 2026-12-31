@@ -156,3 +156,19 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .kpi li { margin-bottom: .5rem; }
 .strong { font-weight: 600; }
 .row b { white-space: nowrap; }
+
+/* Éditeurs : exceptions et règles. */
+#exceptionsPage > *, #rulesPage .split > div > * { margin-bottom: 1rem; }
+textarea { font: inherit; color: var(--ink); background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: .6rem .8rem; width: 100%; resize: vertical; }
+textarea.code { font-family: ui-monospace, Consolas, monospace; font-size: .82rem; white-space: pre; }
+label.block { display: flex; flex-direction: column; gap: .3rem; margin: .8rem 0; }
+.split { display: grid; grid-template-columns: minmax(15rem, 1fr) minmax(0, 2.4fr); gap: 1rem; align-items: start; }
+.split input[type="search"] { width: 100%; }
+.catalogue { max-height: 70vh; overflow-y: auto; display: flex; flex-direction: column; gap: .2rem; }
+.catalogue button { text-align: left; background: transparent; border-color: transparent; padding: .45rem .6rem; }
+.catalogue button:hover { border-color: var(--accent); }
+.catalogue button.active { background: var(--raised); border-color: var(--accent); }
+.catalogue small { display: block; color: var(--muted); }
+.notice { border: 1px solid var(--medium); border-radius: 8px; padding: .5rem .8rem; }
+.check .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 1000px) { .split { grid-template-columns: 1fr; } }

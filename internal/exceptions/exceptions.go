@@ -277,6 +277,12 @@ func Parse(data []byte, known map[string]bool, now time.Time) (*Set, error) {
 	return &Set{Items: doc.Exceptions}, nil
 }
 
+// Marshal écrit un fichier d'exceptions au format lu par Parse. Il ne valide
+// rien : relire le résultat avec Parse avant de l'enregistrer.
+func Marshal(items []Exception) ([]byte, error) {
+	return yaml.Marshal(fileDoc{Version: FormatVersion, Exceptions: items})
+}
+
 // Filter garde les exceptions dont la règle satisfait keep : « analyze » et
 // « merge » partagent un même fichier et n'en traitent chacun qu'une partie.
 func (s *Set) Filter(keep func(rule string) bool) *Set {

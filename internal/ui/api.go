@@ -91,10 +91,15 @@ func fail(w http.ResponseWriter, err error) {
 }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) error {
+	return decodeMax(w, r, v, maxBody)
+}
+
+// decodeMax est decode avec une autre taille maximale (éditeurs).
+func decodeMax(w http.ResponseWriter, r *http.Request, v any, limit int64) error {
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 		return svc.Invalid("type de contenu attendu : application/json")
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		return svc.Invalid("demande illisible : %v", err)
@@ -180,6 +185,8 @@ func (s *Server) analyze(req analyzeRequest) (summary, *stored, error) {
 		}
 	}
 	res := &stored{id: id}
+	// Catalogue modifié par --rules-dir : signalé comme par « analyze ».
+	sum.Warnings = append(sum.Warnings, ses.Provenance.Warnings()...)
 	if out.Domain != nil {
 		rep := out.Domain.Report
 		sum.Scope, res.doc = out.Domain.Snapshot.Domain.DNSName, rep

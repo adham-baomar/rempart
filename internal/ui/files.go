@@ -74,7 +74,7 @@ func (s *Server) path(name string) (string, error) {
 		return "", svc.Invalid("nom de fichier refusé : %q", name)
 	}
 	p := filepath.Join(s.opts.Dir, name)
-	st, err := os.Lstat(p)
+	st, err := os.Lstat(p) // #nosec G703 -- nom simple vérifié ci-dessus, sans séparateur ni lecteur
 	if err != nil || !st.Mode().IsRegular() {
 		return "", svc.Invalid("fichier introuvable dans le dossier de travail : %s", name)
 	}

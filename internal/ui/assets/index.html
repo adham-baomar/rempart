@@ -21,6 +21,8 @@
     <button type="button" data-view="simulate">Simuler</button>
     <button type="button" data-view="compare">Comparer</button>
     <button type="button" data-view="report">Rapport et exports</button>
+    <button type="button" data-view="exceptions">Exceptions</button>
+    <button type="button" data-view="rules">Règles</button>
   </nav>
   <div class="foot">
     <p>Interface locale : seule la collecte contacte vos contrôleurs de domaine.</p>
@@ -134,6 +136,102 @@
     <section id="plan" class="panel list" hidden></section>
   </div>
 
+  <div id="exceptionsPage" hidden>
+    <section class="panel">
+      <h2>Fichier d'exceptions</h2>
+      <div class="toolbar">
+        <label class="grow">Ouvrir
+          <select id="xOpen"></select>
+        </label>
+        <label class="grow">Enregistrer sous
+          <input id="xName" autocomplete="off" spellcheck="false" placeholder="exceptions.yaml">
+        </label>
+      </div>
+      <p id="xSigned" class="notice" hidden></p>
+      <div id="xList" class="list"></div>
+    </section>
+    <form id="xForm" class="panel">
+      <h2 id="xTitle">Nouvelle exception</h2>
+      <div class="options">
+        <label>Identifiant <input id="xId" autocomplete="off" spellcheck="false" placeholder="EXC-2027-001"></label>
+        <label>Règle <input id="xRule" list="ruleIds" autocomplete="off" spellcheck="false" placeholder="RMP-PRIV-001"></label>
+        <label>Domaine <small>(facultatif)</small> <input id="xDomain" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <datalist id="ruleIds"></datalist>
+      <label class="block">Objets concernés <small>(un par ligne, sans joker)</small>
+        <textarea id="xObjects" rows="4" spellcheck="false"></textarea>
+      </label>
+      <button type="button" id="xFill">Reprendre les objets en défaut de la dernière analyse</button>
+      <label class="block">Justification <textarea id="xWhy" rows="2"></textarea></label>
+      <div class="options">
+        <label>Approuvée par <input id="xBy" autocomplete="off"></label>
+        <label>Le <input id="xOn" type="date"></label>
+        <label>Échéance <small>(12 mois au plus)</small> <input id="xEnd" type="date"></label>
+      </div>
+      <div class="buttons">
+        <button type="submit">Ajouter à la liste</button>
+        <button type="button" id="xReset">Vider le formulaire</button>
+      </div>
+    </form>
+    <section class="panel">
+      <h2>Essayer puis enregistrer</h2>
+      <div class="toolbar">
+        <label class="grow">Snapshot
+          <select id="xFile"></select>
+        </label>
+        <label>Domaine <small>(vide : racine)</small>
+          <input id="xDomain" autocomplete="off" spellcheck="false">
+        </label>
+        <label>Comptes de secours
+          <input id="xEmergency" autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+      <div class="buttons">
+        <button type="button" id="xTest">Essayer sur le snapshot</button>
+        <button type="button" id="xSave" class="primary">Enregistrer le fichier</button>
+      </div>
+      <p class="muted">L'essai ne modifie rien. La signature reste en ligne de commande : « rempart sign ».</p>
+    </section>
+    <p id="xStatus" role="status"></p>
+    <section id="xResult" class="panel list" hidden></section>
+  </div>
+
+  <div id="rulesPage" hidden>
+    <div class="split">
+      <section class="panel">
+        <h2>Catalogue</h2>
+        <input id="rSearch" type="search" placeholder="Rechercher une règle" aria-label="Rechercher une règle">
+        <p id="rDir" class="muted dir"></p>
+        <div id="rList" class="catalogue"></div>
+      </section>
+      <div>
+        <section class="panel">
+          <h2>Règle YAML</h2>
+          <textarea id="rYaml" class="code" rows="22" spellcheck="false" aria-label="Texte de la règle" placeholder="Choisissez une règle du catalogue pour la reprendre, ou « Nouvelle règle »."></textarea>
+          <div class="buttons"><button type="button" id="rNew">Nouvelle règle</button></div>
+      <div class="toolbar">
+        <label class="grow">Snapshot
+          <select id="rFile"></select>
+        </label>
+        <label>Domaine <small>(vide : racine)</small>
+          <input id="rDomain" autocomplete="off" spellcheck="false">
+        </label>
+        <label>Comptes de secours
+          <input id="rEmergency" autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+          <div class="buttons">
+            <button type="button" id="rTest">Essayer sur le snapshot</button>
+            <button type="button" id="rSave" class="primary">Enregistrer la règle</button>
+            <button type="button" id="rConfirm" hidden>Confirmer le remplacement</button>
+          </div>
+        </section>
+        <p id="rStatus" role="status"></p>
+        <section id="rResult" class="panel list" hidden></section>
+      </div>
+    </div>
+  </div>
+
   <div id="analysisPage">
   <form id="form" class="panel toolbar">
     <label class="grow">Snapshot
@@ -240,5 +338,6 @@
   </div>
 </main>
 <script src="/app.js"></script>
+<script src="/editor.js"></script>
 </body>
 </html>

@@ -243,6 +243,17 @@ une vue « Technique » (catégories, indicateurs, corrections).
 Tier 0 et règles qui bougent. « Simuler » mesure l'effet d'un retrait avant de le
 faire ; depuis « Chemins d'attaque », un clic simule la coupure.
 
+« Exceptions » prépare le fichier d'exceptions et montre son effet sur le score
+avant de l'enregistrer ; signez-le ensuite avec `rempart sign`. Toute
+modification invalide la signature.
+
+« Règles » reprend une règle du catalogue ou en crée une, l'essaie sur un
+snapshot et l'enregistre dans `regles`. Pour que les analyses l'utilisent :
+
+```powershell
+.\rempart.exe ui --rules-dir regles --emergency-account brk-glass-t0
+```
+
 L'adresse affichée ne sert qu'une fois. Une extension du navigateur peut lire la
 page : utilisez l'interface depuis un poste d'administration (PAW).
 
