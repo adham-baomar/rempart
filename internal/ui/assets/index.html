@@ -14,17 +14,62 @@
     <div><b>Rempart</b><small>Sécurité Active Directory</small></div>
   </div>
   <nav>
+    <button type="button" data-view="collect">Collecte <span id="navCollect" class="pill" hidden>en cours</span></button>
     <button type="button" data-view="dashboard" class="active">Tableau de bord</button>
     <button type="button" data-view="indicators">Indicateurs <span id="navFail" class="pill" hidden></span></button>
     <button type="button" data-view="paths">Chemins d'attaque <span id="navPaths" class="pill" hidden></span></button>
     <button type="button" data-view="report">Rapport et exports</button>
   </nav>
   <div class="foot">
-    <p>Analyse locale, rien ne sort de ce poste.</p>
+    <p>Interface locale : seule la collecte contacte vos contrôleurs de domaine.</p>
     <p id="dir" class="dir"></p>
   </div>
 </aside>
 <main>
+  <div id="collectPage" hidden>
+    <form id="collectForm" class="panel">
+      <h2>Collecte en lecture seule</h2>
+      <div class="options">
+        <label>Domaine
+          <input id="cDomain" autocomplete="off" spellcheck="false" placeholder="corp.example.com">
+        </label>
+        <label>Contrôleur de domaine
+          <input id="cServer" autocomplete="off" spellcheck="false" placeholder="facultatif">
+        </label>
+        <label>Authentification
+          <select id="cAuth"></select>
+        </label>
+      </div>
+      <div class="checks">
+        <label><input type="checkbox" id="cForest"> Toute la forêt</label>
+        <span class="muted">Sondes actives :</span>
+        <label><input type="checkbox" name="probe" value="web"> Inscription web (ESC8)</label>
+        <label><input type="checkbox" name="probe" value="pki"> PKI HTTP</label>
+        <label><input type="checkbox" name="probe" value="rpc"> Coercition RPC</label>
+      </div>
+      <div class="buttons">
+        <button type="button" id="doctor">Diagnostiquer</button>
+        <button type="submit" id="collect" class="primary">Collecter</button>
+        <button type="button" id="cancel" hidden>Annuler</button>
+      </div>
+      <p class="muted">Aucun mot de passe ici : la collecte utilise votre session Windows (SSPI) ou un ticket Kerberos déjà obtenu. Rien n'est écrit dans l'annuaire.</p>
+    </form>
+    <p id="cStatus" role="status"></p>
+    <section id="progress" class="panel" hidden>
+      <h2>Avancement</h2>
+      <div class="meter"><i id="bar"></i></div>
+      <p id="stepText"></p>
+      <ul id="cWarnings" class="warnings"></ul>
+    </section>
+    <section id="done" class="panel" hidden>
+      <h2>Snapshot enregistré</h2>
+      <pre id="summary"></pre>
+      <button type="button" id="analyzeNew" class="primary">Analyser ce snapshot</button>
+    </section>
+    <section id="checks" class="panel list" hidden></section>
+  </div>
+
+  <div id="analysisPage">
   <form id="form" class="panel toolbar">
     <label class="grow">Snapshot
       <select id="file" required></select>
@@ -108,6 +153,7 @@
       </div>
       <iframe id="report" title="Rapport d'analyse"></iframe>
     </section>
+  </div>
   </div>
 </main>
 <script src="/app.js"></script>

@@ -126,3 +126,14 @@ iframe { width: 100%; height: 78vh; border: 1px solid var(--line); border-radius
   nav { flex-direction: row; flex-wrap: wrap; }
   .hero { grid-template-columns: 1fr; }
 }
+
+.checks { display: flex; flex-wrap: wrap; gap: 1.1rem; align-items: center; margin-top: 1rem; }
+.checks label { flex-direction: row; align-items: center; gap: .4rem; font-size: .85rem; color: var(--ink); }
+input[type="checkbox"] { accent-color: var(--accent); }
+.buttons { display: flex; gap: .7rem; flex-wrap: wrap; margin-top: 1rem; }
+#collectPage > section { margin-top: 1rem; }
+#progress .meter { height: 10px; }
+.check { display: flex; gap: 1rem; padding: .65rem .6rem; border-bottom: 1px solid var(--line); }
+.check:last-child { border-bottom: 0; }
+.check .badge { align-self: flex-start; min-width: 6.5rem; justify-content: center; }
+.check p { margin: 0; }

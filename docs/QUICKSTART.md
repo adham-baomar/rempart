@@ -230,10 +230,12 @@ Dans le dossier qui contient vos snapshots :
 .\rempart.exe ui --emergency-account brk-glass-t0
 ```
 
-Le navigateur s'ouvre sur `http://127.0.0.1:<port>`. Choisissez le snapshot puis
-« Analyser » : le rapport affiché est celui d'`analyze --html`. Les exports sont
-écrits dans le dossier de travail. Rien ne sort du poste, et aucun mot de passe
-n'est saisi dans la page. Ctrl+C arrête le serveur.
+Le navigateur s'ouvre sur `http://127.0.0.1:<port>`. L'écran « Collecte »
+diagnostique puis collecte avec votre session Windows (ou un ticket Kerberos),
+comme `doctor` et `collect` ; le snapshot est écrit dans le dossier de travail.
+Sinon, choisissez un snapshot existant puis « Analyser » : le rapport affiché est celui d'`analyze --html`. Les exports sont
+écrits dans le dossier de travail. Seule la collecte contacte vos contrôleurs de
+domaine, et aucun mot de passe n'est saisi dans la page. Ctrl+C arrête le serveur.
 
 L'adresse affichée ne sert qu'une fois. Une extension du navigateur peut lire la
 page : utilisez l'interface depuis un poste d'administration (PAW).

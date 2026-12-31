@@ -3,6 +3,16 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [4.0.0-alpha.3] - 2026-12-31
+
+### Ajouté
+
+- `rempart ui`, écran « Collecte » : diagnostic (mêmes contrôles que
+  `doctor`), collecte d'un domaine ou de la forêt avec avancement et
+  annulation, puis analyse du snapshot en un clic. Authentification par la
+  session Windows (SSPI) ou un ticket Kerberos : aucun mot de passe dans le
+  navigateur. Options `--dns-server` et `--ca-file` au lancement.
+
 ## [4.0.0-alpha.2] - 2026-12-31
 
 ### Ajouté

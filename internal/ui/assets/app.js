@@ -82,6 +82,8 @@
   }
 
   function view(name) {
+    $("collectPage").hidden = name !== "collect";
+    $("analysisPage").hidden = name === "collect";
     all("nav button").forEach(function (b) { b.classList.toggle("active", b.dataset.view === name); });
     all("[data-panel]").forEach(function (p) { p.hidden = p.dataset.panel !== name; });
     window.scrollTo(0, 0);
@@ -321,6 +323,122 @@
         .catch(function (e) { status(e.message, true); });
     });
   });
+
+  // Écran « Collecte ».
+  var timer = 0, newSnapshot = "";
+  var MARKS = { "ok": ["good", "✓", "OK"], "attention": ["medium", "●", "Attention"], "échec": ["critical", "◆", "Échec"], "ignoré": ["low", "○", "Ignoré"] };
+
+  function cStatus(text, isError) {
+    $("cStatus").textContent = text;
+    $("cStatus").className = isError ? "error" : "";
+  }
+
+  function collectRequest() {
+    return {
+      domain: $("cDomain").value.trim(),
+      server: $("cServer").value.trim(),
+      auth: $("cAuth").value,
+      forest: $("cForest").checked,
+      probes: all("input[name=probe]:checked").map(function (c) { return c.value; })
+    };
+  }
+
+  function busy(running) {
+    $("collect").disabled = running;
+    $("doctor").disabled = running;
+    $("cancel").hidden = !running;
+    $("navCollect").hidden = !running;
+  }
+
+  function showState(s) {
+    busy(s.running);
+    var started = s.running || s.file || s.error;
+    $("progress").hidden = !started;
+    if (!started) { return; }
+    var ratio = s.total ? s.step / s.total : 0;
+    if (!s.running && s.file) { ratio = 1; }
+    $("bar").style.width = Math.round(ratio * 100) + "%";
+    var text = [];
+    if (s.running) {
+      if (s.domain) { text.push(s.domain); }
+      text.push(s.total ? "[" + s.step + "/" + s.total + "] " + s.label : "Connexion…");
+      if (s.entries) { text.push(s.entries + " objets LDAP"); }
+    } else {
+      text.push(s.file ? (s.error ? "Collecte partielle" : "Collecte terminée") : "Collecte non aboutie");
+    }
+    text.push(s.seconds + " s");
+    $("stepText").textContent = text.join(" · ");
+    var w = clear("cWarnings");
+    s.warnings.forEach(function (l) { w.appendChild(el("li", "", l)); });
+    $("done").hidden = !s.file;
+    newSnapshot = s.file;
+    $("summary").textContent = s.summary;
+    cStatus(s.error, !!s.error);
+  }
+
+  function poll() {
+    clearTimeout(timer);
+    call("/api/collect").then(function (s) {
+      showState(s);
+      if (s.running) { timer = setTimeout(poll, 500); } else if (s.file) { loadFiles(); }
+    }).catch(function (e) { busy(false); cStatus(e.message, true); });
+  }
+
+  $("collectForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    cStatus("");
+    $("checks").hidden = true;
+    $("done").hidden = true;
+    call("/api/collect", collectRequest()).then(function (s) {
+      showState(s);
+      poll();
+    }).catch(function (e) { cStatus(e.message, true); });
+  });
+
+  $("cancel").addEventListener("click", function () {
+    call("/api/collect/cancel", {}).catch(function (e) { cStatus(e.message, true); });
+  });
+
+  $("doctor").addEventListener("click", function () {
+    $("checks").hidden = true;
+    $("progress").hidden = true;
+    $("done").hidden = true;
+    $("doctor").disabled = true;
+    $("collect").disabled = true;
+    cStatus("Diagnostic en cours…");
+    call("/api/doctor", collectRequest()).then(function (r) {
+      var box = clear("checks");
+      (r.checks || []).forEach(function (c) {
+        var m = MARKS[c.status] || ["low", "○", c.status], body = el("div");
+        add(body, el("p", "", c.name + " : " + c.detail),
+          c.unevaluated ? el("p", "muted", plural(c.unevaluated, "règle non évaluée", "règles non évaluées")) : null,
+          c.fix ? el("p", "muted", "→ " + c.fix) : null);
+        add(box, add(el("div", "check"), add(el("span", "badge " + m[0]), el("span", "icon", m[1]), el("span", "", m[2])), body));
+      });
+      box.hidden = false;
+      cStatus(r.blocked ? "La collecte ne peut pas démarrer : corrigez l'échec, puis relancez le diagnostic." :
+        "La collecte peut démarrer : " + r.unevaluated + " règle(s) sur " + r.rules + " ne seront pas évaluées faute d'accès.", r.blocked);
+    }).catch(function (e) { cStatus(e.message, true); }).then(function () {
+      $("doctor").disabled = false;
+      $("collect").disabled = false;
+    });
+  });
+
+  $("analyzeNew").addEventListener("click", function () {
+    loadFiles().then(function () {
+      $("file").value = newSnapshot;
+      $("domain").value = "";
+      view("dashboard");
+      $("run").click();
+    });
+  });
+
+  call("/api/collect/setup").then(function (s) {
+    s.auths.forEach(function (a) { option($("cAuth"), a, a === "sspi" ? "Session Windows (SSPI)" : "Ticket Kerberos"); });
+    $("cDomain").value = s.domain;
+    showState(s.state);
+    if (s.state.running) { view("collect"); poll(); }
+  }).catch(function (e) { cStatus(e.message, true); });
 
   loadFiles();
 })();
