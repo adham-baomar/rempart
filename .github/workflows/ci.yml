@@ -3,10 +3,11 @@
 # vulnérabilités connues des dépendances, documentation des règles à jour.
 name: CI
 
+# Lancement à la main seulement (onglet Actions, « Run workflow ») : les minutes
+# GitHub Actions d'un dépôt privé sont comptées. Les contrôles se rejouent en
+# local (voir CONTRIBUTING.md).
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 # Le jeton GitHub ne sert qu'à lire le dépôt.
 permissions:

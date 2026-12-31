@@ -128,8 +128,9 @@ sait mettre en défaut s'ajoute à la liste `EXPECTED` du script.
 1. Ouvrez d'abord une issue pour une nouvelle règle ou un changement de comportement, avec
    la source qui justifie la règle (point de contrôle ANSSI, publication, CVE).
 2. Une branche par sujet, des commits lisibles, la documentation à jour.
-3. La CI doit passer : formatage, `go vet`, tests sous Linux et Windows, `govulncheck`,
-   documentation des règles à jour.
+3. Les contrôles doivent passer en local : formatage, `go vet`, tests sous Linux et
+   Windows, `govulncheck`, documentation des règles à jour. La CI ne se lance qu'à la
+   main (onglet Actions) : ses minutes sont comptées.
 4. N'incluez jamais de données d'un domaine réel (snapshot, rapport, noms, SID) dans une
    issue, un test ou une pull request.
 
