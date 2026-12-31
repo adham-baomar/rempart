@@ -18,6 +18,8 @@
     <button type="button" data-view="dashboard" class="active">Tableau de bord</button>
     <button type="button" data-view="indicators">Indicateurs <span id="navFail" class="pill" hidden></span></button>
     <button type="button" data-view="paths">Chemins d'attaque <span id="navPaths" class="pill" hidden></span></button>
+    <button type="button" data-view="simulate">Simuler</button>
+    <button type="button" data-view="compare">Comparer</button>
     <button type="button" data-view="report">Rapport et exports</button>
   </nav>
   <div class="foot">
@@ -69,6 +71,69 @@
     <section id="checks" class="panel list" hidden></section>
   </div>
 
+  <div id="comparePage" hidden>
+    <form id="compareForm" class="panel toolbar">
+      <label class="grow">Référence (avant)
+        <select id="reference" required></select>
+      </label>
+      <label class="grow">Actuel (après)
+        <select id="current" required></select>
+      </label>
+      <button type="submit" id="compare" class="primary">Comparer</button>
+    </form>
+    <p id="dStatus" role="status"></p>
+    <div id="compareResult" hidden>
+      <div class="hero">
+        <div class="panel score">
+          <h2>Évolution du score</h2>
+          <p id="delta" class="delta"></p>
+          <p id="deltaNote" class="muted"></p>
+        </div>
+        <div class="panel">
+          <h2>Ce qui change</h2>
+          <div id="deltaTiles" class="tiles"></div>
+        </div>
+      </div>
+      <ul id="dWarnings" class="warnings"></ul>
+      <h2 class="section">Dérive du Tier 0</h2>
+      <div id="drift" class="panel list"></div>
+      <h2 class="section">Règles qui changent</h2>
+      <div id="ruleDeltas" class="panel list"></div>
+    </div>
+  </div>
+
+  <div id="simulatePage" hidden>
+    <section class="panel">
+      <h2>Simuler une correction</h2>
+      <p id="simTarget" class="muted"></p>
+      <form id="simForm" class="toolbar">
+        <label>Retrait
+          <select id="kind">
+            <option value="remove_member">Membre d'un groupe</option>
+            <option value="remove_ace">Droits sur un objet</option>
+            <option value="unlink_gpo">Lien d'une GPO</option>
+          </select>
+        </label>
+        <label class="grow">Qui
+          <input id="source" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="grow">Sur quoi
+          <input id="target" autocomplete="off" spellcheck="false">
+        </label>
+        <button type="submit">Ajouter</button>
+      </form>
+      <ul id="changes" class="changes"></ul>
+      <div class="buttons">
+        <button type="button" id="simulate" class="primary">Simuler</button>
+        <button type="button" id="suggest">Proposer les meilleures coupures</button>
+      </div>
+      <p class="muted">Calcul sur une copie en mémoire : rien n'est modifié dans l'annuaire ni dans le snapshot.</p>
+    </section>
+    <p id="sStatus" role="status"></p>
+    <section id="outcome" class="panel" hidden></section>
+    <section id="plan" class="panel list" hidden></section>
+  </div>
+
   <div id="analysisPage">
   <form id="form" class="panel toolbar">
     <label class="grow">Snapshot
@@ -104,9 +169,26 @@
       <h1 id="scopeName"></h1>
       <p id="scopeMeta"></p>
       <div id="domainTabs" class="tabs"></div>
+      <div id="audience" class="tabs segmented" role="group" aria-label="Vue">
+        <button type="button" data-audience="direction" class="active">Vue Direction</button>
+        <button type="button" data-audience="technique">Vue Technique</button>
+      </div>
     </header>
 
     <section data-panel="dashboard">
+      <div data-for="direction">
+        <div id="kpis" class="kpis"></div>
+        <h2 class="section">Risques métier, du plus grave au moins grave</h2>
+        <div id="risks" class="panel list"></div>
+        <div id="cutsBlock">
+          <h2 class="section">Chemins d'attaque à couper en priorité (sous 30 jours)</h2>
+          <div id="cuts" class="panel list"></div>
+        </div>
+        <h2 class="section">Plan d'action à 30, 90 et 180 jours</h2>
+        <div id="phases" class="kpis"></div>
+        <p class="muted">Échéances proposées d'après la gravité et l'effort estimé, à ajuster à vos contraintes. Score inspiré des niveaux ANSSI, sans valeur officielle. Document confidentiel.</p>
+      </div>
+      <div data-for="technique" hidden>
       <div class="hero">
         <div class="panel score">
           <h2>Score de sécurité</h2>
@@ -124,6 +206,7 @@
       <div id="categories" class="categories"></div>
       <h2 class="section">À corriger en premier</h2>
       <div id="wins" class="panel list"></div>
+      </div>
     </section>
 
     <section data-panel="indicators" hidden>

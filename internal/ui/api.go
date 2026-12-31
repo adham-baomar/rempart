@@ -16,6 +16,7 @@ import (
 	"time"
 
 	svc "github.com/adham-baomar/rempart/internal/app"
+	"github.com/adham-baomar/rempart/internal/enrich"
 	"github.com/adham-baomar/rempart/internal/report"
 	"github.com/adham-baomar/rempart/internal/rules"
 )
@@ -191,7 +192,7 @@ func (s *Server) analyze(req analyzeRequest) (summary, *stored, error) {
 			sum.Accepted = &v
 		}
 		count(out.Domain.Findings)
-		sum.Views = append(sum.Views, newDomainView(rep))
+		sum.Views = append(sum.Views, newDomainView(rep, rep.Executive))
 		sum.Warnings = append(sum.Warnings, out.Domain.Enriched.Warnings...)
 	} else {
 		fr := out.Forest
@@ -210,8 +211,19 @@ func (s *Server) analyze(req analyzeRequest) (summary, *stored, error) {
 			sum.Warnings = append(sum.Warnings, a.Enriched.Warnings...)
 		}
 		sum.Warnings = append(sum.Warnings, fr.Forest.Warnings...)
+		// La synthèse des coupures n'est pas dans un rapport de forêt : elle
+		// est calculée ici pour la vue Direction, sans modifier le rapport.
+		// En dernier : ce calcul modifie les snapshots en mémoire.
+		opts := ses.Options
+		opts.Forest = enrich.NewForestContext(in.Forest)
 		for _, rep := range fr.Domains {
-			sum.Views = append(sum.Views, newDomainView(rep))
+			var exec *report.Executive
+			for _, a := range out.Domains {
+				if a.Report == rep {
+					exec = svc.Executive(a, ses.Engine, opts, s.opts.Version)
+				}
+			}
+			sum.Views = append(sum.Views, newDomainView(rep, exec))
 		}
 	}
 	res.scope = sum.Scope

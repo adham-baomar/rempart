@@ -92,6 +92,7 @@ Ctrl+C arrête le serveur ; il s'arrête aussi seul après --idle-timeout.
 	fl.StringVar(&o.Identity, "identity", "", identityHelp)
 	fl.StringVar(&o.RulesDir, "rules-dir", "", "répertoire de règles YAML supplémentaires")
 	fl.StringVar(&o.ExceptionSigners, "exceptions-signers", "", "clé publique (.pub) ou liste allowed_signers : exige que tout fichier d'exceptions choisi soit signé")
+	fl.StringVar(&o.ReferenceSigners, "reference-signers", "", "clé publique ou liste allowed_signers : exige que la référence comparée soit signée")
 	fl.StringVar(&o.PatchTable, "patch-table", "", "table signée des correctifs des DC, à la place de la table intégrée")
 	fl.StringVar(&o.PatchSigners, "patch-signers", "", "clé publique ou liste allowed_signers qui vérifie <patch-table>.sig")
 	return cmd

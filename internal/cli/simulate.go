@@ -7,7 +7,8 @@
 package cli
 
 import (
-	"fmt"
+	"errors"
+	"io"
 	"io/fs"
 	"os"
 
@@ -15,8 +16,6 @@ import (
 
 	svc "github.com/adham-baomar/rempart/internal/app"
 	"github.com/adham-baomar/rempart/internal/enrich"
-	"github.com/adham-baomar/rempart/internal/model"
-	"github.com/adham-baomar/rempart/internal/report"
 	"github.com/adham-baomar/rempart/internal/rules"
 	"github.com/adham-baomar/rempart/internal/simulate"
 )
@@ -95,47 +94,31 @@ corrigées et score. Rien n'est écrit dans l'annuaire ni dans le snapshot.
 			if err != nil {
 				return err
 			}
-			analyze := func(snap *model.Snapshot) svc.Analysis {
-				eopts := enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs, EmergencyAccounts: emergency, PatchTable: table}
-				if in.Forest != nil {
-					eopts.Forest = enrich.NewForestContext(in.Forest)
-				}
-				return svc.Analyze(snap, engine, eopts, nil, false, CurrentBuildInfo().Version)
+			sim := svc.Simulator{
+				Engine: engine, Forest: in.Forest, Version: CurrentBuildInfo().Version,
+				Options: enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs, EmergencyAccounts: emergency, PatchTable: table},
 			}
-			state := func(snap *model.Snapshot) simulate.State {
-				r := analyze(snap)
-				return simulate.Capture(r.Enriched, r.Report)
+			var out interface {
+				WriteJSON(io.Writer) error
+				WriteText(io.Writer) error
 			}
 			if suggest > 0 {
 				// Les retraits demandés, s'il y en a, sont faits avant le plan.
-				applied, err := simulate.Apply(snap, changes)
-				if err != nil {
-					return newUsageError("%v", err)
-				}
-				plan := simulate.Suggest(snap, suggest, func(snap *model.Snapshot) (*enrich.Result, *report.Report) {
-					r := analyze(snap)
-					return r.Enriched, r.Report
-				})
-				plan.Changes = applied
-				if format == "json" {
-					return plan.WriteJSON(cmd.OutOrStdout())
-				}
-				return plan.WriteText(cmd.OutOrStdout())
+				out, err = sim.Suggest(snap, suggest, changes)
+			} else {
+				out, err = sim.Apply(snap, changes)
 			}
-			// L'état initial est figé avant que le snapshot ne soit modifié.
-			before := state(snap)
-			applied, err := simulate.Apply(snap, changes)
-			if err != nil {
+			var ie *svc.InputError
+			if errors.As(err, &ie) {
 				return newUsageError("%v", err)
 			}
-			outcome, err := simulate.Compare(before, state(snap), applied)
 			if err != nil {
-				return fmt.Errorf("comparaison : %w", err)
+				return err
 			}
 			if format == "json" {
-				return outcome.WriteJSON(cmd.OutOrStdout())
+				return out.WriteJSON(cmd.OutOrStdout())
 			}
-			return outcome.WriteText(cmd.OutOrStdout())
+			return out.WriteText(cmd.OutOrStdout())
 		},
 	}
 	patch.register(cmd)

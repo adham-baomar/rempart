@@ -3,6 +3,20 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [4.0.0-alpha.4] - 2026-12-31
+
+### Ajouté
+
+- `rempart ui`, écran « Comparer » : dérive du Tier 0 (`drift`) et règles qui
+  changent (`diff`) entre deux snapshots. Option `--reference-signers`.
+- `rempart ui`, écran « Simuler » : retraits de membre, de droits ou de lien de
+  GPO (un clic depuis un chemin d'attaque) et coupures proposées
+  (`simulate`). Rien n'est modifié.
+
+- Tableau de bord en deux vues, comme le rapport HTML : « Direction » (score,
+  exposition du Tier 0, conformité, risques métier, plan à 30, 90 et 180 jours)
+  et « Technique ».
+
 ## [4.0.0-alpha.3] - 2026-12-31
 
 ### Ajouté

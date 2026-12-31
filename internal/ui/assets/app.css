@@ -137,3 +137,22 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .check:last-child { border-bottom: 0; }
 .check .badge { align-self: flex-start; min-width: 6.5rem; justify-content: center; }
 .check p { margin: 0; }
+
+#comparePage > div > .hero, #comparePage .hero { margin-top: .4rem; }
+.delta { font-size: 4rem; font-weight: 700; margin: .6rem 0 0; color: var(--tone); }
+.changes { list-style: none; padding: 0; }
+.changes li { display: flex; gap: .8rem; align-items: center; margin: .35rem 0; }
+.row { display: flex; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--line); padding: .4rem 0; }
+#outcome, #plan { margin-top: 1rem; }
+.pill.step { align-self: flex-start; padding: .1rem .7rem; }
+
+.segmented { margin-top: .8rem; }
+.segmented button.active { background: var(--accent-2); border-color: var(--accent); color: #fff; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; align-items: stretch; }
+.kpi .gauge { display: block; margin: 0 auto; width: 10rem; }
+.kpi .level { text-align: center; }
+.kpi .figure { font-size: 3.8rem; font-weight: 700; margin: .4rem 0; color: var(--tone); }
+.kpi ul { margin: 0; padding-left: 1.1rem; }
+.kpi li { margin-bottom: .5rem; }
+.strong { font-weight: 600; }
+.row b { white-space: nowrap; }

@@ -5,6 +5,20 @@
   var $ = function (id) { return document.getElementById(id); };
   var all = function (sel) { return Array.prototype.slice.call(document.querySelectorAll(sel)); };
   var result = null, domain = null, severity = "";
+  // Mêmes intitulés que la sortie texte de « rempart drift ».
+  var DRIFT_CATEGORIES = {
+    membership: "Membres des groupes privilégiés", tier0: "Comptes du Tier 0", controller: "Contrôleurs de domaine",
+    account: "Attributs des comptes du Tier 0", delegation: "Délégations vers un DC ou krbtgt", rights: "Droits et propriétaires",
+    gpo: "GPO appliquées au Tier 0", adcs: "Services de certificats (AD CS)", trust: "Approbations"
+  };
+  var DRIFT_KINDS = { added: "ajouté", removed: "retiré", modified: "modifié" };
+  var analyzed = { file: "", domain: "", emergency: "" }, changes = [];
+  var CUTS = { member: "remove_member", rights: "remove_ace", gplink: "unlink_gpo" };
+  var KINDS = { remove_member: "Membre", remove_ace: "Droits", unlink_gpo: "Lien de GPO" };
+  var CHANGES = {
+    new_failure: ["critical", "Apparu"], fixed: ["good", "Corrigé"], worsened: ["high", "Aggravé"], improved: ["good", "Amélioré"],
+    mixed: ["medium", "Mixte"], status: ["low", "Statut"], added: ["low", "Règle ajoutée"], removed: ["low", "Règle retirée"]
+  };
 
   var SEVERITIES = [
     { id: "critical", label: "Critique", many: "Critiques", icon: "◆" },
@@ -77,15 +91,28 @@
       list.exceptions.forEach(function (f) { option($("exceptions"), f.name, f.name); });
       if (list.snapshots.some(function (f) { return f.name === file; })) { $("file").value = file; }
       if (list.exceptions.some(function (f) { return f.name === exc; })) { $("exceptions").value = exc; }
+      var names = list.snapshots.map(function (f) { return f.name; });
+      // Par défaut : le plus récent comme actuel, le précédent comme référence.
+      [["reference", 1], ["current", 0]].forEach(function (side) {
+        var select = $(side[0]), old = select.value;
+        select.textContent = "";
+        list.snapshots.forEach(function (f) {
+          option(select, f.name, f.name + " (" + new Date(f.modified).toLocaleString("fr-FR") + ")");
+        });
+        select.value = names.indexOf(old) >= 0 ? old : (names[side[1]] || names[0] || "");
+      });
       if (!list.snapshots.length) { status("Aucun snapshot JSON dans ce dossier : lancez « rempart collect », puis actualisez.", true); }
     }).catch(function (e) { status(e.message, true); });
   }
 
   function view(name) {
     $("collectPage").hidden = name !== "collect";
-    $("analysisPage").hidden = name === "collect";
+    $("comparePage").hidden = name !== "compare";
+    $("simulatePage").hidden = name !== "simulate";
+    $("analysisPage").hidden = name === "collect" || name === "compare" || name === "simulate";
     all("nav button").forEach(function (b) { b.classList.toggle("active", b.dataset.view === name); });
     all("[data-panel]").forEach(function (p) { p.hidden = p.dataset.panel !== name; });
+    $("audience").hidden = name !== "dashboard";
     window.scrollTo(0, 0);
   }
 
@@ -124,7 +151,65 @@
     view("indicators");
   }
 
+  // Vue Direction : les mêmes éléments que dans le rapport HTML.
+  function kpi(label) { return add(el("div", "panel kpi"), el("h2", "", label)); }
+
+  function renderDirection() {
+    var d = domain.direction, box = clear("kpis");
+    var score = kpi("Score de maturité");
+    add(score, gauge(domain.score, domain.level), el("p", "level", "Niveau " + domain.level + " sur 5"),
+      domain.indicative ? el("p", "muted", "Score indicatif : toutes les règles n'ont pas pu être évaluées.") : null);
+    var exposed = kpi("Exposition du Tier 0");
+    add(exposed, el("p", "figure " + (d.exposed === null ? "low" : d.exposed ? "critical" : "good"), d.exposed === null ? "n/a" : d.exposed),
+      el("p", "muted", d.exposed === null ? "non calculée" : "compte(s) sans privilège pouvant prendre le contrôle du cœur de l'annuaire"));
+    var severe = kpi("Défauts critiques ou élevés");
+    add(severe, el("p", "figure " + (d.severe ? "critical" : "good"), d.severe),
+      el("p", "muted", "sur " + plural(d.open, "règle en défaut", "règles en défaut") + (d.not_evaluated ? " ; " + plural(d.not_evaluated, "non évaluée", "non évaluées") : "")));
+    var fw = kpi("Conformité aux référentiels");
+    d.frameworks.forEach(function (f) {
+      var rate = f.rate === undefined ? null : Math.round(f.rate * 100);
+      var bar = el("div", "meter"), fill = el("i");
+      fill.style.width = (rate || 0) + "%";
+      add(bar, fill);
+      add(fw, add(el("div", "row"), el("span", "", f.title + (f.version ? " (" + f.version + ")" : "")), el("b", "", rate === null ? "n/a" : rate + " %")), bar);
+    });
+    fw.appendChild(el("p", "muted", "Exigences évaluées, couverture partielle."));
+    add(box, score, exposed, severe, fw);
+
+    var risks = clear("risks");
+    d.risks.forEach(function (k) {
+      add(risks, add(el("div", "check"), badge(k.severity),
+        add(el("div"), el("p", "strong", k.title), el("p", "", k.impact), el("p", "muted", plural(k.rules, "point en défaut", "points en défaut") + " : " + (k.examples || []).join(" ; ")))));
+    });
+    if (!d.risks.length) { risks.appendChild(el("p", "muted", "Aucun défaut ouvert parmi les règles évaluées.")); }
+
+    var cuts = clear("cuts");
+    d.cuts.forEach(function (c, i) {
+      add(cuts, add(el("div", "check"), el("span", "pill step", i + 1),
+        add(el("div"), el("p", "", c.action), el("p", "muted", "Ensuite : " + plural(c.exposed, "compte exposé", "comptes exposés") + ", score " + Math.round(c.score) + "/100"))));
+    });
+    if (d.paths_left) { cuts.appendChild(el("p", "muted", plural(d.paths_left, "chemin reste", "chemins restent") + " après ces actions : voir la vue Technique.")); }
+    $("cutsBlock").hidden = !d.cuts.length;
+
+    var phases = clear("phases");
+    d.phases.forEach(function (p) {
+      var card = kpi(p.label), ul = el("ul");
+      (p.items || []).forEach(function (a) {
+        add(ul, add(el("li"), el("span", "", a.title), el("span", "muted", " (" + plural(a.objects, "objet", "objets") + ", effort " + a.effort + "/4)")));
+      });
+      add(card, p.items && p.items.length ? ul : el("p", "muted", "Rien à cette échéance."),
+        p.more ? el("p", "muted", "et " + plural(p.more, "autre règle", "autres règles") + " : voir la vue Technique.") : null);
+      phases.appendChild(card);
+    });
+  }
+
+  function audience(name) {
+    all("#audience button").forEach(function (b) { b.classList.toggle("active", b.dataset.audience === name); });
+    all("[data-for]").forEach(function (p) { p.hidden = p.dataset.for !== name; });
+  }
+
   function renderDashboard() {
+    renderDirection();
     add(clear("gauge"), gauge(domain.score, domain.level));
     $("level").textContent = "Niveau de maturité " + domain.level + " sur 5";
     var note = "Couverture des règles : " + Math.round(domain.coverage * 100) + " %";
@@ -238,11 +323,24 @@
       var tag = add(el("span", "badge " + (p.conditional ? "medium" : "critical")), el("span", "icon", p.conditional ? "●" : "◆"),
         el("span", "", p.conditional ? "Conditionnel" : "Certain"));
       add(card, add(el("div"), tag, el("span", "muted", " " + plural(p.hops, "pas", "pas") + (p.open_to_all ? " · ouvert à tous les utilisateurs" : ""))));
+      var cuts = el("div", "buttons");
       (p.chain || []).forEach(function (h, i) {
         if (i === 0) { chain.appendChild(el("span", "node", h.from)); }
         add(chain, el("span", "edge", "── " + (h.via || h.kind) + " →"), el("span", "node" + (i === p.chain.length - 1 ? " target" : ""), h.to));
+        var kind = CUTS[h.kind];
+        if (kind) {
+          var b = el("button", "", "Simuler la coupure " + h.from + " → " + h.to);
+          b.type = "button";
+          b.addEventListener("click", function () {
+            changes = [{ kind: kind, source: h.from, target: h.to }];
+            renderChanges();
+            view("simulate");
+            runSimulation("/api/simulate");
+          });
+          cuts.appendChild(b);
+        }
       });
-      add(card, chain);
+      add(card, chain, cuts);
       if (p.conditions && p.conditions.length) { card.appendChild(el("p", "muted", "Condition : " + p.conditions.join(" ; "))); }
       box.appendChild(card);
     });
@@ -250,6 +348,12 @@
 
   function selectDomain(i) {
     domain = result.views[i];
+    analyzed.domain = result.forest ? domain.name : analyzed.domain;
+    changes = [];
+    renderChanges();
+    $("outcome").hidden = true;
+    $("plan").hidden = true;
+    $("simTarget").textContent = "Snapshot " + analyzed.file + ", domaine " + domain.name + ".";
     severity = "";
     all("#domainTabs button").forEach(function (b, j) { b.classList.toggle("active", i === j); });
     $("scopeName").textContent = domain.name;
@@ -295,12 +399,14 @@
     ev.preventDefault();
     $("run").disabled = true;
     status("Analyse en cours…");
-    call("/api/analyze", {
+    var req = {
       file: $("file").value,
       domain: $("domain").value.trim(),
       exceptions: $("exceptions").value,
       emergency: $("emergency").value
-    }).then(function (r) {
+    };
+    call("/api/analyze", req).then(function (r) {
+      analyzed = { file: req.file, domain: req.domain, emergency: req.emergency };
       show(r);
       status("");
     }).catch(function (e) {
@@ -312,6 +418,7 @@
     }).then(function () { $("run").disabled = false; });
   });
 
+  all("#audience button").forEach(function (b) { b.addEventListener("click", function () { audience(b.dataset.audience); }); });
   $("refresh").addEventListener("click", function () { status(""); loadFiles(); });
   $("catFilter").addEventListener("change", renderFindings);
   $("search").addEventListener("input", renderFindings);
@@ -323,6 +430,153 @@
         .catch(function (e) { status(e.message, true); });
     });
   });
+
+  // Écran « Simuler ».
+  function renderChanges() {
+    var list = clear("changes");
+    changes.forEach(function (c, i) {
+      var b = el("button", "", "Retirer");
+      b.type = "button";
+      b.addEventListener("click", function () { changes.splice(i, 1); renderChanges(); });
+      add(list, add(el("li"), el("span", "", KINDS[c.kind] + " : " + c.source + " → " + c.target), b));
+    });
+    $("simulate").disabled = !analyzed.file || !changes.length;
+    $("suggest").disabled = !analyzed.file;
+    if (!analyzed.file) { $("simTarget").textContent = "Analysez d'abord un snapshot (« Tableau de bord »)."; }
+  }
+
+  function say(id, text, isError) {
+    $(id).textContent = text;
+    $(id).className = isError ? "error" : "";
+  }
+
+  function line(label, value) {
+    return add(el("div", "row"), el("span", "muted", label), el("b", "", value));
+  }
+
+  function arrow(before, after) { return num(before) + " → " + num(after); }
+
+  function showOutcome(o) {
+    var box = clear("outcome");
+    add(box, el("h2", "", "Effet des retraits"),
+      line("Score", arrow(o.score_before, o.score_after)),
+      line("Niveau de maturité", arrow(o.level_before, o.level_after)),
+      line("Comptes pouvant atteindre le Tier 0", arrow(o.exposed_before, o.exposed_after)),
+      line("Chemins vers le Tier 0", arrow(o.paths_before, o.paths_after)));
+    (o.changes || []).forEach(function (c) {
+      box.appendChild(el("p", "", "Retrait : " + c.description));
+      (c.warnings || []).forEach(function (w) { box.appendChild(el("p", "muted", "Attention : " + w)); });
+    });
+    [["Ne peuvent plus atteindre le Tier 0", o.no_longer_exposed], ["Nouvellement exposés", o.newly_exposed], ["Quittent le Tier 0", o.no_longer_tier0]].forEach(function (s) {
+      if (s[1] && s[1].length) { box.appendChild(el("p", "", s[0] + " : " + s[1].join(", "))); }
+    });
+    [["Chemins fermés", o.paths_closed], ["Chemins déviés (une autre route reste)", o.paths_rerouted], ["Chemins ouverts", o.paths_opened]].forEach(function (s) {
+      if (!s[1] || !s[1].length) { return; }
+      var ul = el("ul");
+      s[1].forEach(function (p) { ul.appendChild(el("li", "", p.source + " vers " + p.target + " : " + (p.steps || []).join(" ; "))); });
+      add(box, el("h2", "section", s[0]), ul);
+    });
+    var rules = el("ul");
+    (o.rules || []).forEach(function (r) { rules.appendChild(el("li", "", r.rule_id + " " + r.title + " : " + (CHANGES[r.change] || [null, r.change])[1])); });
+    add(box, el("h2", "section", "Règles qui changent"), o.rules && o.rules.length ? rules : el("p", "muted", "Aucune : une règle ne bouge que lorsque son dernier objet en défaut disparaît."));
+    box.hidden = false;
+  }
+
+  function showPlan(p) {
+    var box = clear("plan");
+    add(box, el("h2", "", "Coupures proposées, dans l'ordre"),
+      el("p", "muted", (changes.length ? "Départ, après vos retraits : score " : "Départ : score ") + num(p.score_before) + ", " + plural(p.exposed_before, "compte exposé", "comptes exposés") + ", " + plural(p.paths_before, "chemin", "chemins") + "."));
+    (p.steps || []).forEach(function (s, i) {
+      var body = el("div");
+      add(body, el("p", "", s.action), el("p", "muted", "Ensuite : score " + num(s.score_after) + ", " + plural(s.exposed_after, "compte exposé", "comptes exposés") + ", " + plural(s.paths_after, "chemin", "chemins") +
+        (s.rules_fixed && s.rules_fixed.length ? " · corrige " + s.rules_fixed.join(", ") : "")));
+      (s.warnings || []).forEach(function (w) { body.appendChild(el("p", "muted", "Attention : " + w)); });
+      add(box, add(el("div", "check"), el("span", "pill step", i + 1), body));
+    });
+    if (!p.steps || !p.steps.length) { box.appendChild(el("p", "", "Aucune coupure à proposer : pas de chemin certain vers le Tier 0 qu'un retrait ferme.")); }
+    if (p.paths_remaining && p.paths_remaining.length) { box.appendChild(el("p", "muted", plural(p.paths_remaining.length, "chemin certain reste", "chemins certains restent") + " après ce plan.")); }
+    box.hidden = false;
+  }
+
+  function runSimulation(path) {
+    $("outcome").hidden = true;
+    $("plan").hidden = true;
+    $("simulate").disabled = true;
+    $("suggest").disabled = true;
+    say("sStatus", "Calcul en cours…");
+    call(path, { file: analyzed.file, domain: analyzed.domain, emergency: analyzed.emergency, changes: changes }).then(function (r) {
+      say("sStatus", "");
+      if (r.outcome) { showOutcome(r.outcome); }
+      if (r.plan) { showPlan(r.plan); }
+    }).catch(function (e) { say("sStatus", e.message, true); }).then(renderChanges);
+  }
+
+  // Écran « Comparer ».
+  function tile(tone, icon, value, label) {
+    var t = el("div", "tile " + tone);
+    add(t, el("b", "", value), add(el("span"), el("span", "icon", icon), el("span", "", label)));
+    return t;
+  }
+
+  function showCompare(r) {
+    var d = r.diff, dr = r.drift;
+    var sign = d.score_delta > 0 ? "+" : "";
+    $("delta").textContent = sign + num(d.score_delta);
+    $("delta").className = "delta " + (d.score_delta < 0 ? "critical" : d.score_delta > 0 ? "good" : "low");
+    $("deltaNote").textContent = dr.domain + " : " + Math.round(d.old.score) + " → " + Math.round(d["new"].score) + " sur 100, niveau " + d.old.level + " → " + d["new"].level;
+    var risk = dr.changes.filter(function (c) { return c.risk; }).length;
+    add(clear("deltaTiles"),
+      tile("critical", "◆", d.counts.new_failure || 0, "défauts apparus"),
+      tile("good", "✓", d.counts.fixed || 0, "défauts corrigés"),
+      tile("high", "▲", risk, "changements à vérifier"),
+      tile("low", "○", dr.changes.length - risk, "autres changements"));
+    var warnings = clear("dWarnings");
+    (dr.warnings || []).forEach(function (w) { warnings.appendChild(el("li", "", w)); });
+    if (dr.reference.signed_by) { warnings.appendChild(el("li", "", "Référence signée par " + dr.reference.signed_by + ".")); }
+    var box = clear("drift");
+    dr.changes.slice().sort(function (a, b) { return (b.risk ? 1 : 0) - (a.risk ? 1 : 0); }).forEach(function (c) {
+      var body = el("div"), detail = [DRIFT_CATEGORIES[c.category] || c.category, c.field, c.before && ("avant : " + c.before), c.after && ("après : " + c.after)].filter(Boolean).join(" · ");
+      add(body, el("p", "", c.object + " : " + (DRIFT_KINDS[c.kind] || c.kind)), el("p", "muted", detail));
+      add(box, add(el("div", "check"), add(el("span", "badge " + (c.risk ? "high" : "low")), el("span", "icon", c.risk ? "▲" : "○"), el("span", "", c.risk ? "À vérifier" : "Changement")), body));
+    });
+    if (!dr.changes.length) { box.appendChild(el("p", "muted", "Aucun changement du Tier 0 détecté.")); }
+    (dr.not_comparable || []).forEach(function (n) { box.appendChild(el("p", "muted", "Non comparé, " + n.what + " : " + n.reason)); });
+    var rules = clear("ruleDeltas");
+    d.rules.forEach(function (x) {
+      var m = CHANGES[x.change] || ["low", x.change], body = el("div");
+      add(body, el("p", "", x.rule_id + " " + x.title),
+        x.new_objects && x.new_objects.length ? el("p", "muted", "En défaut depuis : " + x.new_objects.join(", ")) : null,
+        x.fixed_objects && x.fixed_objects.length ? el("p", "muted", "Corrigés : " + x.fixed_objects.join(", ")) : null);
+      add(rules, add(el("div", "check"), add(el("span", "badge " + m[0]), el("span", "", m[1])), body));
+    });
+    if (!d.rules.length) { rules.appendChild(el("p", "muted", "Aucune règle ne change.")); }
+    $("compareResult").hidden = false;
+  }
+
+  $("compareForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    $("compare").disabled = true;
+    $("compareResult").hidden = true;
+    say("dStatus", "Comparaison en cours…");
+    call("/api/compare", { reference: $("reference").value, current: $("current").value, domain: "", emergency: $("emergency").value }).then(function (r) {
+      say("dStatus", "");
+      showCompare(r);
+    }).catch(function (e) { say("dStatus", e.message, true); }).then(function () { $("compare").disabled = false; });
+  });
+
+  $("simForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var source = $("source").value.trim(), target = $("target").value.trim();
+    if (!source || !target) { say("sStatus", "Indiquez qui et sur quoi.", true); return; }
+    changes.push({ kind: $("kind").value, source: source, target: target });
+    $("source").value = "";
+    $("target").value = "";
+    say("sStatus", "");
+    renderChanges();
+  });
+  $("simulate").addEventListener("click", function () { runSimulation("/api/simulate"); });
+  $("suggest").addEventListener("click", function () { runSimulation("/api/suggest"); });
+  renderChanges();
 
   // Écran « Collecte ».
   var timer = 0, newSnapshot = "";

@@ -145,6 +145,9 @@ func TestAnalyseRapportEtExports(t *testing.T) {
 	if len(sum.Views) != 1 || len(sum.Views[0].Categories) == 0 || len(sum.Views[0].Findings) != sum.Counts["fail"] {
 		t.Errorf("tableau de bord : %d vue(s)", len(sum.Views))
 	}
+	if d := sum.Views[0].Direction; d.Exposed == nil || len(d.Frameworks) == 0 || len(d.Phases) != 3 {
+		t.Errorf("vue Direction : %+v", d)
+	}
 	code, html, h := do(t, c, "GET", base+"/report/"+url.PathEscape(sum.ID), "", nil)
 	if code != 200 || !strings.Contains(html, "lab.test") || h.Get("X-Frame-Options") != "SAMEORIGIN" {
 		t.Errorf("rapport : %d", code)
