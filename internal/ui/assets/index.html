@@ -18,6 +18,8 @@
     <button type="button" data-view="dashboard" class="active">Tableau de bord</button>
     <button type="button" data-view="indicators">Indicateurs <span id="navFail" class="pill" hidden></span></button>
     <button type="button" data-view="paths">Chemins d'attaque <span id="navPaths" class="pill" hidden></span></button>
+    <button type="button" data-view="simulate">Simuler</button>
+    <button type="button" data-view="compare">Comparer</button>
     <button type="button" data-view="report">Rapport et exports</button>
   </nav>
   <div class="foot">
@@ -67,6 +69,69 @@
       <button type="button" id="analyzeNew" class="primary">Analyser ce snapshot</button>
     </section>
     <section id="checks" class="panel list" hidden></section>
+  </div>
+
+  <div id="comparePage" hidden>
+    <form id="compareForm" class="panel toolbar">
+      <label class="grow">Référence (avant)
+        <select id="reference" required></select>
+      </label>
+      <label class="grow">Actuel (après)
+        <select id="current" required></select>
+      </label>
+      <button type="submit" id="compare" class="primary">Comparer</button>
+    </form>
+    <p id="dStatus" role="status"></p>
+    <div id="compareResult" hidden>
+      <div class="hero">
+        <div class="panel score">
+          <h2>Évolution du score</h2>
+          <p id="delta" class="delta"></p>
+          <p id="deltaNote" class="muted"></p>
+        </div>
+        <div class="panel">
+          <h2>Ce qui change</h2>
+          <div id="deltaTiles" class="tiles"></div>
+        </div>
+      </div>
+      <ul id="dWarnings" class="warnings"></ul>
+      <h2 class="section">Dérive du Tier 0</h2>
+      <div id="drift" class="panel list"></div>
+      <h2 class="section">Règles qui changent</h2>
+      <div id="ruleDeltas" class="panel list"></div>
+    </div>
+  </div>
+
+  <div id="simulatePage" hidden>
+    <section class="panel">
+      <h2>Simuler une correction</h2>
+      <p id="simTarget" class="muted"></p>
+      <form id="simForm" class="toolbar">
+        <label>Retrait
+          <select id="kind">
+            <option value="remove_member">Membre d'un groupe</option>
+            <option value="remove_ace">Droits sur un objet</option>
+            <option value="unlink_gpo">Lien d'une GPO</option>
+          </select>
+        </label>
+        <label class="grow">Qui
+          <input id="source" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="grow">Sur quoi
+          <input id="target" autocomplete="off" spellcheck="false">
+        </label>
+        <button type="submit">Ajouter</button>
+      </form>
+      <ul id="changes" class="changes"></ul>
+      <div class="buttons">
+        <button type="button" id="simulate" class="primary">Simuler</button>
+        <button type="button" id="suggest">Proposer les meilleures coupures</button>
+      </div>
+      <p class="muted">Calcul sur une copie en mémoire : rien n'est modifié dans l'annuaire ni dans le snapshot.</p>
+    </section>
+    <p id="sStatus" role="status"></p>
+    <section id="outcome" class="panel" hidden></section>
+    <section id="plan" class="panel list" hidden></section>
   </div>
 
   <div id="analysisPage">

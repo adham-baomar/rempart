@@ -237,6 +237,10 @@ Sinon, choisissez un snapshot existant puis « Analyser » : le rapport affiché
 écrits dans le dossier de travail. Seule la collecte contacte vos contrôleurs de
 domaine, et aucun mot de passe n'est saisi dans la page. Ctrl+C arrête le serveur.
 
+« Comparer » met deux snapshots côte à côte (avant, après) : changements du
+Tier 0 et règles qui bougent. « Simuler » mesure l'effet d'un retrait avant de le
+faire ; depuis « Chemins d'attaque », un clic simule la coupure.
+
 L'adresse affichée ne sert qu'une fois. Une extension du navigateur peut lire la
 page : utilisez l'interface depuis un poste d'administration (PAW).
 

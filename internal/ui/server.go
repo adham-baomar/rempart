@@ -55,6 +55,8 @@ type Options struct {
 	PatchTable       string
 	PatchSigners     string
 	Emergency        []string
+	// ReferenceSigners : la référence comparée doit être signée par eux.
+	ReferenceSigners string
 	// Collector : écran « Collecte » ; nil : indisponible.
 	Collector Collector
 
@@ -225,6 +227,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/collect", s.handleCollect)
 	mux.HandleFunc("POST /api/collect/cancel", s.handleCancel)
 	mux.HandleFunc("POST /api/doctor", s.handleDoctor)
+	mux.HandleFunc("POST /api/compare", s.handleCompare)
+	mux.HandleFunc("POST /api/simulate", s.handleSimulate)
+	mux.HandleFunc("POST /api/suggest", s.handleSuggest)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
