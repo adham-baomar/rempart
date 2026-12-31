@@ -66,6 +66,9 @@ type Hop struct {
 	Via         string `json:"via,omitempty"`
 	Technique   string `json:"technique,omitempty"`
 	Conditional bool   `json:"conditional,omitempty"`
+	// CutOn : DN du modèle de certificat ou de l'autorité sur lequel retirer
+	// les droits de From ferme ce pas (technique adcs).
+	CutOn string `json:"cut_on,omitempty"`
 }
 
 // AttackPathsOf construit la section à partir de l'enrichissement ; nil sans
@@ -141,7 +144,7 @@ func AttackPathsOf(er *enrich.Result) *AttackPaths {
 			Target: p.Target, Hops: p.Length, Conditional: p.Conditional,
 			Techniques: append([]string{}, techs...), Conditions: nonNil(p.ConditionalNotes), Chain: make([]Hop, 0, len(p.Chain))}
 		for _, h := range p.Chain {
-			ap.Chain = append(ap.Chain, Hop{From: h.From, To: h.To, Kind: h.Kind, Via: h.Via, Technique: h.Tech, Conditional: h.Conditional})
+			ap.Chain = append(ap.Chain, Hop{From: h.From, To: h.To, Kind: h.Kind, Via: h.Via, Technique: h.Tech, Conditional: h.Conditional, CutOn: h.CutOn})
 		}
 		out.Paths = append(out.Paths, ap)
 	}

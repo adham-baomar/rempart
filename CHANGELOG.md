@@ -3,6 +3,16 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+### Corrigé
+
+- Chemins AD CS : le bouton « Simuler la coupure » retire désormais les droits sur
+  le modèle de certificat ou l'autorité (il répondait « rien à retirer »), et les
+  coupures proposées (`simulate --suggest`, synthèse COMEX) les incluent. Le
+  rapport JSON indique cet objet (`cut_on`). Aucun bouton n'est affiché pour un
+  pas qu'un retrait de droits ne ferme pas.
+
 ## [4.0.0] - 2026-12-31
 
 Version 4.0 : une interface graphique locale, `rempart ui`. Mêmes règles, même

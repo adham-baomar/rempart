@@ -256,7 +256,8 @@
                     "kind": { "enum": ["rights", "member", "inherit", "gpo", "gplink"] },
                     "via": { "type": "string" },
                     "technique": { "type": "string" },
-                    "conditional": { "type": "boolean" }
+                    "conditional": { "type": "boolean" },
+                    "cut_on": { "type": "string" }
                   }
                 }
               }

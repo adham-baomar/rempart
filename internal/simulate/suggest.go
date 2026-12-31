@@ -5,8 +5,10 @@
 // graphe, le meilleur est appliqué au snapshot, puis l'analyse complète est
 // rejouée. Les chemins déviés réapparaissent donc à l'étape suivante.
 //
-// Ce qui ne se retire pas (délégation Kerberos, AD CS, groupe local, portée
-// d'une GPO) n'est pas proposé : les chemins qui restent sont listés.
+// Un chemin AD CS se coupe en retirant les droits du principal sur le modèle
+// ou l'autorité (PathHop.CutOn). Ce qui ne se retire pas (délégation
+// Kerberos, droits de gestion d'autorité lus dans son registre, groupe local,
+// portée d'une GPO) n'est pas proposé : les chemins qui restent sont listés.
 package simulate
 
 import (
@@ -86,7 +88,7 @@ func candidates(snap *model.Snapshot, er *enrich.Result) []candidate {
 				continue
 			}
 			for _, h := range p.Chain {
-				if h.Tech != "" || (h.Kind != "member" && h.Kind != "rights") {
+				if (h.Tech != "" && h.CutOn == "") || (h.Kind != "member" && h.Kind != "rights") {
 					continue
 				}
 				from, to := names[h.FromSID], names[h.ToSID]
@@ -100,13 +102,18 @@ func candidates(snap *model.Snapshot, er *enrich.Result) []candidate {
 				cuts := []enrich.Cut{cut}
 				if !cut.Member {
 					target := to.DN
+					if h.CutOn != "" {
+						target, cuts[0].Object = h.CutOn, h.CutOn
+					}
 					if target == "" {
 						target = to.Name
 					}
 					if sid, err := winsec.ParseSIDString(from.SID); err == nil {
 						if source := origin(all, sid, target); source != target {
 							target = source
-							cuts = append(cuts, enrich.Cut{From: h.FromSID, To: "dn:" + strings.ToLower(source)})
+							if h.CutOn == "" {
+								cuts = append(cuts, enrich.Cut{From: h.FromSID, To: "dn:" + strings.ToLower(source)})
+							}
 						}
 					}
 					change = Change{Kind: KindRemoveACE, Source: from.SID, Target: target}
@@ -268,7 +275,7 @@ func (p *Plan) WriteText(w io.Writer) error {
 			}
 			out("  - %s vers %s : %s\n", path.Source, path.Target, strings.Join(path.Steps, " ; "))
 		}
-		out("Augmenter --suggest, ou traiter à la main ce qui passe par une délégation, AD CS, un groupe local ou une GPO.\n")
+		out("Augmenter --suggest, ou traiter à la main ce qui passe par une délégation, la gestion d'une autorité, un groupe local ou une GPO.\n")
 	}
 	_, err := io.WriteString(w, b.String())
 	return err

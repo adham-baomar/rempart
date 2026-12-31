@@ -51,6 +51,9 @@ func (d *Directory) exposed(dist map[string]int) map[string]*Principal {
 type Cut struct {
 	From, To string // nœuds (PathHop.FromSID, PathHop.ToSID)
 	Member   bool
+	// Object : ne retirer que les arêtes techniques que ce retrait ferme
+	// (PathHop.CutOn) ; vide pour une appartenance ou un droit ACL.
+	Object string
 }
 
 // Remaining est ce qui atteint encore le Tier 0 une fois la coupure faite.
@@ -75,7 +78,12 @@ func (r *Result) CutEstimates(removals [][]Cut) []Remaining {
 			}
 			var kept []pathEdge
 			for _, e := range g.out[c.From] {
-				cut := e.to == c.To && e.tech == "" && ((c.Member && e.kind == EdgeMember) || (!c.Member && e.kind == EdgeRights))
+				cut := e.to == c.To && ((c.Member && e.kind == EdgeMember) || (!c.Member && e.kind == EdgeRights))
+				if c.Object == "" {
+					cut = cut && e.tech == ""
+				} else {
+					cut = cut && e.cutOn == c.Object
+				}
 				if !cut {
 					kept = append(kept, e)
 				}
