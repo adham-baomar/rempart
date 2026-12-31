@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- internal/ui/assets/index.html -->
 <html lang="fr">
 <head>
 <meta charset="utf-8">
@@ -7,44 +8,107 @@
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-<header>
-  <strong>Rempart</strong>
-  <span>Résultats</span>
-  <span id="dir" class="dir"></span>
-</header>
+<aside>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 4h4v3h4V4h6v3h4V4h4v12c0 7-5 11-11 13C10 27 5 23 5 16z"/></svg>
+    <div><b>Rempart</b><small>Sécurité Active Directory</small></div>
+  </div>
+  <nav>
+    <button type="button" data-view="dashboard" class="active">Tableau de bord</button>
+    <button type="button" data-view="indicators">Indicateurs <span id="navFail" class="pill" hidden></span></button>
+    <button type="button" data-view="paths">Chemins d'attaque <span id="navPaths" class="pill" hidden></span></button>
+    <button type="button" data-view="report">Rapport et exports</button>
+  </nav>
+  <div class="foot">
+    <p>Analyse locale, rien ne sort de ce poste.</p>
+    <p id="dir" class="dir"></p>
+  </div>
+</aside>
 <main>
-  <form id="form">
-    <label>Snapshot
+  <form id="form" class="panel toolbar">
+    <label class="grow">Snapshot
       <select id="file" required></select>
     </label>
-    <label>Domaine <small>(vide : toute la forêt)</small>
-      <input id="domain" autocomplete="off" spellcheck="false">
-    </label>
-    <label>Comptes de secours <small>(séparés par des virgules)</small>
-      <input id="emergency" autocomplete="off" spellcheck="false">
-    </label>
-    <label>Exceptions
-      <select id="exceptions"></select>
-    </label>
-    <button type="submit" id="run">Analyser</button>
-    <button type="button" id="refresh">Actualiser la liste</button>
+    <button type="submit" id="run" class="primary">Analyser</button>
+    <button type="button" id="refresh">Actualiser</button>
+    <details>
+      <summary>Options</summary>
+      <div class="options">
+        <label>Domaine <small>(vide : toute la forêt)</small>
+          <input id="domain" autocomplete="off" spellcheck="false">
+        </label>
+        <label>Comptes de secours <small>(séparés par des virgules)</small>
+          <input id="emergency" autocomplete="off" spellcheck="false">
+        </label>
+        <label>Exceptions
+          <select id="exceptions"></select>
+        </label>
+      </div>
+    </details>
   </form>
   <p id="status" role="status"></p>
-  <section id="result" hidden>
-    <div id="cards" class="cards"></div>
-    <ul id="domains"></ul>
-    <ul id="warnings" class="warnings"></ul>
-    <div class="actions">
-      <span>Enregistrer dans le dossier de travail :</span>
-      <button type="button" data-format="html">HTML</button>
-      <button type="button" data-format="json">JSON</button>
-      <button type="button" data-format="csv">CSV</button>
-      <button type="button" data-format="matrix">Matrice</button>
-      <button type="button" data-format="sarif">SARIF</button>
-      <a id="open" target="_blank" rel="noopener">Ouvrir le rapport seul</a>
-    </div>
-    <iframe id="report" title="Rapport d'analyse"></iframe>
+  <ul id="warnings" class="warnings"></ul>
+
+  <section id="empty" class="panel empty">
+    <h1>Évaluez votre annuaire</h1>
+    <p>Choisissez un snapshot puis cliquez sur « Analyser » : score, indicateurs en défaut et chemins vers le Tier 0 s'affichent ici.</p>
   </section>
+
+  <div id="result" hidden>
+    <header class="scope">
+      <h1 id="scopeName"></h1>
+      <p id="scopeMeta"></p>
+      <div id="domainTabs" class="tabs"></div>
+    </header>
+
+    <section data-panel="dashboard">
+      <div class="hero">
+        <div class="panel score">
+          <h2>Score de sécurité</h2>
+          <div id="gauge"></div>
+          <p id="level" class="level"></p>
+          <p id="scoreNote" class="muted"></p>
+        </div>
+        <div class="panel">
+          <h2>Défauts par gravité</h2>
+          <div id="severities" class="tiles"></div>
+          <p id="totals" class="muted"></p>
+        </div>
+      </div>
+      <h2 class="section">Catégories</h2>
+      <div id="categories" class="categories"></div>
+      <h2 class="section">À corriger en premier</h2>
+      <div id="wins" class="panel list"></div>
+    </section>
+
+    <section data-panel="indicators" hidden>
+      <div class="filters">
+        <div id="sevFilter" class="chips"></div>
+        <select id="catFilter" aria-label="Catégorie"></select>
+        <input id="search" type="search" placeholder="Rechercher une règle ou un objet" aria-label="Rechercher">
+      </div>
+      <p id="shown" class="muted"></p>
+      <div id="findings" class="findings"></div>
+    </section>
+
+    <section data-panel="paths" hidden>
+      <p id="pathsIntro" class="muted"></p>
+      <div id="paths"></div>
+    </section>
+
+    <section data-panel="report" hidden>
+      <div class="panel actions">
+        <span>Enregistrer dans le dossier de travail :</span>
+        <button type="button" data-format="html">HTML</button>
+        <button type="button" data-format="json">JSON</button>
+        <button type="button" data-format="csv">CSV</button>
+        <button type="button" data-format="matrix">Matrice</button>
+        <button type="button" data-format="sarif">SARIF</button>
+        <a id="open" target="_blank" rel="noopener">Ouvrir le rapport seul</a>
+      </div>
+      <iframe id="report" title="Rapport d'analyse"></iframe>
+    </section>
+  </div>
 </main>
 <script src="/app.js"></script>
 </body>

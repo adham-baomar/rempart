@@ -11,6 +11,9 @@ selon [SemVer](https://semver.org/lang/fr/).
   (analyse d'un snapshot ou d'une forêt, rapport intégré, exports dans le
   dossier de travail). Écoute sur 127.0.0.1 seulement, jeton à usage unique,
   contrôle des en-têtes Host et Origin, CSP stricte, aucune ressource externe.
+- Tableau de bord sombre : score en anneau, défauts par gravité, scores par
+  catégorie, corrections prioritaires, liste filtrable des indicateurs en
+  défaut (constat, objets, correction PowerShell) et chemins vers le Tier 0.
 
 ## [4.0.0-alpha.1] - 2026-12-31
 

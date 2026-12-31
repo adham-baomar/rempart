@@ -70,6 +70,7 @@ type summary struct {
 	Counts     map[string]int `json:"counts"`
 	Domains    []domainLine   `json:"domains"`
 	Warnings   []string       `json:"warnings"`
+	Views      []domainView   `json:"views"` // détail par domaine (tableau de bord)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -171,7 +172,7 @@ func (s *Server) analyze(req analyzeRequest) (summary, *stored, error) {
 	if err != nil {
 		return none, nil, err
 	}
-	sum := summary{ID: id, Counts: map[string]int{}, Domains: []domainLine{}, Warnings: []string{}}
+	sum := summary{ID: id, Counts: map[string]int{}, Domains: []domainLine{}, Warnings: []string{}, Views: []domainView{}}
 	count := func(fs []rules.Finding) {
 		for _, f := range fs {
 			sum.Counts[f.Status]++
@@ -190,6 +191,7 @@ func (s *Server) analyze(req analyzeRequest) (summary, *stored, error) {
 			sum.Accepted = &v
 		}
 		count(out.Domain.Findings)
+		sum.Views = append(sum.Views, newDomainView(rep))
 		sum.Warnings = append(sum.Warnings, out.Domain.Enriched.Warnings...)
 	} else {
 		fr := out.Forest
@@ -208,6 +210,9 @@ func (s *Server) analyze(req analyzeRequest) (summary, *stored, error) {
 			sum.Warnings = append(sum.Warnings, a.Enriched.Warnings...)
 		}
 		sum.Warnings = append(sum.Warnings, fr.Forest.Warnings...)
+		for _, rep := range fr.Domains {
+			sum.Views = append(sum.Views, newDomainView(rep))
+		}
 	}
 	res.scope = sum.Scope
 	return sum, res, nil

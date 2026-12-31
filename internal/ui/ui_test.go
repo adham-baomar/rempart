@@ -142,6 +142,9 @@ func TestAnalyseRapportEtExports(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &sum); err != nil || sum.Scope != "lab.test" || sum.ID == "" {
 		t.Fatalf("résumé : %v %s", err, body)
 	}
+	if len(sum.Views) != 1 || len(sum.Views[0].Categories) == 0 || len(sum.Views[0].Findings) != sum.Counts["fail"] {
+		t.Errorf("tableau de bord : %d vue(s)", len(sum.Views))
+	}
 	code, html, h := do(t, c, "GET", base+"/report/"+url.PathEscape(sum.ID), "", nil)
 	if code != 200 || !strings.Contains(html, "lab.test") || h.Get("X-Frame-Options") != "SAMEORIGIN" {
 		t.Errorf("rapport : %d", code)
