@@ -112,6 +112,7 @@
     $("analysisPage").hidden = name === "collect" || name === "compare" || name === "simulate";
     all("nav button").forEach(function (b) { b.classList.toggle("active", b.dataset.view === name); });
     all("[data-panel]").forEach(function (p) { p.hidden = p.dataset.panel !== name; });
+    $("audience").hidden = name !== "dashboard";
     window.scrollTo(0, 0);
   }
 
@@ -150,7 +151,65 @@
     view("indicators");
   }
 
+  // Vue Direction : les mêmes éléments que dans le rapport HTML.
+  function kpi(label) { return add(el("div", "panel kpi"), el("h2", "", label)); }
+
+  function renderDirection() {
+    var d = domain.direction, box = clear("kpis");
+    var score = kpi("Score de maturité");
+    add(score, gauge(domain.score, domain.level), el("p", "level", "Niveau " + domain.level + " sur 5"),
+      domain.indicative ? el("p", "muted", "Score indicatif : toutes les règles n'ont pas pu être évaluées.") : null);
+    var exposed = kpi("Exposition du Tier 0");
+    add(exposed, el("p", "figure " + (d.exposed === null ? "low" : d.exposed ? "critical" : "good"), d.exposed === null ? "n/a" : d.exposed),
+      el("p", "muted", d.exposed === null ? "non calculée" : "compte(s) sans privilège pouvant prendre le contrôle du cœur de l'annuaire"));
+    var severe = kpi("Défauts critiques ou élevés");
+    add(severe, el("p", "figure " + (d.severe ? "critical" : "good"), d.severe),
+      el("p", "muted", "sur " + plural(d.open, "règle en défaut", "règles en défaut") + (d.not_evaluated ? " ; " + plural(d.not_evaluated, "non évaluée", "non évaluées") : "")));
+    var fw = kpi("Conformité aux référentiels");
+    d.frameworks.forEach(function (f) {
+      var rate = f.rate === undefined ? null : Math.round(f.rate * 100);
+      var bar = el("div", "meter"), fill = el("i");
+      fill.style.width = (rate || 0) + "%";
+      add(bar, fill);
+      add(fw, add(el("div", "row"), el("span", "", f.title + (f.version ? " (" + f.version + ")" : "")), el("b", "", rate === null ? "n/a" : rate + " %")), bar);
+    });
+    fw.appendChild(el("p", "muted", "Exigences évaluées, couverture partielle."));
+    add(box, score, exposed, severe, fw);
+
+    var risks = clear("risks");
+    d.risks.forEach(function (k) {
+      add(risks, add(el("div", "check"), badge(k.severity),
+        add(el("div"), el("p", "strong", k.title), el("p", "", k.impact), el("p", "muted", plural(k.rules, "point en défaut", "points en défaut") + " : " + (k.examples || []).join(" ; ")))));
+    });
+    if (!d.risks.length) { risks.appendChild(el("p", "muted", "Aucun défaut ouvert parmi les règles évaluées.")); }
+
+    var cuts = clear("cuts");
+    d.cuts.forEach(function (c, i) {
+      add(cuts, add(el("div", "check"), el("span", "pill step", i + 1),
+        add(el("div"), el("p", "", c.action), el("p", "muted", "Ensuite : " + plural(c.exposed, "compte exposé", "comptes exposés") + ", score " + Math.round(c.score) + "/100"))));
+    });
+    if (d.paths_left) { cuts.appendChild(el("p", "muted", plural(d.paths_left, "chemin reste", "chemins restent") + " après ces actions : voir la vue Technique.")); }
+    $("cutsBlock").hidden = !d.cuts.length;
+
+    var phases = clear("phases");
+    d.phases.forEach(function (p) {
+      var card = kpi(p.label), ul = el("ul");
+      (p.items || []).forEach(function (a) {
+        add(ul, add(el("li"), el("span", "", a.title), el("span", "muted", " (" + plural(a.objects, "objet", "objets") + ", effort " + a.effort + "/4)")));
+      });
+      add(card, p.items && p.items.length ? ul : el("p", "muted", "Rien à cette échéance."),
+        p.more ? el("p", "muted", "et " + plural(p.more, "autre règle", "autres règles") + " : voir la vue Technique.") : null);
+      phases.appendChild(card);
+    });
+  }
+
+  function audience(name) {
+    all("#audience button").forEach(function (b) { b.classList.toggle("active", b.dataset.audience === name); });
+    all("[data-for]").forEach(function (p) { p.hidden = p.dataset.for !== name; });
+  }
+
   function renderDashboard() {
+    renderDirection();
     add(clear("gauge"), gauge(domain.score, domain.level));
     $("level").textContent = "Niveau de maturité " + domain.level + " sur 5";
     var note = "Couverture des règles : " + Math.round(domain.coverage * 100) + " %";
@@ -359,6 +418,7 @@
     }).then(function () { $("run").disabled = false; });
   });
 
+  all("#audience button").forEach(function (b) { b.addEventListener("click", function () { audience(b.dataset.audience); }); });
   $("refresh").addEventListener("click", function () { status(""); loadFiles(); });
   $("catFilter").addEventListener("change", renderFindings);
   $("search").addEventListener("input", renderFindings);

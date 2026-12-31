@@ -169,9 +169,26 @@
       <h1 id="scopeName"></h1>
       <p id="scopeMeta"></p>
       <div id="domainTabs" class="tabs"></div>
+      <div id="audience" class="tabs segmented" role="group" aria-label="Vue">
+        <button type="button" data-audience="direction" class="active">Vue Direction</button>
+        <button type="button" data-audience="technique">Vue Technique</button>
+      </div>
     </header>
 
     <section data-panel="dashboard">
+      <div data-for="direction">
+        <div id="kpis" class="kpis"></div>
+        <h2 class="section">Risques métier, du plus grave au moins grave</h2>
+        <div id="risks" class="panel list"></div>
+        <div id="cutsBlock">
+          <h2 class="section">Chemins d'attaque à couper en priorité (sous 30 jours)</h2>
+          <div id="cuts" class="panel list"></div>
+        </div>
+        <h2 class="section">Plan d'action à 30, 90 et 180 jours</h2>
+        <div id="phases" class="kpis"></div>
+        <p class="muted">Échéances proposées d'après la gravité et l'effort estimé, à ajuster à vos contraintes. Score inspiré des niveaux ANSSI, sans valeur officielle. Document confidentiel.</p>
+      </div>
+      <div data-for="technique" hidden>
       <div class="hero">
         <div class="panel score">
           <h2>Score de sécurité</h2>
@@ -189,6 +206,7 @@
       <div id="categories" class="categories"></div>
       <h2 class="section">À corriger en premier</h2>
       <div id="wins" class="panel list"></div>
+      </div>
     </section>
 
     <section data-panel="indicators" hidden>

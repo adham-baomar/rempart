@@ -13,6 +13,10 @@ selon [SemVer](https://semver.org/lang/fr/).
   GPO (un clic depuis un chemin d'attaque) et coupures proposées
   (`simulate`). Rien n'est modifié.
 
+- Tableau de bord en deux vues, comme le rapport HTML : « Direction » (score,
+  exposition du Tier 0, conformité, risques métier, plan à 30, 90 et 180 jours)
+  et « Technique ».
+
 ## [4.0.0-alpha.3] - 2026-12-31
 
 ### Ajouté
