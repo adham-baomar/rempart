@@ -3,9 +3,10 @@
 # Windows, Linux et macOS, fichier SHA256SUMS, puis création de la version GitHub.
 name: Release
 
+# Lancement à la main seulement, sur une étiquette : la publication se fait
+# hors CI, et rien ne doit consommer de minutes à la création d'une étiquette.
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,6 +14,7 @@ permissions:
 jobs:
   release:
     name: Compiler et publier
+    if: startsWith(github.ref, 'refs/tags/v') # jamais depuis une branche
     runs-on: ubuntu-latest
     permissions:
       contents: write # création de la version GitHub uniquement
