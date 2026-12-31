@@ -172,3 +172,19 @@ func TestExceptions(t *testing.T) {
 		}
 	}
 }
+
+// L'analyse signale un catalogue complété, comme « rempart analyze ».
+func TestAvertissementCatalogue(t *testing.T) {
+	s, c, base := start(t)
+	login(t, s, c)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "r.yaml"), []byte(testRule), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.opts.RulesDir = dir
+	code, body, _ := do(t, c, "POST", base+"/api/analyze", `{"file":"snap.json"}`,
+		map[string]string{"Origin": base, "Content-Type": "application/json"})
+	if code != 200 || !strings.Contains(body, "Catalogue complété") {
+		t.Errorf("avertissement absent : %d %.300s", code, body)
+	}
+}

@@ -185,6 +185,8 @@ func (s *Server) analyze(req analyzeRequest) (summary, *stored, error) {
 		}
 	}
 	res := &stored{id: id}
+	// Catalogue modifié par --rules-dir : signalé comme par « analyze ».
+	sum.Warnings = append(sum.Warnings, ses.Provenance.Warnings()...)
 	if out.Domain != nil {
 		rep := out.Domain.Report
 		sum.Scope, res.doc = out.Domain.Snapshot.Domain.DNSName, rep
