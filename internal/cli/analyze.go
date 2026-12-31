@@ -94,7 +94,7 @@ func newAnalyzeCommand(a *app) *cobra.Command {
 				if len(historyPaths) > 0 {
 					return newUsageError("--history porte sur un seul domaine : ajouter --domain")
 				}
-				return analyzeForest(out, cmd.ErrOrStderr(), in.Forest, engine, eopts, files, format, exc, base, prov)
+				return analyzeForest(out, cmd.ErrOrStderr(), in.Forest, ses, eopts, files, format, base)
 			}
 
 			snap, err := in.Select(domain)
