@@ -237,6 +237,7 @@ comptent pas dans le score. Elles ne sont jamais comptées comme conformes.
 
 | Commande | Rôle |
 |---|---|
+| `rempart ui` | Interface dans le navigateur, sur 127.0.0.1 : collecte et diagnostic (SSPI ou ticket Kerberos, aucun mot de passe saisi), tableau de bord « Direction » et « Technique », comparaison, simulation, exceptions, règles et exports. `--dir`, `--port`, `--no-browser`, `--idle-timeout`, `--rules-dir`, `--emergency-account`. [Guide](docs/QUICKSTART.md#interface-dans-le-navigateur). |
 | `rempart wizard` | Assistant pas à pas sur un terminal : quelques questions (but, authentification, sondes, chiffrement, comptes de secours, tiering, simulation), puis les commandes équivalentes, affichées et lancées sur confirmation. Ne demande aucun mot de passe et n'enregistre rien. |
 | `rempart doctor` | Avant une collecte : essaie en lecture seule, avec les mêmes options que `collect`, le dossier de sortie, la connexion, le certificat, l'horloge, l'authentification, les lectures LDAP, SYSVOL, les registres distants, la SACL et les sondes demandées. Indique les règles qui ne seront pas évaluées. N'écrit aucun snapshot ; code 1 si un contrôle est en échec. |
 | `rempart collect` | Collecte en lecture seule et écrit un snapshot JSON réservé au compte courant. `--forest` collecte tous les domaines de la forêt dans un seul fichier `rempart-foret-<racine>-<date>.json` (`--domain-server domaine=DC` pour imposer un DC). `--probe web,pki,rpc` émet les sondes actives, désactivées par défaut (`--strict-passive` les interdit) ; `--collect-sacl` lit les SACL des objets sensibles (RMP-AUDIT-005 à 007, compte avec `SeSecurityPrivilege`) ; `--no-ca-registry`, `--no-dc-registry`, `--no-gpo-content`, `--no-sysvol`, `--no-acl` désactivent une collecte. Sur un terminal, une ligne de progression (étape, objets lus, durée) remplace les journaux ; `--log-level info` les rétablit. |
@@ -383,7 +384,7 @@ Go 1.26 ou plus récent est nécessaire.
 go mod download
 go vet ./...
 go test -race ./...
-go build -trimpath -ldflags "-s -w -X github.com/adham-baomar/rempart/internal/cli.version=v3.5.0" -o rempart ./cmd/rempart
+go build -trimpath -ldflags "-s -w -X github.com/adham-baomar/rempart/internal/cli.version=v4.0.0" -o rempart ./cmd/rempart
 ```
 
 Compilation pour Windows depuis Linux ou macOS :
