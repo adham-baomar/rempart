@@ -152,7 +152,7 @@ niveaux de maturité ANSSI, et restitués en HTML, JSON ou SARIF.`,
 
 	f.BoolVar(&a.opts.inheritPerms, "inherit-permissions", false, "Windows : les fichiers écrits héritent des droits du dossier au lieu d'être réservés au compte courant")
 
-	cmd.AddCommand(newVersionCommand(a), newWizardCommand(a), newDoctorCommand(a), newCollectCommand(a), newInspectCommand(a), newAnalyzeCommand(a), newSimulateCommand(a), newExportCommand(a), newEntraCommand(a), newTimestampCommand(a), newDiffCommand(a), newDriftCommand(a), newRulesCommand(a), newMergeCommand(a), newKeygenCommand(a), newSignCommand(a), newVerifyCommand(a))
+	cmd.AddCommand(newVersionCommand(a), newWizardCommand(a), newDoctorCommand(a), newCollectCommand(a), newInspectCommand(a), newAnalyzeCommand(a), newSimulateCommand(a), newExportCommand(a), newEntraCommand(a), newTimestampCommand(a), newDiffCommand(a), newDriftCommand(a), newRulesCommand(a), newMergeCommand(a), newKeygenCommand(a), newSignCommand(a), newVerifyCommand(a), newUICommand(a))
 	return cmd
 }
 

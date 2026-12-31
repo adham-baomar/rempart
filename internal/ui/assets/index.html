@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rempart</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header>
+  <strong>Rempart</strong>
+  <span>Résultats</span>
+  <span id="dir" class="dir"></span>
+</header>
+<main>
+  <form id="form">
+    <label>Snapshot
+      <select id="file" required></select>
+    </label>
+    <label>Domaine <small>(vide : toute la forêt)</small>
+      <input id="domain" autocomplete="off" spellcheck="false">
+    </label>
+    <label>Comptes de secours <small>(séparés par des virgules)</small>
+      <input id="emergency" autocomplete="off" spellcheck="false">
+    </label>
+    <label>Exceptions
+      <select id="exceptions"></select>
+    </label>
+    <button type="submit" id="run">Analyser</button>
+    <button type="button" id="refresh">Actualiser la liste</button>
+  </form>
+  <p id="status" role="status"></p>
+  <section id="result" hidden>
+    <div id="cards" class="cards"></div>
+    <ul id="domains"></ul>
+    <ul id="warnings" class="warnings"></ul>
+    <div class="actions">
+      <span>Enregistrer dans le dossier de travail :</span>
+      <button type="button" data-format="html">HTML</button>
+      <button type="button" data-format="json">JSON</button>
+      <button type="button" data-format="csv">CSV</button>
+      <button type="button" data-format="matrix">Matrice</button>
+      <button type="button" data-format="sarif">SARIF</button>
+      <a id="open" target="_blank" rel="noopener">Ouvrir le rapport seul</a>
+    </div>
+    <iframe id="report" title="Rapport d'analyse"></iframe>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

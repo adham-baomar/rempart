@@ -222,5 +222,21 @@ sc.exe \\DC01 start RemoteRegistry
 | RMP-PKI-016, 017, 022 (CDP, AIA, OCSP) | `--probe pki` |
 | RMP-PKI-009 à 012 (ESC6, 7, 11, 16), 019, 020 | le registre des CA lu |
 
+## Interface dans le navigateur (v4.0, en cours)
+
+Dans le dossier qui contient vos snapshots :
+
+```powershell
+.\rempart.exe ui --emergency-account brk-glass-t0
+```
+
+Le navigateur s'ouvre sur `http://127.0.0.1:<port>`. Choisissez le snapshot puis
+« Analyser » : le rapport affiché est celui d'`analyze --html`. Les exports sont
+écrits dans le dossier de travail. Rien ne sort du poste, et aucun mot de passe
+n'est saisi dans la page. Ctrl+C arrête le serveur.
+
+L'adresse affichée ne sert qu'une fois. Une extension du navigateur peut lire la
+page : utilisez l'interface depuis un poste d'administration (PAW).
+
 ## 7. Aller plus loin
 Forêt : `collect --forest` (fichier `rempart-foret-*.json`). Options : `rempart <commande> --help`, [README](../README.md), [règles](RULES.md).

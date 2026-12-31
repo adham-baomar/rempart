@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"time"
 
 	svc "github.com/adham-baomar/rempart/internal/app"
 	"github.com/adham-baomar/rempart/internal/enrich"
@@ -20,26 +19,9 @@ import (
 	"github.com/adham-baomar/rempart/internal/rules"
 )
 
-func analyzeForest(out, warn io.Writer, b *model.ForestBundle, engine *rules.Engine, eopts enrich.Options, files analyzeOutputs, format string, exc *svc.Exceptions, base *report.AnyReport, prov *report.Provenance) error {
-	results := make([]svc.Analysis, 0, len(b.Domains))
-	reports := make([]*report.Report, 0, len(b.Domains))
-	for _, snap := range b.Domains {
-		a := svc.Analyze(snap, engine, eopts, exc, true, CurrentBuildInfo().Version)
-		a.Report.Provenance = prov
-		results = append(results, a)
-		reports = append(reports, a.Report)
-	}
-	fr := report.BuildForest(b, reports, CurrentBuildInfo().Version, time.Now())
-	fr.Provenance = prov
-	if exc != nil {
-		var names []string
-		var per []*exceptions.Applied
-		for _, a := range results {
-			names = append(names, a.Snapshot.Domain.DNSName)
-			per = append(per, a.Applied)
-		}
-		fr.Forest.Warnings = append(fr.Forest.Warnings, exc.Set.ForestWarnings(names, per)...)
-	}
+func analyzeForest(out, warn io.Writer, b *model.ForestBundle, ses *svc.Session, eopts enrich.Options, files analyzeOutputs, format string, base *report.AnyReport) error {
+	fr, results := svc.Forest(b, ses, eopts, CurrentBuildInfo().Version)
+	prov := ses.Provenance
 	var trend *report.ForestDiff
 	if base != nil {
 		var err error
@@ -73,7 +55,7 @@ func analyzeForest(out, warn io.Writer, b *model.ForestBundle, engine *rules.Eng
 		printFailingFindings(out, a.Snapshot, a.Findings, a.Enriched.Warnings, a.Applied)
 	}
 	lines := 0
-	for _, r := range reports {
+	for _, r := range fr.Domains {
 		lines += csvRows(r)
 	}
 	files.print(out, lines, report.MatrixRows(nil, fr))

@@ -3,6 +3,15 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versions
 selon [SemVer](https://semver.org/lang/fr/).
 
+## [4.0.0-alpha.2] - 2026-12-31
+
+### Ajouté
+
+- `rempart ui` : interface locale dans le navigateur, écran « Résultats »
+  (analyse d'un snapshot ou d'une forêt, rapport intégré, exports dans le
+  dossier de travail). Écoute sur 127.0.0.1 seulement, jeton à usage unique,
+  contrôle des en-têtes Host et Origin, CSP stricte, aucune ressource externe.
+
 ## [4.0.0-alpha.1] - 2026-12-31
 
 ### Modifié
