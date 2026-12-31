@@ -15,10 +15,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/adham-baomar/rempart/internal/fsutil"
-
+	svc "github.com/adham-baomar/rempart/internal/app"
 	"github.com/adham-baomar/rempart/internal/collector"
 	"github.com/adham-baomar/rempart/internal/collector/adcsweb"
+	"github.com/adham-baomar/rempart/internal/fsutil"
 )
 
 // Codes de sortie stables, documentés pour l'automatisation (CI, tâches planifiées).
@@ -110,7 +110,8 @@ func executeApp(ctx context.Context, a *app, args []string) int {
 
 func isUsageError(err error) bool {
 	var ue usageError
-	if errors.As(err, &ue) {
+	var ie *svc.InputError
+	if errors.As(err, &ue) || errors.As(err, &ie) {
 		return true
 	}
 	// Cobra renvoie des erreurs non typées pour les options et commandes inconnues.

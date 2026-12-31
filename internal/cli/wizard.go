@@ -20,6 +20,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	svc "github.com/adham-baomar/rempart/internal/app"
 	"github.com/adham-baomar/rempart/internal/simulate"
 	"github.com/adham-baomar/rempart/internal/snapcrypt"
 )
@@ -194,7 +195,7 @@ func (a *app) runWizard(cmd *cobra.Command) error {
 		}
 		cmds = append(cmds, wizardCommand{args: askAnalyze(p, forest, "")})
 	case goalAnalyze, goalSimulate:
-		name, err := (&inputOpener{}).resolve(latestArg)
+		name, err := (&svc.Opener{}).Resolve(svc.Latest)
 		if err != nil {
 			return err
 		}
@@ -320,7 +321,7 @@ func askScope(p *prompter, askTiers bool) []string {
 }
 
 func askAnalyze(p *prompter, forest bool, identity string) []string {
-	args := []string{"analyze", latestArg}
+	args := []string{"analyze", svc.Latest}
 	if identity != "" {
 		args = append(args, "--identity", identity)
 	}
@@ -330,7 +331,7 @@ func askAnalyze(p *prompter, forest bool, identity string) []string {
 }
 
 func askSimulate(p *prompter, forest bool, identity string) []string {
-	args := []string{"simulate", latestArg}
+	args := []string{"simulate", svc.Latest}
 	if identity != "" {
 		args = append(args, "--identity", identity)
 	}

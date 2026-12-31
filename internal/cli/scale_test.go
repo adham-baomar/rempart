@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	svc "github.com/adham-baomar/rempart/internal/app"
 	"github.com/adham-baomar/rempart/internal/enrich"
 	"github.com/adham-baomar/rempart/internal/model"
 	"github.com/adham-baomar/rempart/internal/report"
@@ -85,25 +86,25 @@ func TestScaleEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := analyzeOne(back, engine, enrich.Options{}, nil, false)
+	a := svc.Analyze(back, engine, enrich.Options{}, nil, false, CurrentBuildInfo().Version)
 	var out bytes.Buffer
-	if err := a.rep.WriteJSON(&out); err != nil {
+	if err := a.Report.WriteJSON(&out); err != nil {
 		t.Fatal(err)
 	}
 	var html bytes.Buffer
-	if err := a.rep.WriteHTML(&html); err != nil {
+	if err := a.Report.WriteHTML(&html); err != nil {
 		t.Fatal(err)
 	}
 	elapsed := time.Since(start)
-	t.Logf("%d objets, snapshot %d Mo, %d règles, durée %v", len(back.Users)+len(back.Computers)+len(back.Groups), buf.Len()>>20, len(a.findings), elapsed)
+	t.Logf("%d objets, snapshot %d Mo, %d règles, durée %v", len(back.Users)+len(back.Computers)+len(back.Groups), buf.Len()>>20, len(a.Findings), elapsed)
 
 	if elapsed > budget {
 		t.Errorf("chaîne complète en %v, budget %v : régression de performance", elapsed, budget)
 	}
-	if len(a.findings) != len(loaded) {
-		t.Errorf("%d constats pour %d règles", len(a.findings), len(loaded))
+	if len(a.Findings) != len(loaded) {
+		t.Errorf("%d constats pour %d règles", len(a.Findings), len(loaded))
 	}
-	for _, f := range a.findings {
+	for _, f := range a.Findings {
 		if f.Status == rules.StatusError {
 			t.Errorf("règle %s en erreur : %s", f.RuleID, f.Reason)
 		}

@@ -27,8 +27,8 @@ func newInspectCommand(a *app) *cobra.Command {
 		Short: "Affiche les données enrichies d'un snapshot (sans connexion au domaine)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			opener := &inputOpener{identity: identity, secrets: a.secrets(), notice: cmd.ErrOrStderr()}
-			in, err := opener.open(args[0])
+			opener := newOpener(identity, a.secrets(), cmd.ErrOrStderr())
+			in, err := opener.Open(args[0])
 			if err != nil {
 				return err
 			}

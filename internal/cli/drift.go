@@ -5,16 +5,12 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
-	"path/filepath"
 
 	"github.com/spf13/cobra"
 
-	"github.com/adham-baomar/rempart/internal/drift"
+	svc "github.com/adham-baomar/rempart/internal/app"
 	"github.com/adham-baomar/rempart/internal/enrich"
-	"github.com/adham-baomar/rempart/internal/evidence"
-	"github.com/adham-baomar/rempart/internal/model"
 )
 
 func newDriftCommand(a *app) *cobra.Command {
@@ -41,65 +37,13 @@ comparable », jamais « inchangée ». Aucun accès au domaine.
 			if format != "text" && format != "json" {
 				return newUsageError("--format : text ou json attendu, reçu %q", format)
 			}
-			var signers []evidence.Signer
-			if signersPath != "" {
-				data, err := readLimited(signersPath, 1<<20)
-				if err != nil {
-					return newUsageError("signataires de la référence : %v", err)
-				}
-				if signers, err = evidence.ParseSigners(data); err != nil {
-					return newUsageError("signataires de la référence : %v", err)
-				}
-			}
-			opener := &inputOpener{identity: identity, secrets: a.secrets(), notice: cmd.ErrOrStderr()}
-			var snaps [2]*model.Snapshot
-			var opts [2]enrich.Options
-			var signedBy, signedSHA256 string
-			for i, path := range args {
-				path, err := opener.resolve(path)
-				if err != nil {
-					return err
-				}
-				if i == 0 && signers != nil {
-					signer, digests, err := verifyFile(path, signers)
-					if err != nil {
-						return fmt.Errorf("référence %s non vérifiée : %w", path, err)
-					}
-					signedBy, signedSHA256 = signer.Name, digests.SHA256
-					if signedBy == "" {
-						signedBy = "la clé de " + filepath.Base(signersPath)
-					}
-				}
-				in, err := opener.open(path)
-				if err != nil {
-					return err
-				}
-				if snaps[i], err = in.Select(domain); err != nil {
-					return newUsageError("%s : %v", path, err)
-				}
-				opts[i] = enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs, EmergencyAccounts: emergency}
-				if in.Forest != nil {
-					opts[i].Forest = enrich.NewForestContext(in.Forest)
-				}
-			}
-			rep, err := drift.Compare(snaps[0], snaps[1], drift.Options{Reference: opts[0], Current: opts[1]})
-			if errors.Is(err, drift.ErrDomainMismatch) {
-				return newUsageError("%v", err)
-			}
+			opener := newOpener(identity, a.secrets(), cmd.ErrOrStderr())
+			rep, err := svc.Drift(opener, svc.DriftRequest{
+				Reference: args[0], Current: args[1], Domain: domain, Signers: signersPath,
+				Options: enrich.Options{Tier0OUs: tier0OUs, Tier1OUs: tier1OUs, Tier2OUs: tier2OUs, EmergencyAccounts: emergency},
+			})
 			if err != nil {
 				return err
-			}
-			rep.Reference.File, rep.Reference.SHA256 = opener.read[0].Name, opener.read[0].SHA256
-			rep.Current.File, rep.Current.SHA256 = opener.read[1].Name, opener.read[1].SHA256
-			if signers != nil {
-				// Le fichier lu doit être celui dont la signature a été vérifiée.
-				if opener.read[0].SHA256 != signedSHA256 {
-					return errors.New("la référence a changé pendant la lecture")
-				}
-				rep.Reference.SignedBy = signedBy
-			}
-			if opener.read[0].SHA256 == opener.read[1].SHA256 {
-				rep.Warnings = append(rep.Warnings, "les deux fichiers sont identiques : le snapshot est comparé à lui-même")
 			}
 			for _, w := range rep.Warnings {
 				fmt.Fprintln(cmd.ErrOrStderr(), "rempart : attention,", w)
